@@ -110,7 +110,10 @@ def csrf_error(scope) -> Optional[str]:
 
 # ----------------------------------------------------------------------------- Content-Security-Policy
 
-_INLINE_SCRIPT = re.compile(r"<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>", re.IGNORECASE | re.DOTALL)
+_INLINE_SCRIPT = re.compile(
+    r"<script(?P<attrs>[^>]*)>(?P<body>.*?)</script\b[^>]*>",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 def _inline_script_hashes(pages: Iterable[Path]) -> List[str]:
