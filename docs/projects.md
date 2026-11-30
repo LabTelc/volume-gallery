@@ -22,8 +22,21 @@ shows the project and all its datasets, a dataset link only that dataset. All of
 ## API
 
 `/api/projects` (list, create, get, patch, delete – `?delete_datasets=true` when datasets remain – thumbnail, access),
-`/api/projects/{id}/report`, `/report/images`, `/attachments`; datasets are created with a required `project_id` form
+`/api/projects/{id}/report`, `/report/images`, `/attachments` (and `/attachments-zip-url`: a link to all the files in one ZIP, which is
+made while it is sent, without compression, so nothing is kept on disk; a share link needs `can_download`); datasets are created with a required `project_id` form
 field; `/api/folders` and `/api/folders/items` are the personal folders.
+
+The report as a PDF is a processing task: `POST /api/processing/report-pdf/{project_id}` (anyone who can see the project)
+queues it, the Processing page's task list (`/api/processing/tasks`) follows it and
+`/api/processing/tasks/{id}/download-url` hands out the link to the result, which is kept in
+`/data/projects/<slug>/exports/` for `VG_EXPORT_RETENTION_HOURS` like a TIFF stack. The PDF holds the title, description and
+tags, the report text (formulas as readable text, images, tables, code, the `doc-*` shortcodes as plain text) and the list of
+attachments, but not the attached files themselves. The font is chosen on the page (a picker next to the button, remembered in the browser) and sent as the optional body
+`{"font": "<id>"}`; `GET /api/processing/report-pdf-fonts` lists the families installed on the server: DejaVu Sans (the
+default), DejaVu Serif, DejaVu Sans Condensed, Liberation Sans / Serif and Noto Sans / Serif. A character the chosen family
+lacks (math symbols, mostly) is printed in DejaVu Sans, and code is always set in DejaVu Sans Mono. A PDF in the same font
+that is still waiting or being made is returned instead of a second one; a finished one is never reused, since the report
+may have changed.
 
 ## Upgrading
 

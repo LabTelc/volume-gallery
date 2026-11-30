@@ -7,6 +7,7 @@ import {
 } from "../js/api.js";
 import { pageHint } from "../js/help.js";
 import { renderMarkdown } from "../js/report-markdown.js";
+import { wireShortcodes } from "../js/report-shortcodes-ui.js";
 import { wrapSelection, prefixLines, insertText, insertDisplayMath, imageMarkdown } from "../js/markdown-edit.js";
 import { buildAnchors, mapScroll } from "../js/scroll-sync.js";
 
@@ -50,6 +51,8 @@ const errorEl = $("error");
 const showError = (message) => { errorEl.textContent = message; errorEl.style.display = message ? "block" : "none"; };
 
 const state = { project: null, report: null, images: [], dirty: false };
+
+wireShortcodes($("report-section")); // tabs, accordions and copy buttons of the report's shortcodes (the editor wires its preview)
 
 // ------------------------------------------------------------------------------------ images in the text
 
@@ -196,16 +199,19 @@ function renderNav() {
   nav.innerHTML = `
     <div class="nav-title">On this page</div>
     <div class="nav-group">${links.join("")}${extra}</div>
-    <div class="nav-export">
-      <button type="button" class="primary" id="export-pdf-btn">${PRINT_ICON}<span>Export to PDF</span></button>
-      <span class="nav-info" title="Export of the report to PDF is not available yet" aria-label="Export of the report to PDF is not available yet">${INFO_ICON}</span>
-    </div>
+    ${isGuest ? "" : `<div class="nav-export">
+      <button type="button" class="primary" id="export-pdf-btn"${pdfBusy ? " disabled" : ""}>${PRINT_ICON}<span>${pdfBusy ? "Preparing PDF\u2026" : "Export to PDF"}</span></button>
+      <span class="nav-info" title="Makes a PDF of the saved report (text, images and the list of attachments) and downloads it" aria-label="Makes a PDF of the saved report and downloads it">${INFO_ICON}</span>
+      ${hasAttachmentsToTake() ? `<label class="nav-check"><input type="checkbox" id="export-pdf-zip"${pdfZip ? " checked" : ""}${pdfBusy ? " disabled" : ""}><span>Also download the attachments (ZIP)</span></label>` : ""}
+      ${pdfFonts.length > 1 ? `<label class="nav-font"><span>PDF font</span>
+        <select id="export-pdf-font"${pdfBusy ? " disabled" : ""}>${pdfFonts.map((f) => `<option value="${escapeHtml(f.id)}"${f.id === pdfFont ? " selected" : ""}>${escapeHtml(f.label)}</option>`).join("")}</select>
+      </label>` : ""}
+    </div>`}
     <div class="nav-title">Page info</div>
     <dl class="page-info">
       ${created ? `<dt>Created</dt><dd>${escapeHtml(created)}</dd>` : ""}
       ${modified ? `<dt>Last modified</dt><dd>${escapeHtml(modified)}${modifiedBy}</dd>` : ""}
     </dl>`;
-  // (the Export to PDF button does nothing yet)
 
   const targets = [$("datasets-section"), ...heads, $("attachments-section")].filter(Boolean);
   const visible = new Set();
@@ -223,7 +229,79 @@ function renderNav() {
   mark();
 }
 
+// -------------------------------------------------------------------------------------- the PDF of the report
+
+// Export to PDF: the server makes the PDF as a processing task, so ask for it, wait until it is ready (polling the
+// task) and start the download. The PDF holds the saved report, not unsaved edits.
+let pdfBusy = false;
+let pdfFonts = [];     // [{id, label}] the server can print in (the picker shows when there is a choice)
+let pdfFont = "";      // the id chosen; remembered in this browser
+const PDF_FONT_KEY = "vg_pdf_font";
+const PDF_ZIP_KEY = "vg_pdf_zip";
+let pdfZip = false;    // also download the attachments as a ZIP when exporting; remembered in this browser
+try { pdfZip = localStorage.getItem(PDF_ZIP_KEY) === "1"; } catch (_) { /* storage blocked: no memory */ }
+
+// The option is offered when there is something to take and this person may take it (a share link may not).
+function hasAttachmentsToTake() {
+  return !!(state.report && state.report.can_download && state.report.attachments?.length);
+}
+
+async function loadPdfFonts() {
+  if (isGuest) return;
+  try {
+    const { default: fallback, fonts } = await api.reportPdfFonts();
+    let saved = "";
+    try { saved = localStorage.getItem(PDF_FONT_KEY) || ""; } catch (_) { /* storage blocked: no memory */ }
+    pdfFonts = fonts;
+    pdfFont = fonts.some((f) => f.id === saved) ? saved : fallback;
+    renderNav();
+  } catch (_) { /* no picker: the PDF is made in the default font */ }
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function exportPdf() {
+  if (pdfBusy) return;
+  if (state.dirty && !window.confirm("You have unsaved changes to the report. The PDF will contain the saved version only. Continue?")) return;
+  pdfBusy = true;
+  showError("");
+  renderNav();
+  try {
+    let task = await api.requestReportPdf(projectId, pdfFont || undefined);
+    while (task.status === "queued" || task.status === "running") {
+      await sleep(1000);
+      task = await api.getTask(task.id);
+    }
+    if (task.status !== "ready") {
+      const why = task.status === "failed" ? (task.status_log?.[task.status_log.length - 1] || "the server could not make it") : "the result has expired";
+      throw new Error(`The PDF could not be made: ${why}.`);
+    }
+    startDownload(await api.taskAccessUrl(task.id));
+    if (pdfZip && hasAttachmentsToTake()) {
+      await sleep(1500);   // (a second download started at once would cancel the first one)
+      startDownload(await api.attachmentsZipAccessUrl(projectId));
+    }
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    pdfBusy = false;
+    renderNav();
+  }
+}
+
+document.addEventListener("change", (e) => {
+  if (e.target.id === "export-pdf-zip") {
+    pdfZip = e.target.checked;
+    try { localStorage.setItem(PDF_ZIP_KEY, pdfZip ? "1" : "0"); } catch (_) { /* storage blocked: only for this page view */ }
+    return;
+  }
+  if (e.target.id !== "export-pdf-font") return;
+  pdfFont = e.target.value;
+  try { localStorage.setItem(PDF_FONT_KEY, pdfFont); } catch (_) { /* storage blocked: only for this page view */ }
+});
+
 document.addEventListener("click", (e) => {
+  if (e.target.closest("#export-pdf-btn")) { exportPdf(); return; }
   const a = e.target.closest("#report-nav a[data-target]");
   if (!a) return;
   e.preventDefault();
@@ -305,6 +383,7 @@ async function startEditing() {
 
   const area = $("md-text");
   const pane = $("md-preview");
+  wireShortcodes(pane);
   area.value = state.report.markdown;
   state.dirty = false;
 
@@ -599,6 +678,10 @@ function renderAttachments() {
   $("attachments-section").innerHTML = `
     <h2>Attachments</h2>
     ${rows || `<p class="dim">${isEditor ? "No files are attached to this project." : "No files are attached."}</p>`}
+    ${items.length ? `<div class="attach-all">
+      <button type="button" id="attach-zip-btn" ${canTake ? "" : 'disabled title="This share link does not allow downloads"'}>Download all as ZIP</button>
+      <span class="dim">${items.length} ${items.length === 1 ? "file" : "files"}, ${formatBytes(items.reduce((sum, a) => sum + (a.size || 0), 0))}</span>
+    </div>` : ""}
     ${isEditor ? `
       <div class="attach-add">
         <button type="button" id="attach-btn">Attach files\u2026</button>
@@ -628,6 +711,17 @@ function renderAttachments() {
 }
 
 $("attachments-section").addEventListener("click", async (e) => {
+  const zip = e.target.closest("#attach-zip-btn");
+  if (zip) {
+    zip.disabled = true;
+    try {
+      startDownload(await api.attachmentsZipAccessUrl(projectId));
+    } catch (err) {
+      showError(err.message);
+    }
+    setTimeout(() => { zip.disabled = !state.report.can_download; }, 3000);
+    return;
+  }
   const get = e.target.closest("[data-get]");
   const describe = e.target.closest("[data-describe]");
   const drop = e.target.closest("[data-drop]");
@@ -675,4 +769,5 @@ async function reloadAttachments() {
   renderDatasets();
   renderReading();
   renderAttachments();
+  loadPdfFonts();   // (afterwards: the page does not wait for the list of fonts)
 })();

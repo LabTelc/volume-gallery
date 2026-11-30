@@ -28,6 +28,7 @@ services:
       - /mnt/fast/storage/path/processing:/processing
       - /mnt/your/path/to/certs/:/etc/nginx/certs:ro
       - /mnt/your/path/to/app/data/volumes:/data/volumes:ro
+      - /mnt/your/path/to/app/data/projects:/data/projects:ro
       - /mnt/your/path/to/app/data/.uploads:/data/.uploads
   volume-gallery:
     container_name: volume-gallery

@@ -4,9 +4,11 @@
 /api/processing/tasks/{id}                     one task (the Processing page polls it while it runs)
 /api/processing/tasks/{id}/download-url        a short-lived link to the result
 /api/processing/tiff-export/{volume_id}        GET: the levels to choose from; POST: ask for a TIFF stack of one
+/api/processing/report-pdf/{project_id}        POST: ask for the report of a project as a PDF (body {font} optional)
+/api/processing/report-pdf-fonts               GET: the fonts a PDF can be made in
 
-Who may do what: anybody signed in who can see the volume may ask for a TIFF stack, see the tasks of the volumes they can
-see and download the results; editors and administrators see every task and may delete (stop) any. A guest of a share
+Who may do what: anybody signed in who can see the volume may ask for a TIFF stack, anybody who can see the project may
+ask for the PDF of its report; they see the tasks of the volumes and projects they can see and download the results; editors and administrators see every task and may delete (stop) any. A guest of a share
 link has no Processing page and cannot ask for tasks.
 """
 import json
@@ -15,17 +17,21 @@ from typing import Dict, List, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlmodel import Session, select
 
-from .. import audit, jobs, processing
+from .. import access, audit, jobs, processing
 from ..config import settings
 from ..database import get_session
 from ..deps import require_roles
-from ..helpers import tiff_export
+from ..helpers import report_pdf, tiff_export
 from ..helpers.slices import SliceError
-from ..models import AssetStatus, ProcessingTask, Role, TaskStatus, User, Volume
-from ..schemas import FileAccessUrl, TaskRead, TiffExportOptions, TiffExportRequest, TiffLevelOption
+from ..models import AssetStatus, ProcessingTask, Project, Role, TaskStatus, User, Volume
+from ..schemas import (
+    FileAccessUrl, ReportPdfFont, ReportPdfFonts, ReportPdfRequest, TaskRead, TiffExportOptions, TiffExportRequest,
+    TiffLevelOption,
+)
 from ..security import create_file_token
 from ..downloads import file_download
 from ..utils import get_utc_now
+from .projects import visible_project
 from .volumes import _can_see_volume, _check_file_token, _volume_dir
 
 router = APIRouter(prefix="/api/processing", tags=["processing"])
@@ -42,7 +48,8 @@ def _iso(dt) -> Optional[str]:
 def _read(task: ProcessingTask, user: User, names: Dict[int, str]) -> TaskRead:
     return TaskRead(
         id=task.id, kind=task.kind, volume_id=task.volume_id, volume_slug=task.volume_slug,
-        volume_title=task.volume_title, params=processing.params_of(task), status=task.status,
+        volume_title=task.volume_title, project_id=task.project_id, project_slug=task.project_slug,
+        project_title=task.project_title, params=processing.params_of(task), status=task.status,
         status_log=[line for line in (task.status_log or "").split("\n") if line],
         progress_done=task.progress_done, progress_total=task.progress_total,
         result_bytes=task.result_bytes, download_name=task.download_name,
@@ -62,6 +69,9 @@ def _names(session: Session, tasks: List[ProcessingTask]) -> Dict[int, str]:
 def _visible(session: Session, user: User, task: ProcessingTask) -> bool:
     if user.role in _EDITORS:
         return True
+    if task.project_id:
+        project = session.get(Project, task.project_id)
+        return project is not None and access.can_see_project(user, project, session)
     volume = session.get(Volume, task.volume_id)
     return volume is not None and _can_see_volume(user, volume, session)
 
@@ -71,6 +81,24 @@ def _get_task(session: Session, user: User, task_id: int) -> ProcessingTask:
     if task is None or not _visible(session, user, task):
         raise HTTPException(status_code=404, detail="Task not found")
     return task
+
+
+def _token_scope(task: ProcessingTask):
+    """(id, kind) a download token of the task's result is made for. The kinds differ so that a token for the result of
+    volume 5 can never open that of project 5."""
+    return (task.project_id, "project-task-result") if task.project_id else (task.volume_id, "task-result")
+
+
+def _check_active_limit(session: Session, user: User) -> None:
+    limit = settings.TASK_MAX_ACTIVE_PER_USER
+    if limit > 0 and user.role not in _EDITORS:
+        active = session.exec(select(ProcessingTask).where(
+            ProcessingTask.created_by == user.id, ProcessingTask.status.in_(processing.ACTIVE))).all()
+        if len(active) >= limit:
+            raise HTTPException(
+                status_code=429,
+                detail=f"You already have {len(active)} tasks waiting or running. Wait until one is finished.",
+            )
 
 
 @router.get("/tasks", response_model=List[TaskRead])
@@ -99,8 +127,12 @@ def delete_task(
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
     processing.remove_result(task)
-    audit.record(session, request, editor, "task.delete", "volume", task.volume_id, task.volume_slug,
-                 kind=task.kind, task_id=task.id)
+    if task.project_id:
+        audit.record(session, request, editor, "task.delete", "project", task.project_id, task.project_slug,
+                     kind=task.kind, task_id=task.id)
+    else:
+        audit.record(session, request, editor, "task.delete", "volume", task.volume_id, task.volume_slug,
+                     kind=task.kind, task_id=task.id)
     session.delete(task)
     session.commit()
     return {"ok": True}
@@ -116,7 +148,8 @@ def task_download_url(task_id: int, session: Session = Depends(get_session), use
         raise HTTPException(status_code=410, detail="This result has been deleted; request it again")
     if task.status != TaskStatus.ready or path is None or not path.is_file():
         raise HTTPException(status_code=409, detail="This result is not ready")
-    token = create_file_token(subject=user.username, user=user, asset_id=task.volume_id, kind="task-result")
+    asset_id, kind = _token_scope(task)
+    token = create_file_token(subject=user.username, user=user, asset_id=asset_id, kind=kind)
     return FileAccessUrl(
         url=f"/api/processing/tasks/{task.id}/file/{token}", expires_in_minutes=settings.FILE_TOKEN_EXPIRE_MINUTES,
     )
@@ -127,10 +160,14 @@ def task_file(task_id: int, token: str, session: Session = Depends(get_session))
     task = session.get(ProcessingTask, task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Not found")
-    _check_file_token(token, task.volume_id, "task-result")
+    asset_id, kind = _token_scope(task)
+    _check_file_token(token, asset_id, kind)
     path = processing.result_path(task)
     if task.status != TaskStatus.ready or path is None:
         raise HTTPException(status_code=404, detail="Not found")
+    if task.project_id:   # nginx serves a project's files from another internal location than a volume's
+        return file_download(path, (task.project_slug, processing.EXPORTS_DIR, path.name),
+                             task.download_name or path.name, prefix=settings.PROJECT_ACCEL_PREFIX)
     return file_download(path, (task.volume_slug, processing.EXPORTS_DIR, path.name), task.download_name or path.name)
 
 
@@ -213,15 +250,7 @@ def request_tiff_export(
         if processing.params_of(task).get("level") == body.level:
             return _read(task, user, _names(session, [task]))
 
-    limit = settings.TASK_MAX_ACTIVE_PER_USER
-    if limit > 0 and user.role not in _EDITORS:
-        active = session.exec(select(ProcessingTask).where(
-            ProcessingTask.created_by == user.id, ProcessingTask.status.in_(processing.ACTIVE))).all()
-        if len(active) >= limit:
-            raise HTTPException(
-                status_code=429,
-                detail=f"You already have {len(active)} tasks waiting or running. Wait until one is finished.",
-            )
+    _check_active_limit(session, user)
 
     task = ProcessingTask(
         kind=processing.KIND_TIFF, volume_id=volume.id, volume_slug=volume.slug, volume_title=volume.title,
@@ -232,6 +261,58 @@ def request_tiff_export(
     session.flush()
     audit.record(session, request, user, "task.create", "volume", volume.id, volume.slug,
                  kind=task.kind, level=body.level, task_id=task.id)
+    session.commit()
+    session.refresh(task)
+    jobs.dispatch(background_tasks, session, "task", task, processing.run_task, task.id)
+    return _read(task, user, _names(session, [task]))
+
+
+# ------------------------------------------------------------------------------------- the PDF of a report
+
+@router.get("/report-pdf-fonts", response_model=ReportPdfFonts)
+def report_pdf_fonts(user: User = Depends(account)):
+    """The font families installed on this server that a report can be printed in (DejaVu Sans is the default)."""
+    return ReportPdfFonts(
+        default=report_pdf.DEFAULT_FAMILY,
+        fonts=[ReportPdfFont(**f) for f in report_pdf.available_families(settings.PDF_FONT_DIR or None)],
+    )
+
+
+@router.post("/report-pdf/{project_id}", response_model=TaskRead)
+def request_report_pdf(
+    project_id: int,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    session: Session = Depends(get_session),
+    user: User = Depends(account),
+    body: Optional[ReportPdfRequest] = None,
+):
+    """Asks for the report of a project (its text, images and list of attachments) as a PDF, in the font of the body
+    (default: DejaVu Sans). A PDF in the same font that is still waiting or being made is returned instead of starting
+    another one; a finished one is not reused, because the report may have been edited since. The result is
+    downloaded like any other (GET /tasks/{id}/download-url)."""
+    project = visible_project(session, user, project_id)
+    fonts = {f["id"]: f["label"] for f in report_pdf.available_families(settings.PDF_FONT_DIR or None)}
+    font = (body.font if body and body.font else report_pdf.DEFAULT_FAMILY)
+    if font not in fonts:
+        raise HTTPException(status_code=400, detail=f"This font is not available: {font}")
+    processing.cleanup_expired()
+    for pending in session.exec(select(ProcessingTask).where(
+            ProcessingTask.kind == processing.KIND_REPORT_PDF, ProcessingTask.project_id == project.id,
+            ProcessingTask.status.in_(processing.ACTIVE))).all():
+        if processing.params_of(pending).get("font", report_pdf.DEFAULT_FAMILY) == font:
+            return _read(pending, user, _names(session, [pending]))
+    _check_active_limit(session, user)
+
+    task = ProcessingTask(
+        kind=processing.KIND_REPORT_PDF, project_id=project.id, project_slug=project.slug,
+        project_title=project.title, params=json.dumps({"font": font}), created_by=user.id,
+    )
+    processing.add_log(task, f"Queued: the report as a PDF in {fonts[font]}")
+    session.add(task)
+    session.flush()
+    audit.record(session, request, user, "task.create", "project", project.id, project.slug,
+                 kind=task.kind, font=font, task_id=task.id)
     session.commit()
     session.refresh(task)
     jobs.dispatch(background_tasks, session, "task", task, processing.run_task, task.id)

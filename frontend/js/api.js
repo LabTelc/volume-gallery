@@ -878,6 +878,10 @@ export const api = {
     attachmentAccessUrl(projectId, attachmentId) {
         return request(`/api/projects/${projectId}/attachments/${attachmentId}/download-url`);
     },
+    // All the files of a project in one ZIP (made while it downloads): resolves with {url} for startDownload()
+    attachmentsZipAccessUrl(projectId) {
+        return request(`/api/projects/${projectId}/attachments-zip-url`);
+    },
 
     // processing tasks (the Processing page). A task is {id, kind, volume_id, volume_title, params, status
     // (queued | running | ready | failed | expired), progress_done, progress_total, result_bytes, expires_at, ...}.
@@ -904,6 +908,20 @@ export const api = {
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify({level}),
         });
+    },
+
+    // The report of a project as a PDF: resolves with the task (a PDF in the same font that is already waiting or being
+    // made is returned instead of a second one). `font` is an id from reportPdfFonts() (omitted: the server's default).
+    // Follow the task with getTask(id) and fetch the file with taskAccessUrl(id).
+    reportPdfFonts() {
+        return request("/api/processing/report-pdf-fonts");   // {default, fonts: [{id, label}]}
+    },
+    requestReportPdf(projectId, font) {
+        return request(`/api/processing/report-pdf/${projectId}`, font ? {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({font}),
+        } : {method: "POST"});
     },
 
     // users (admin)

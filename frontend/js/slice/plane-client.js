@@ -177,7 +177,9 @@ export class PlaneClient {
   async _request(path, { signal, json } = {}) {
     const init = () => (json === undefined
       ? { signal }
-      : { signal, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(json) });
+      // The server refuses state-changing /api/ requests without X-Requested-With (CSRF defence, backend/app/web_security.py;
+      // same header as CSRF_HEADER in api.js, repeated here because this file also runs in a worker that cannot import api.js).
+      : { signal, method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "vg" }, body: JSON.stringify(json) });
     const base = this.baseUrl;
     let res = await this.fetchFn(base + path, init());
     if (res.status === 403 && this.refreshUrl) {

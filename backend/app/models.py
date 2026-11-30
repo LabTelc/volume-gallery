@@ -314,14 +314,18 @@ class TaskStatus(str, enum.Enum):
 
 
 class ProcessingTask(SQLModel, table=True):
-    """Work done on a volume in the background whose result is a file to download (see processing.py). `kind` names
-    what is done (\"tiff_export\" is the only one so far), `params` holds its settings as JSON. The title and slug of the
-    volume are copied in, so a line stays readable in the list while the volume is renamed."""
+    """Work done on a volume or a project in the background whose result is a file to download (see processing.py).
+    `kind` names what is done (\"tiff_export\" of a volume, \"report_pdf\" of a project), `params` holds its settings as
+    JSON. The title and slug of the volume (or project) are copied in, so a line stays readable in the list while it is
+    renamed. A task of a project has project_id set and volume_id 0; its result is kept in <projects>/<slug>/exports/."""
     id: Optional[int] = Field(default=None, primary_key=True)
     kind: str = Field(index=True)
-    volume_id: int = Field(index=True)
+    volume_id: int = Field(default=0, index=True)   # 0 for a task of a project (the column predates those: NOT NULL)
     volume_slug: str = ""
     volume_title: str = ""
+    project_id: Optional[int] = Field(default=None, index=True)   # set for the tasks of a project ("report_pdf")
+    project_slug: str = ""
+    project_title: str = ""
     params: str = Field(default="{}")
     status: TaskStatus = Field(default=TaskStatus.queued, index=True)
     status_log: str = Field(default="")

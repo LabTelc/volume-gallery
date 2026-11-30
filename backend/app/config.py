@@ -123,6 +123,10 @@ class Settings:
     # Tasks one reader may have queued or running at the same time (editors and admins are not limited; 0 = no limit).
     TASK_MAX_ACTIVE_PER_USER: int = int(os.environ.get("VG_TASK_MAX_ACTIVE_PER_USER") or "3")
 
+    # Folder with the DejaVu Sans fonts (DejaVuSans.ttf, -Bold, -Oblique, -BoldOblique, DejaVuSansMono.ttf) used for the PDF
+    # of a project's report; empty = the usual system folders (the Docker image installs fonts-dejavu-core).
+    PDF_FONT_DIR: str = os.environ.get("VG_PDF_FONT_DIR", "")
+
     # --- Dataset reports ---
     # Largest image that may be added to a report, in MB.
     REPORT_IMAGE_MAX_MB: int = int(os.environ.get("VG_REPORT_IMAGE_MAX_MB") or "20")

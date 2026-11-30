@@ -28,7 +28,8 @@ from ..deps import get_current_user, require_editor
 from ..helpers import remove_thumbnail, store_thumbnail, thumbnail_response
 from ..migrate_projects import free_slug, slugify
 from ..models import (
-    Mesh, PointCloud, Project, ProjectAccess, ProjectAttachment, ProjectImage, ProjectReport, User, Volume,
+    Mesh, PointCloud, ProcessingTask, Project, ProjectAccess, ProjectAttachment, ProjectImage, ProjectReport, User,
+    Volume,
 )
 from ..organize import apply_asset_update, forget_item, split_tags
 from ..schemas import AccessGrant, AssetUpdate, ProjectCreate, ProjectDatasetRead, ProjectRead, UserRead
@@ -176,6 +177,8 @@ def delete_project(
     for model in (ProjectAccess, ProjectAttachment, ProjectImage, ProjectReport):
         for row in session.exec(select(model).where(model.project_id == project_id)).all():
             session.delete(row)
+    for row in session.exec(select(ProcessingTask).where(ProcessingTask.project_id == project_id)).all():
+        session.delete(row)   # (their files went with the folder; a task that still runs notices and stops)
     forget_item(session, "project", project_id)
     audit.record(session, request, editor, "project.delete", "project", project.id, project.slug, title=project.title,
                  datasets=len(datasets))

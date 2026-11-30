@@ -2,6 +2,7 @@
 
 Only someone who can see the PROJECT sees any of it: a grant on one of its datasets is not enough."""
 import io
+import zipfile
 
 from PIL import Image
 
@@ -284,6 +285,63 @@ class TestAttachments:
         labels = {part["label"]: part["apparent_bytes"] for part in report["entries"]}
         assert labels["Attachments"] == 500 and "Report text and images" in labels
         assert not [k for k in labels if k == "Other files"]
+
+
+class TestAttachmentsZip:
+    def zip_of(self, client, headers, project):
+        link = client.get(f"/api/projects/{project.id}/attachments-zip-url", headers=headers)
+        assert link.status_code == 200, link.text
+        got = client.get(link.json()["url"])
+        assert got.status_code == 200 and got.headers["content-type"] == "application/zip"
+        assert got.headers["content-disposition"].startswith("attachment;") and f"{project.slug}_attachments.zip" in got.headers["content-disposition"]
+        return zipfile.ZipFile(io.BytesIO(got.content))
+
+    def test_all_the_files_in_one_zip_under_their_shown_names(self, client, make_project, editor, auth):
+        project = make_project()
+        attach(client, auth(editor), project.id, "Zpráva č. 1.pdf", b"%PDF one")
+        attach(client, auth(editor), project.id, "d.txt", b"first")
+        attach(client, auth(editor), project.id, "d.txt", b"second")           # the same name twice
+        attach(client, auth(editor), project.id, "../../evil.bin", b"x")        # the path is dropped when it is attached
+        z = self.zip_of(client, auth(editor), project)
+        assert z.testzip() is None
+        assert z.namelist() == ["Zpráva č. 1.pdf", "d.txt", "d (2).txt", "evil.bin"]
+        assert z.read("Zpráva č. 1.pdf") == b"%PDF one" and z.read("d.txt") == b"first" and z.read("d (2).txt") == b"second"
+
+    def test_a_file_that_has_gone_is_left_out(self, client, make_project, editor, auth):
+        project = make_project()
+        a = attach(client, auth(editor), project.id, "a.txt", b"a").json()
+        attach(client, auth(editor), project.id, "b.txt", b"b")
+        for f in (settings.PROJECTS_DIR / project.slug / "attachments").glob(f"{a['id']}__*"):
+            f.unlink()
+        assert self.zip_of(client, auth(editor), project).namelist() == ["b.txt"]
+
+    def test_no_attachments_no_zip(self, client, make_project, editor, auth):
+        project = make_project()
+        assert client.get(f"/api/projects/{project.id}/attachments-zip-url", headers=auth(editor)).status_code == 404
+
+    def test_who_may_take_it(self, client, make_project, editor, reader, auth, db, create_share, open_share):
+        from app.models import ProjectAccess
+        project = make_project()
+        attach(client, auth(editor), project.id)
+        assert client.get(f"/api/projects/{project.id}/attachments-zip-url", headers=auth(reader)).status_code == 404
+        db.add(ProjectAccess(project_id=project.id, user_id=reader.id))
+        db.commit()
+        assert self.zip_of(client, auth(reader), project).namelist() == ["notes.txt"]
+        closed = open_share(create_share(project.id, asset_type="project")["code"])
+        assert client.get(f"/api/projects/{project.id}/attachments-zip-url", headers=closed).status_code == 403
+        allowed = open_share(create_share(project.id, asset_type="project", can_download=True)["code"])
+        assert self.zip_of(client, allowed, project).namelist() == ["notes.txt"]
+
+    def test_a_link_is_for_its_project_and_its_kind_only(self, client, make_project, editor, auth):
+        a, b = make_project("proj-a"), make_project("proj-b")
+        att = attach(client, auth(editor), a.id).json()
+        attach(client, auth(editor), b.id)
+        token = client.get(f"/api/projects/{a.id}/attachments-zip-url", headers=auth(editor)).json()["url"].rsplit("/", 1)[1]
+        assert client.get(f"/api/projects/{b.id}/attachments-zip/{token}").status_code == 403
+        assert client.get(f"/api/projects/{a.id}/attachments-zip/not-a-token").status_code == 403
+        # the link of a single file does not open the ZIP
+        one = client.get(f"/api/projects/{a.id}/attachments/{att['id']}/download-url", headers=auth(editor)).json()["url"]
+        assert client.get(f"/api/projects/{a.id}/attachments-zip/{one.split('/attachment-file/')[1].split('/')[0]}").status_code == 403
 
 
 class TestMovingTheTextOutOfTheDatabase:

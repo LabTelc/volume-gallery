@@ -184,6 +184,7 @@ services:
       # Same host directory as the app's /processing: nginx writes uploads there, the app renames them.
       - ${VG_HOST_PROCESSING_DIR:-./processing}:/processing
       - ${VG_HOST_DATA_DIR:-./data}/volumes:/data/volumes:ro
+      - ${VG_HOST_DATA_DIR:-./data}/projects:/data/projects:ro  # attachments and report PDFs (X-Accel-Redirect to /_internal_projects/)
       # Where mesh uploads land (the mesh original is kept in the data folder). Only this one
       # subdirectory of the data folder is writable for nginx.
       - ${VG_HOST_DATA_DIR:-./data}/.uploads:/data/.uploads

@@ -669,9 +669,12 @@ class ReportWrite(BaseModel):
 class TaskRead(BaseModel):
     id: int
     kind: str
-    volume_id: int
+    volume_id: int                   # 0 for a task of a project
     volume_slug: str
     volume_title: str
+    project_id: Optional[int] = None
+    project_slug: str = ""
+    project_title: str = ""
     params: dict = {}
     status: TaskStatus
     status_log: List[str] = []
@@ -710,3 +713,18 @@ class TiffExportOptions(BaseModel):
 
 class TiffExportRequest(BaseModel):
     level: int = Field(ge=0, le=64)
+
+
+class ReportPdfRequest(BaseModel):
+    """What to make the PDF of a report with; the whole body is optional (the default font is then used)."""
+    font: Optional[str] = Field(default=None, max_length=40)   # an id of ReportPdfFonts.fonts
+
+
+class ReportPdfFont(BaseModel):
+    id: str
+    label: str
+
+
+class ReportPdfFonts(BaseModel):
+    default: str
+    fonts: List[ReportPdfFont]

@@ -201,8 +201,8 @@ function userAdmin() {
 
 function reports(role) {
   const edit = (role === "editor" || role === "admin")
-    ? `<li><strong>Edit report</strong> opens an editor with a live preview. Write in markdown; the toolbar inserts headings, lists, links and formulas. Formulas are LaTeX between dollar signs (<code>$E = mc^2$</code>) or between <code>$$</code> lines. <strong>Image\u2026</strong> uploads a picture and inserts it (you can also drop or paste one into the text). Raw HTML is not shown.</li>
-      <li><strong>Attach files\u2026</strong> adds any files to the project (a PDF report, raw data, a calibration file). Edit changes a file\u2019s name or description, Delete removes it from the server.</li>
+    ? `<li><strong>Edit report</strong> opens an editor with a live preview. Write in markdown; the toolbar inserts headings, lists, links and formulas. Formulas are LaTeX between dollar signs (<code>$E = mc^2$</code>) or between <code>$$</code> lines. <strong>Image\u2026</strong> uploads a picture and inserts it (you can also drop or paste one into the text). Raw HTML is not shown. Layout shortcodes such as <code>[doc-tabs]</code>, <code>[doc-details]</code> and <code>[doc-badge]</code> are described in the usage guide (docs/report_shortcodes.md).</li>
+      <li><strong>Attach files\u2026</strong> adds any files to the project (a PDF report, raw data, a calibration file). Edit changes a file\u2019s name or description, Delete removes it from the server. <strong>Download all as ZIP</strong> under the list takes every file in one archive; <strong>Export to PDF</strong> can fetch that ZIP as well (tick \u201cAlso download the attachments\u201d).</li>
       <li>A share link shows the report too, but lets people take the attachments only if you tick <em>allow download of the attachments</em> when you create it (Manage).</li>`
     : "";
   return `<p>Every <strong>project</strong> has a single report and a list of its datasets (volumes, meshes, point clouds): open the project in the gallery, or use the Project button in a volume\u2019s viewer (it opens in a new tab). Somebody who was given only a dataset sees that dataset, not the project.</p>

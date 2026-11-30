@@ -42,6 +42,7 @@ TOKEN_SUBJECT = {
     "pc-octree": "pointcloud",
     "pc-download": "pointcloud",
     "project-attachment": "project",
+    "project-task-result": "project",
 }
 
 
