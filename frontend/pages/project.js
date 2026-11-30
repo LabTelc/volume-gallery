@@ -7,6 +7,7 @@ import {
 } from "../js/api.js";
 import { pageHint } from "../js/help.js";
 import { renderMarkdown } from "../js/report-markdown.js";
+import { wireShortcodes } from "../js/report-shortcodes-ui.js";
 import { wrapSelection, prefixLines, insertText, insertDisplayMath, imageMarkdown } from "../js/markdown-edit.js";
 import { buildAnchors, mapScroll } from "../js/scroll-sync.js";
 
@@ -50,6 +51,8 @@ const errorEl = $("error");
 const showError = (message) => { errorEl.textContent = message; errorEl.style.display = message ? "block" : "none"; };
 
 const state = { project: null, report: null, images: [], dirty: false };
+
+wireShortcodes($("report-section")); // tabs, accordions and copy buttons of the report's shortcodes (the editor wires its preview)
 
 // ------------------------------------------------------------------------------------ images in the text
 
@@ -305,6 +308,7 @@ async function startEditing() {
 
   const area = $("md-text");
   const pane = $("md-preview");
+  wireShortcodes(pane);
   area.value = state.report.markdown;
   state.dirty = false;
 

@@ -25,6 +25,14 @@ shows the project and all its datasets, a dataset link only that dataset. All of
 `/api/projects/{id}/report`, `/report/images`, `/attachments`; datasets are created with a required `project_id` form
 field; `/api/folders` and `/api/folders/items` are the personal folders.
 
+The report as a PDF is a processing task: `POST /api/processing/report-pdf/{project_id}` (anyone who can see the project)
+queues it, the Processing page's task list (`/api/processing/tasks`) follows it and
+`/api/processing/tasks/{id}/download-url` hands out the link to the result, which is kept in
+`/data/projects/<slug>/exports/` for `VG_EXPORT_RETENTION_HOURS` like a TIFF stack. The PDF holds the title, description and
+tags, the report text (formulas as readable text, images, tables, code, the `doc-*` shortcodes as plain text) and the list of
+attachments, but not the attached files themselves. A PDF still waiting or being made is returned instead of a second one; a
+finished one is never reused, since the report may have changed.
+
 ## Upgrading
 
 On the first start `backend/app/migrate_projects.py` converts an existing installation. It is idempotent, copies the

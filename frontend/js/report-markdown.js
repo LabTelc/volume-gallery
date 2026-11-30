@@ -1,7 +1,8 @@
 // Turns the markdown text of a report into HTML (report.html shows it; the editor's preview uses the same code).
 //
 // What a report may contain: the usual markdown (headings, lists, tables, code, quotes, links), formulas written
-// as $x^2$ (inline) or $$ ... $$ (on lines of their own) and images the editor uploaded, written as ![caption](img:12).
+// as $x^2$ (inline) or $$ ... $$ (on lines of their own), images the editor uploaded, written as ![caption](img:12), and
+// the doc-* shortcodes ([doc-tabs], [doc-card], [doc-badge], ...: js/report-shortcodes.js).
 // Raw HTML is NOT taken: markdown-it is run with html: false, so a tag in the text is shown as text. Together with
 // the checks below that is what keeps a report from running anything in the page of whoever reads it:
 //   - links: only http(s), mailto, #anchors and paths of this site; they open in a new tab without a referrer
@@ -11,6 +12,7 @@
 //   - formulas: KaTeX, whose output is made of plain elements; `trust` stays off (no \href, \includegraphics, ...)
 import MarkdownIt from "markdown-it";
 import katex from "katex";
+import { shortcodePlugin } from "./report-shortcodes.js";
 
 const SAFE_LINK = /^(https?:\/\/|mailto:|#|\/(?!\/))/i;
 const REPORT_IMAGE = /^img:(\d+)$/;
@@ -111,6 +113,7 @@ function build() {
   const md = new MarkdownIt({ html: false, linkify: false, typographer: false, breaks: false });
   md.validateLink = (url) => SAFE_LINK.test(url.trim()) || REPORT_IMAGE.test(url.trim());
   md.use(mathPlugin);
+  md.use(shortcodePlugin);
 
   // With env.sourceLines the blocks are marked with the line of the text they came from (data-line, counted from 0):
   // the editor ties its preview's scrolling to the text with it (js/scroll-sync.js). Not used for reading.
@@ -165,11 +168,12 @@ export function renderMarkdown(source, { sourceLines = false } = {}) {
   return md.render(String(source || ""), { sourceLines });
 }
 
-// The ids of the uploaded images a text refers to (img:12), in order, without repeats.
+// The ids of the uploaded images a text refers to (img:12, or src="img:12" in a [doc-img] shortcode), in order,
+// without repeats.
 export function imageIdsIn(source) {
   const ids = [];
-  for (const m of String(source || "").matchAll(/\]\(\s*img:(\d+)[\s)]/g)) {
-    const id = Number(m[1]);
+  for (const m of String(source || "").matchAll(/\]\(\s*img:(\d+)[\s)]|\[doc-img(?:age)?\b[^\]]*?\bsrc\s*=\s*["']?(?:img:)?(\d+)/g)) {
+    const id = Number(m[1] || m[2]);
     if (!ids.includes(id)) ids.push(id);
   }
   return ids;

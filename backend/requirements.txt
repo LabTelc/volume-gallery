@@ -17,6 +17,10 @@ scipy==1.18.1
 # --- Mesh processing ---
 pymeshlab==2025.7.post1
 pillow==13.0.0
+# --- Project report -> PDF (processing task "report_pdf"; the text is DejaVu Sans, see the Dockerfile) ---
+reportlab==5.0.1
+markdown-it-py==4.2.0
+pypdf==7.2.0
 # --- Job queue ---
 redis==8.2.0
 rq==3.0.0

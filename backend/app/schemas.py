@@ -669,9 +669,12 @@ class ReportWrite(BaseModel):
 class TaskRead(BaseModel):
     id: int
     kind: str
-    volume_id: int
+    volume_id: int                   # 0 for a task of a project
     volume_slug: str
     volume_title: str
+    project_id: Optional[int] = None
+    project_slug: str = ""
+    project_title: str = ""
     params: dict = {}
     status: TaskStatus
     status_log: List[str] = []

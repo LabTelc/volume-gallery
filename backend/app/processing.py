@@ -1,6 +1,7 @@
 """Processing tasks: work done on a volume in the background whose result is a file to download.
 
-A person asks for a task (today: a TIFF stack of one resolution level, see routers/processing.py); a row in
+A person asks for a task (a TIFF stack of one resolution level of a volume, or the PDF of a project's report; see
+routers/processing.py); a row in
 models.ProcessingTask records it and the work is queued like the conversions of uploads (jobs.dispatch: on the
 Redis worker, or as a background task of the web process when there is no queue). The row follows the work
 (queued -> running -> ready | failed), carries its progress for the Processing page, and says when the result will
@@ -10,6 +11,7 @@ becomes "expired" (rows of expired and failed tasks are forgotten after FORGET_A
     <volumes>/<slug>/exports/t<task id>.zip      the result of a task, in the volume's folder: it is deleted
                                                  with the volume, counted in its disk usage, and served by
                                                  nginx from the same place as the volume's other files
+    <projects>/<slug>/exports/t<task id>.pdf     the same for a task of a project (the PDF of its report)
 
 A new kind of task is added by writing a function `runner(session, task, progress)` that does the work, fills in
 `task.result_name`, `task.result_bytes` and `task.download_name` and calls `progress(done, total)` now and then
@@ -29,12 +31,14 @@ from sqlmodel import Session, select
 
 from .config import settings
 from .database import engine
-from .helpers import tiff_export
+from . import report_store
+from .helpers import report_pdf, tiff_export
 from .helpers.slices import SliceError
-from .models import ProcessingTask, TaskStatus
+from .models import ProcessingTask, Project, ProjectAttachment, ProjectImage, ProjectReport, TaskStatus, User
 from .utils import _now, get_utc_now
 
 KIND_TIFF = "tiff_export"
+KIND_REPORT_PDF = "report_pdf"
 EXPORTS_DIR = "exports"
 ACTIVE = (TaskStatus.queued, TaskStatus.running)
 FORGET_AFTER = timedelta(days=30)   # how long the rows of expired and failed tasks stay in the list
@@ -54,8 +58,17 @@ def exports_dir(slug: str) -> Path:
     return settings.VOLUMES_DIR / slug / EXPORTS_DIR
 
 
+def project_exports_dir(slug: str) -> Path:
+    return settings.PROJECTS_DIR / slug / EXPORTS_DIR
+
+
+def folder_of(task: ProcessingTask) -> Path:
+    """The folder a task's result is kept in: the exports folder of its project, or of its volume."""
+    return project_exports_dir(task.project_slug) if task.project_id else exports_dir(task.volume_slug)
+
+
 def result_path(task: ProcessingTask) -> Optional[Path]:
-    return exports_dir(task.volume_slug) / task.result_name if task.result_name else None
+    return folder_of(task) / task.result_name if task.result_name else None
 
 
 def params_of(task: ProcessingTask) -> dict:
@@ -87,9 +100,9 @@ def add_log(task: ProcessingTask, message: str) -> None:
 
 def remove_result(task: ProcessingTask) -> None:
     """Deletes the task's result file and whatever a run of it left half-written (t<id>.zip is where the
-    TIFF stack goes; a task that has not finished has no result_name yet)."""
-    folder = exports_dir(task.volume_slug)
-    names = {f"t{task.id}.zip"}
+    TIFF stack goes, t<id>.pdf the PDF of a report; a task that has not finished has no result_name yet)."""
+    folder = folder_of(task)
+    names = {f"t{task.id}.zip", f"t{task.id}.pdf"}
     if task.result_name:
         names.add(task.result_name)
     for name in names:
@@ -134,8 +147,58 @@ def _run_tiff_export(session: Session, task: ProcessingTask, progress: Callable[
     task.download_name = tiff_export.download_name(task.volume_slug, level)
 
 
+def _run_report_pdf(session: Session, task: ProcessingTask, progress: Callable[[int, int], None]) -> None:
+    project = session.get(Project, task.project_id) if task.project_id else None
+    if project is None:
+        raise TaskError("The project no longer exists")
+    task.project_slug, task.project_title = project.slug, project.title
+    try:
+        markdown = report_store.read_text(project.slug)
+    except OSError as exc:
+        raise TaskError(f"Could not read the report: {exc}") from exc
+    report = session.exec(select(ProjectReport).where(ProjectReport.project_id == project.id)).first()
+    editor = session.get(User, report.updated_by) if report and report.updated_by else None
+    attachments = session.exec(select(ProjectAttachment).where(ProjectAttachment.project_id == project.id)
+                               .order_by(ProjectAttachment.id)).all()
+    images_dir = report_store.report_path(project.slug).parent
+
+    def load_image(image_id: int) -> Optional[bytes]:
+        """The bytes of an image uploaded to THIS project's report (an id of another project's is not found)."""
+        image = session.get(ProjectImage, image_id)
+        if image is None or image.project_id != project.id or Path(image.stored_name).name != image.stored_name:
+            return None
+        try:
+            return (images_dir / image.stored_name).read_bytes()
+        except OSError:
+            return None
+
+    target_dir = project_exports_dir(project.slug)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(target_dir).free < _FREE_SPACE_MARGIN:
+        raise TaskError("Not enough free disk space for the PDF. Ask the administrator to free space.")
+    add_log(task, "Rendering the report")
+    session.add(task)
+    session.commit()
+    document = report_pdf.ReportDocument(
+        title=project.title, markdown=markdown, description=project.description or "",
+        tags=[t for t in (project.tags or "").split(",") if t],
+        attachments=[report_pdf.Attachment(a.filename, a.size or 0, a.description or "") for a in attachments],
+        updated_at=report.updated_at if report else None, updated_by=editor.username if editor else None,
+        generated_at=get_utc_now(), image_loader=load_image,
+    )
+    out = target_dir / f"t{task.id}.pdf"
+    try:
+        size = report_pdf.render_report_pdf(document, out, progress=progress, font_dir=settings.PDF_FONT_DIR or None)
+    except OSError as exc:
+        raise TaskError(f"Could not write the PDF: {exc}") from exc
+    task.result_name = out.name
+    task.result_bytes = size
+    task.download_name = report_pdf.download_name(project.slug)
+
+
 RUNNERS: Dict[str, Callable[[Session, ProcessingTask, Callable[[int, int], None]], None]] = {
     KIND_TIFF: _run_tiff_export,
+    KIND_REPORT_PDF: _run_report_pdf,
 }
 
 
@@ -154,7 +217,7 @@ def run_task(task_id: int) -> None:
         add_log(task, "Started")
         session.add(task)
         session.commit()
-        print(f"[Task {task_id}] {task.kind} of '{task.volume_slug}' started")
+        print(f"[Task {task_id}] {task.kind} of '{task.project_slug or task.volume_slug}' started")
 
         last = [0.0]
 
@@ -227,30 +290,31 @@ def cleanup_expired(now: Optional[datetime] = None) -> int:
                 remove_result(task)
                 session.delete(task)
         session.commit()
-        owned = {(t.volume_slug, t.result_name) for t in session.exec(select(ProcessingTask)).all() if t.result_name}
+        owned = {(str(folder_of(t)), t.result_name) for t in session.exec(select(ProcessingTask)).all() if t.result_name}
     sweep_orphans(owned)
     return removed
 
 
 def sweep_orphans(owned: Iterable[tuple]) -> None:
-    """Deletes what is in a volume's exports folder but belongs to no task. Partial files of a running task are
-    left alone (they are only this old when a crash left them: the folder is checked at start-up too)."""
+    """Deletes what is in the exports folder of a volume or project but belongs to no task. `owned` holds the
+    (folder, file name) of every result a task has. Partial files of a running task are left alone (they are only
+    this old when a crash left them: the folder is checked at start-up too)."""
     owned = set(owned)
-    base = settings.VOLUMES_DIR
-    if not base.is_dir():
-        return
     cutoff = time.time() - 3600
-    for volume in base.iterdir():
-        folder = volume / EXPORTS_DIR
-        if not folder.is_dir():
+    for base in (settings.VOLUMES_DIR, settings.PROJECTS_DIR):
+        if not base.is_dir():
             continue
-        for child in folder.iterdir():
-            try:
-                if (volume.name, child.name) in owned or child.stat().st_mtime > cutoff:
-                    continue
-                child.unlink()
-            except OSError:
-                pass
+        for item in base.iterdir():
+            folder = item / EXPORTS_DIR
+            if not folder.is_dir():
+                continue
+            for child in folder.iterdir():
+                try:
+                    if (str(folder), child.name) in owned or child.stat().st_mtime > cutoff:
+                        continue
+                    child.unlink()
+                except OSError:
+                    pass
 
 
 def recover_interrupted(live_ids: Optional[set] = None) -> None:
@@ -266,7 +330,8 @@ def recover_interrupted(live_ids: Optional[set] = None) -> None:
             task.finished_at = get_utc_now()
             add_log(task, "Failed: processing was interrupted by a server restart. Request it again.")
             session.add(task)
-            print(f"[volume-gallery] Marked interrupted task {task.id} ({task.kind}, '{task.volume_slug}') as failed.")
+            print(f"[volume-gallery] Marked interrupted task {task.id} ({task.kind}, "
+                  f"'{task.project_slug or task.volume_slug}') as failed.")
         session.commit()
 
 

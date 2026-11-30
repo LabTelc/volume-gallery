@@ -63,6 +63,7 @@ application, **worker** = the conversion worker, **nginx** = the reverse proxy.
 | `VG_EXPORT_MAX_GB` | `0` (no limit) | app | Largest TIFF stack that may be requested, in GB of voxel data. Levels over it are shown as unavailable; the coarser ones stay. |
 | `VG_EXPORT_THREADS` | empty (= smaller of 4 and the CPU count) | app, worker | Threads that decode bricks while a TIFF stack is made. A stack holds about 64 slices in RAM at a time (64 x width x height x bytes per voxel; 0.5 GB for a 2000 x 2000 x 16-bit level). |
 | `VG_TASK_MAX_ACTIVE_PER_USER` | `3` | app | Tasks one reader may have waiting or running at once (editors and administrators are not limited; `0` = no limit). |
+| `VG_PDF_FONT_DIR` | empty (= the usual system font folders) | app, worker | Folder with the DejaVu Sans fonts (`DejaVuSans.ttf`, `-Bold`, `-Oblique`, `-BoldOblique`, `DejaVuSansMono.ttf`) used for the PDF of a project's report. The Docker image installs `fonts-dejavu-core`; without the fonts the PDF falls back to Helvetica and letters outside Western European text become `?`. |
 | `VG_REPORT_IMAGE_MAX_MB` | `20` | app | Largest image that may be added to a report, in MB. |
 
 ## Fixed inside the image

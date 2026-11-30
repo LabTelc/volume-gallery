@@ -16,6 +16,9 @@ _ADDED_COLUMNS = {
     for table in ("volume", "mesh", "pointcloud")
 }
 _ADDED_COLUMNS["folder"] = (("owner_id", "INTEGER"),)
+_ADDED_COLUMNS["processingtask"] = (
+    ("project_id", "INTEGER"), ("project_slug", "TEXT NOT NULL DEFAULT ''"), ("project_title", "TEXT NOT NULL DEFAULT ''"),
+)
 
 
 def _add_missing_columns():

@@ -119,6 +119,7 @@ RUN apt-get update && apt-get install -y \
     libxrender-dev \
     libcom-err2 \
     libgssapi-krb5-2 \
+    fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 # Create a dedicated directory for PotreeConverter
