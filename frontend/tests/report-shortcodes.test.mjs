@@ -81,7 +81,7 @@ const TAG_WITH_HANDLER = /<[^>]*\son[a-z]+\s*=/i;
 
 test("values are escaped and cannot break out of an attribute", () => {
   const html = renderMarkdown(`[doc-badge label="<img src=x onerror=alert(1)>" color='red" onclick="x']\n\n[doc-copy text='"><script>alert(1)</script>']\n\n[doc-tooltip tip='"><script>1</script>']t[/doc-tooltip]\n\n[copy-link path='C:\\data\\"x"' label='<b>']`);
-  assert.doesNotMatch(html, /<script|<img|<b>/);
+  assert.doesNotMatch(html, /<(?:script|img|b)\b/i);
   assert.doesNotMatch(html, TAG_WITH_HANDLER);
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
   assert.match(html, /class="doc-badge">/); // a colour that is not a plain word is dropped
