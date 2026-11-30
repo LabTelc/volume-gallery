@@ -7,6 +7,7 @@ download of unknown type (never shown by the browser, so an uploaded HTML or SVG
 """
 import re
 from pathlib import Path
+from typing import Optional
 from urllib.parse import quote
 
 from fastapi import HTTPException
@@ -26,9 +27,10 @@ def content_disposition(filename: str) -> str:
     return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(clean, safe='')}"
 
 
-def file_download(path: Path, accel_parts: tuple, filename: str) -> Response:
+def file_download(path: Path, accel_parts: tuple, filename: str, prefix: Optional[str] = None) -> Response:
     """Sends `path` as a download named `filename`. `accel_parts` is where the file is below the volumes folder
-    (slug, folder, file name): the path nginx serves it from."""
+    (slug, folder, file name): the path nginx serves it from, below `prefix` (the volumes' internal location by default;
+    a project's files pass settings.PROJECT_ACCEL_PREFIX)."""
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Not found")
     headers = {
@@ -38,6 +40,6 @@ def file_download(path: Path, accel_parts: tuple, filename: str) -> Response:
         "X-Content-Type-Options": "nosniff",
     }
     if settings.SHARD_ACCEL_REDIRECT and all(_ACCEL_PART_RE.fullmatch(p) for p in accel_parts):
-        prefix = settings.SHARD_ACCEL_PREFIX.rstrip("/")
+        prefix = (prefix or settings.SHARD_ACCEL_PREFIX).rstrip("/")
         return Response(status_code=200, headers={**headers, "X-Accel-Redirect": f"{prefix}/{'/'.join(accel_parts)}"})
     return FileResponse(path, media_type="application/octet-stream", headers=headers)

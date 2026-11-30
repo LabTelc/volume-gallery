@@ -114,6 +114,13 @@ http {
 			# on X-Accel-Redirect; adding them again here duplicated the header.
 		}
 
+		# Same for the files of a project (attachments): see downloads.file_download.
+		location /_internal_projects/ {
+			internal;
+			gzip off;
+			alias /data/projects/;
+		}
+
 		# ---- Direct uploads: the file is written to disk once, by nginx ----
 		# The browser PUTs each big file as a raw request body (frontend/js/api.js). nginx
 		# stores that body in a temp file inside the directory the file is going to be

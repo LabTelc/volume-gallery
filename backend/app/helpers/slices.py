@@ -21,6 +21,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from .. import winos
 from ..config import settings
 
 log = logging.getLogger(__name__)
@@ -282,7 +283,7 @@ class VolumeSlicesKiln:
         self.block_grid = {a: -(-self.dims[a] // self.block_size) for a in "xyz"}
 
         # Persistent file descriptor (os.pread is thread-safe across _IO_POOL)
-        self._fd = os.open(self.bin_file, os.O_RDONLY)
+        self._fd = os.open(self.bin_file, os.O_RDONLY | winos.BINARY)
 
         # Where the viewer starts: the isosurface level and the opacity ramp (start, end) of the transfer function,
         # both as fractions (0..1) of the histogram's [min, max] range (volume.json, see decompose_tiff_stack)

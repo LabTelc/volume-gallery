@@ -453,7 +453,7 @@ function _uploadWithProgress(path, formData, onProgress) {
 }
 
 // URL segment of each asset kind's API (used by the kind-agnostic thumbnail calls)
-const ASSET_API = {volume: "volumes", mesh: "meshes", pointcloud: "pointclouds"};
+const ASSET_API = {project: "projects", volume: "volumes", mesh: "meshes", pointcloud: "pointclouds"};
 
 export const api = {
     // Signs in: the server answers with the session cookie (and {username, role}); nothing to store here.
@@ -486,7 +486,7 @@ export const api = {
         });
     },
 
-    // thumbnails — kind is "volume" | "mesh" | "pointcloud"
+    // thumbnails — kind is "project" | "volume" | "mesh" | "pointcloud"
     uploadThumbnail(kind, id, file) {
         const fd = new FormData();
         fd.append("thumbnail_file", file);
@@ -507,8 +507,8 @@ export const api = {
         }
     },
 
-    // item details (title, description, tags, folder) — editor / admin. `payload` holds only the
-    // fields to change; folder_id: null moves the item to the top level.
+    // item details (title, description, tags) — editor / admin. `payload` holds only the fields to change.
+    // (Where an item sits in the person's own folders is api.moveItem.)
     updateAsset(kind, id, payload) {
         return request(`/api/${ASSET_API[kind]}/${id}`, {
             method: "PATCH",
@@ -568,7 +568,49 @@ export const api = {
         return request(`/api/volumes/${volumeId}/bookmarks/${id}`, {method: "DELETE"});
     },
 
-    // gallery folders
+    // projects: the base unit of the gallery (a report, attachments and datasets). Reading: whoever was given the
+    // project; writing: editor / admin. A project is {id, slug, title, description, tags, has_thumbnail, has_report,
+    // dataset_count, datasets: [{type, id, title, status, has_thumbnail, ...}]}.
+    listProjects() {
+        return request("/api/projects");
+    },
+    getProject(id) {
+        return request(`/api/projects/${id}`);
+    },
+    createProject({title, description = "", tags = [], slug = null}) {
+        return request("/api/projects", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({title, description, tags, slug}),
+        });
+    },
+    updateProject(id, payload) {
+        return request(`/api/projects/${id}`, {
+            method: "PATCH",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload),
+        });
+    },
+    // A project that still has datasets is only deleted with deleteDatasets = true (and then they go with it).
+    deleteProject(id, deleteDatasets = false) {
+        return request(`/api/projects/${id}${deleteDatasets ? "?delete_datasets=true" : ""}`, {method: "DELETE"});
+    },
+    listProjectAccess(id) {
+        return request(`/api/projects/${id}/access`);
+    },
+    grantProjectAccess(id, userId) {
+        return request(`/api/projects/${id}/access`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({user_id: userId}),
+        });
+    },
+    revokeProjectAccess(id, userId) {
+        return request(`/api/projects/${id}/access/${userId}`, {method: "DELETE"});
+    },
+
+    // The person's OWN folders: only they see them, they never give anybody access to anything. A folder is
+    // {id, name, parent_id}; an item (project / volume / mesh / pointcloud) sits in at most one of them.
     listFolders() {
         return request("/api/folders");
     },
@@ -588,6 +630,19 @@ export const api = {
     },
     deleteFolder(id) {
         return request(`/api/folders/${id}`, {method: "DELETE"});
+    },
+    // [{item_type, item_id, folder_id}] of everything the person has filed
+    listFolderItems() {
+        return request("/api/folders/items");
+    },
+    // Files an item (itemType: "project" | "volume" | "mesh" | "pointcloud") in one of the person's folders;
+    // folderId null takes it out again (back to the top level).
+    moveItem(itemType, itemId, folderId) {
+        return request("/api/folders/items", {
+            method: "PUT",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({item_type: itemType, item_id: itemId, folder_id: folderId}),
+        });
     },
 
     // share links (editor / admin)
@@ -765,63 +820,63 @@ export const api = {
         return request(`/api/pointclouds/${id}/access/${userId}`, {method: "DELETE"});
     },
 
-    // the report page of a volume. Reading: anybody who can see the volume; writing: editor / admin.
+    // the report page of a project. Reading: anybody who can see the project; writing: editor / admin.
     // getReport resolves with {markdown, updated_at, updated_by_name, attachments, can_download}.
-    getReport(volumeId) {
-        return request(`/api/volumes/${volumeId}/report`);
+    getReport(projectId) {
+        return request(`/api/projects/${projectId}/report`);
     },
-    saveReport(volumeId, markdown) {
-        return request(`/api/volumes/${volumeId}/report`, {
+    saveReport(projectId, markdown) {
+        return request(`/api/projects/${projectId}/report`, {
             method: "PUT",
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify({markdown}),
         });
     },
-    listReportImages(volumeId) {
-        return request(`/api/volumes/${volumeId}/report/images`);
+    listReportImages(projectId) {
+        return request(`/api/projects/${projectId}/report/images`);
     },
-    uploadReportImage(volumeId, file) {
+    uploadReportImage(projectId, file) {
         const fd = new FormData();
         fd.append("file", file);
-        return request(`/api/volumes/${volumeId}/report/images`, {method: "POST", body: fd});
+        return request(`/api/projects/${projectId}/report/images`, {method: "POST", body: fd});
     },
-    deleteReportImage(volumeId, imageId) {
-        return request(`/api/volumes/${volumeId}/report/images/${imageId}`, {method: "DELETE"});
+    deleteReportImage(projectId, imageId) {
+        return request(`/api/projects/${projectId}/report/images/${imageId}`, {method: "DELETE"});
     },
     // A report's image, for an <img>: the plain URL (the cookie goes along), or for a guest of a share link (bearer
     // header, which an <img> cannot send) a blob: URL. Null when it cannot be read.
-    async reportImageUrl(volumeId, imageId) {
-        if (!isGuestSession()) return `/api/volumes/${volumeId}/report/images/${imageId}`;
+    async reportImageUrl(projectId, imageId) {
+        if (!isGuestSession()) return `/api/projects/${projectId}/report/images/${imageId}`;
         try {
-            const res = await request(`/api/volumes/${volumeId}/report/images/${imageId}`);
+            const res = await request(`/api/projects/${projectId}/report/images/${imageId}`);
             return URL.createObjectURL(await res.blob());
         } catch (_) {
             return null;
         }
     },
 
-    // files attached to a volume. One file per call; `onProgress` gets the share (0..1) sent so far.
-    listAttachments(volumeId) {
-        return request(`/api/volumes/${volumeId}/attachments`);
+    // files attached to a project. One file per call; `onProgress` gets the share (0..1) sent so far.
+    listAttachments(projectId) {
+        return request(`/api/projects/${projectId}/attachments`);
     },
-    uploadAttachment(volumeId, file, description, onProgress) {
+    uploadAttachment(projectId, file, description, onProgress) {
         const fd = new FormData();
         fd.append("attachment_file", file);
         fd.append("description", description || "");
-        return _uploadWithProgress(`/api/volumes/${volumeId}/attachments`, fd, onProgress);
+        return _uploadWithProgress(`/api/projects/${projectId}/attachments`, fd, onProgress);
     },
-    updateAttachment(volumeId, attachmentId, payload) {
-        return request(`/api/volumes/${volumeId}/attachments/${attachmentId}`, {
+    updateAttachment(projectId, attachmentId, payload) {
+        return request(`/api/projects/${projectId}/attachments/${attachmentId}`, {
             method: "PATCH",
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify(payload),
         });
     },
-    deleteAttachment(volumeId, attachmentId) {
-        return request(`/api/volumes/${volumeId}/attachments/${attachmentId}`, {method: "DELETE"});
+    deleteAttachment(projectId, attachmentId) {
+        return request(`/api/projects/${projectId}/attachments/${attachmentId}`, {method: "DELETE"});
     },
-    attachmentAccessUrl(volumeId, attachmentId) {
-        return request(`/api/volumes/${volumeId}/attachments/${attachmentId}/download-url`);
+    attachmentAccessUrl(projectId, attachmentId) {
+        return request(`/api/projects/${projectId}/attachments/${attachmentId}/download-url`);
     },
 
     // processing tasks (the Processing page). A task is {id, kind, volume_id, volume_title, params, status

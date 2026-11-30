@@ -303,7 +303,7 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
             <button id="export-btn" class="icon-btn" title="Save the view or a slice as an image file at full resolution">${DOWNLOAD_ICON}<span class="icon-btn-label">Export</span></button>
             ${role === "guest" ? "" : `<button id="tiff-btn" class="icon-btn" title="Download all slices as TIFF files in a ZIP (choose the resolution)">${TIFF_ICON}<span class="icon-btn-label">TIFF stack</span></button>`}
             <button id="share-btn" class="icon-btn" title="Copy a link to this exact view">${LINK_ICON}<span class="icon-btn-label">Share</span></button>
-            <button id="report-btn" class="icon-btn" title="Open the report of this volume (text and attachments) in a new tab">${REPORT_ICON}<span class="icon-btn-label">Report</span></button>
+            ${volume.project_id ? `<button id="report-btn" class="icon-btn" title="Open the project of this volume (report, attachments, other datasets) in a new tab">${REPORT_ICON}<span class="icon-btn-label">Project</span></button>` : ""}
             ${
               volume.mesh_status === "ready"
                 ? `<button id="view-mesh" class="icon-btn" title="Open the attached mesh in the 3D mesh viewer">${CUBE_ICON}<span class="icon-btn-label">View mesh</span></button>`
@@ -335,9 +335,9 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
       $("panel-open").addEventListener("click", () => setPanelOpen(true));
 
       $("tiff-btn")?.addEventListener("click", () => openTiffExportDialog(volume));
-      $("report-btn").addEventListener("click", () => {
+      $("report-btn")?.addEventListener("click", () => {
         // The sign-in is a cookie, shared by every tab and window: a new one needs nothing from this page.
-        window.open(`/report.html?id=${volume.id}`, "_blank", "noopener,noreferrer");
+        window.open(`/project.html?id=${volume.project_id}`, "_blank", "noopener,noreferrer");
       });
       const fullscreenBtn = $("fullscreen-btn");
       fullscreenBtn.addEventListener("click", () => {

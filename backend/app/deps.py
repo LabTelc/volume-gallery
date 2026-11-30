@@ -8,7 +8,8 @@ from . import sessions
 from .config import settings
 from .database import engine, get_session
 from .security import decode_token, password_fingerprint
-from .models import User, Role, ShareLink, VolumeAccess, MeshAccess, PointCloudAccess
+from . import access
+from .models import User, Role, ShareLink
 from .utils import get_utc_now
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
@@ -96,24 +97,9 @@ def get_current_user(
     return user
 
 
-# file-token kind -> (grant table, its asset column). A token's "vol" claim is the asset id.
-_GRANT_BY_KIND = {
-    "sharded": (VolumeAccess, VolumeAccess.volume_id),
-    "slice": (VolumeAccess, VolumeAccess.volume_id),
-    "volume-mesh-download": (VolumeAccess, VolumeAccess.volume_id),
-    "volume-mesh-view": (VolumeAccess, VolumeAccess.volume_id),
-    "volume-attachment": (VolumeAccess, VolumeAccess.volume_id),
-    "task-result": (VolumeAccess, VolumeAccess.volume_id),
-    "mesh": (MeshAccess, MeshAccess.mesh_id),
-    "mesh-download": (MeshAccess, MeshAccess.mesh_id),
-    "pc-octree": (PointCloudAccess, PointCloudAccess.pointcloud_id),
-    "pc-download": (PointCloudAccess, PointCloudAccess.pointcloud_id),
-}
-
-
 def file_token_revoked(payload: dict) -> bool:
     """True when whatever a file token was issued for no longer holds: its share link was revoked or
-    has expired, or its account was disabled or deleted, or the browser session it was minted in has ended, or (for a reader) the grant it relied on was removed. (Tokens without either claim, issued before
+    has expired, or its account was disabled or deleted, or the browser session it was minted in has ended, or (for a reader) the grant it relied on (the dataset's or its project's) was removed. (Tokens without either claim, issued before
     this check existed, are never refused here.)"""
     shr, uid, ses = payload.get("shr"), payload.get("uid"), payload.get("ses")
     if shr is None and uid is None:
@@ -135,15 +121,8 @@ def file_token_revoked(payload: dict) -> bool:
             # A reader's access comes from a per-asset grant: taking it away must stop the tokens they hold.
         if user.role in (Role.admin, Role.editor):
             return False
-        kind, asset_id = payload.get("kind"), payload.get("vol")
-        grant = _GRANT_BY_KIND.get(kind)
-        if grant is None or asset_id is None:
-            return False
-        model, column = grant
-        found = session.exec(
-            select(model).where(model.user_id == user.id, column == int(asset_id))
-        ).first()
-        return found is None
+        # (a dataset's own grant or its project's: see access.file_token_grant_holds)
+        return not access.file_token_grant_holds(session, user, payload.get("kind"), payload.get("vol"))
 
 
 def require_roles(*roles: Role):

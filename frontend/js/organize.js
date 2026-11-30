@@ -1,5 +1,5 @@
-// Shared by the gallery and the manage page: the folder tree, the form that edits an item's details
-// (title, description, tags, folder) and the dialogs built on them.
+// Shared by the gallery and the manage page: the folder tree (the person's OWN folders), the form that edits an
+// item's details (title, description, tags) and the dialogs built on them.
 //
 // Self-contained on purpose (no imports): the `api` object is handed in by the page, so the version
 // query string of api.js does not matter here.
@@ -80,7 +80,7 @@ export function folderOptionsHtml(idx, selectedId, { exclude = null, topLabel = 
 
 // ------------------------------------------------------------------------------- item details
 
-/** The form for an item's title, description, tags and folder. `p` prefixes the element ids. */
+/** The form for an item's title, description and tags. `p` prefixes the element ids. */
 export function detailsFormHtml(item, idx, p = "details") {
   return `
     <div id="${p}-error" class="error-box" style="display:none"></div>
@@ -95,21 +95,15 @@ export function detailsFormHtml(item, idx, p = "details") {
     <div class="field">
       <label for="${p}-tags">Tags <span class="dim">(separated by commas)</span></label>
       <input id="${p}-tags" value="${escapeHtml((item.tags || []).join(", "))}" placeholder="e.g. battery, 2026, reference" />
-    </div>
-    <div class="field">
-      <label for="${p}-folder">Folder</label>
-      <select id="${p}-folder">${folderOptionsHtml(idx, item.folder_id ?? null)}</select>
     </div>`;
 }
 
 /** Reads the form made by detailsFormHtml and saves it. Resolves with the updated item. */
 export async function saveDetailsForm(api, kind, item, p = "details") {
-  const folder = document.getElementById(`${p}-folder`).value;
   return api.updateAsset(kind, item.id, {
     title: document.getElementById(`${p}-title`).value,
     description: document.getElementById(`${p}-desc`).value,
     tags: parseTags(document.getElementById(`${p}-tags`).value),
-    folder_id: folder === "" ? null : Number(folder),
   });
 }
 
@@ -156,6 +150,36 @@ export function openEditDialog({ api, kind, item, idx, onSaved }) {
     }
   });
   document.getElementById("ed-title").select();
+}
+
+/** "Put it into one of my folders": files an item (a project or a dataset) in the person's own folders. */
+export function openMoveDialog({ api, itemType, item, idx, onSaved }) {
+  const { el, close } = openModal(`
+    <h2 style="margin-top:0">Put into a folder</h2>
+    <p class="dim" style="margin-top:-0.6em;font-size:0.85em">${escapeHtml(item.title)}</p>
+    <div id="mv-error" class="error-box" style="display:none"></div>
+    <div class="field">
+      <label for="mv-folder">Folder</label>
+      <select id="mv-folder">${folderOptionsHtml(idx, item.folder_id ?? null)}</select>
+    </div>
+    <p class="dim" style="font-size:0.85em">Your folders are only yours: they change nothing for anybody else, and nobody gets access to anything through them.</p>
+    <div class="modal-actions">
+      <button type="button" data-act="cancel">Cancel</button>
+      <button type="button" class="primary" data-act="save">Save</button>
+    </div>`);
+  el.querySelector('[data-act="cancel"]').addEventListener("click", close);
+  el.querySelector('[data-act="save"]').addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try {
+      const value = document.getElementById("mv-folder").value;
+      await api.moveItem(itemType, item.id, value === "" ? null : Number(value));
+      close();
+      onSaved?.();
+    } catch (err) {
+      showError("mv-error", err.message);
+      e.target.disabled = false;
+    }
+  });
 }
 
 /** Create a folder (`folder` = null; it is made inside `parentId`), or rename / move / delete one. */

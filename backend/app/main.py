@@ -15,7 +15,7 @@ from .config import settings, check_secret_key
 from . import audit, sessions, workdir, jobs, processing
 from .utils import _now
 from .routers import auth, users, volumes, meshes, pointclouds, branding, shares, uploads, folders, paths, bookmarks, admin
-from .routers import attachments, reports, processing as processing_router
+from .routers import attachments, projects, reports, processing as processing_router
 from .web_security import SecurityMiddleware
 
 
@@ -102,6 +102,7 @@ app.add_middleware(SecurityMiddleware)
 app.include_router(branding.router)
 app.include_router(auth.router)
 app.include_router(users.router)
+app.include_router(projects.router)
 app.include_router(volumes.router)
 app.include_router(meshes.router)
 app.include_router(pointclouds.router)

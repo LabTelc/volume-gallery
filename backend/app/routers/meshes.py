@@ -3,7 +3,7 @@ import shutil
 import tempfile
 import zipfile
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile, File, Form, Request
 from fastapi.responses import FileResponse
@@ -12,13 +12,13 @@ from starlette.background import BackgroundTask
 
 import re
 from ..database import get_session, engine
-from ..models import User, Role, Mesh, MeshAccess, AssetStatus
+from ..models import User, Role, Mesh, MeshAccess, AssetStatus, Project
 from ..schemas import MeshRead, AssetStatusRead, AssetUpdate, AccessGrant, GrantedUserRead, FileAccessUrl
 from ..deps import file_token_revoked, get_current_user, require_editor
 from ..security import create_file_token, decode_token
 from ..config import settings
-from .. import audit, workdir, jobs
-from ..organize import apply_asset_update, split_tags
+from .. import access, audit, workdir, jobs
+from ..organize import apply_asset_update, forget_item, split_tags
 from ..helpers.mesh import EXTRA_DIR, MAX_EXTRA_FILES, convert_mesh_to_nxz, download_files, extra_name, extra_suffixes, list_extras
 from ..utils import SLUG_RE, _now  # shared slug validation + timestamp helper
 
@@ -45,41 +45,36 @@ def _work_dir(slug: str) -> Path:
 
 
 def _can_see_mesh(user: User, mesh: Mesh, session: Session) -> bool:
+    """A standalone mesh is visible with its own grant or its project's (see access.py). A mesh made together with a
+    volume is reached only through that volume."""
     if mesh.volume_id is not None:
-        return False  # attached to a volume: only reachable through that volume
-    if user.role in (Role.admin, Role.editor):
-        return True
-    scope = getattr(user, "_share_scope", None)
-    if scope is not None:
-        if scope["asset_type"] == "mesh" and scope["asset_id"] == mesh.id:
-            return True
-        # Also allow viewing a mesh attached to a shared volume
-        if scope["asset_type"] == "volume" and mesh.volume_id == scope["asset_id"]:
-            return True
         return False
-    grant = session.exec(
-        select(MeshAccess).where(MeshAccess.user_id == user.id, MeshAccess.mesh_id == mesh.id)
-    ).first()
-    return grant is not None
+    return access.can_see_dataset(user, "mesh", mesh, session)
 
 
 def _can_download_mesh(user: User, mesh: Mesh, session: Session) -> bool:
     if mesh.volume_id is not None:
         return False
-    if user.role in (Role.admin, Role.editor):
+    if access.is_staff(user):
         return True
+    scope = access.share_scope(user)
+    if scope is not None:
+        return scope["asset_type"] == "project" and mesh.project_id == scope["asset_id"] and bool(scope.get("can_download"))
+    if mesh.project_id is not None and access.has_project_grant(session, user.id, mesh.project_id):
+        return True  # whoever has the project has its datasets, and may download them
     grant = session.exec(
         select(MeshAccess).where(MeshAccess.user_id == user.id, MeshAccess.mesh_id == mesh.id)
     ).first()
     return grant is not None and grant.can_download
 
 
-def _mesh_read(m: Mesh, can_download: bool = False) -> MeshRead:
+def _mesh_read(m: Mesh, can_download: bool = False, projects: Optional[Dict[int, str]] = None) -> MeshRead:
     log_lines = [line for line in (m.status_log or "").split("\n") if line]
     return MeshRead(
         id=m.id, slug=m.slug, title=m.title, description=m.description, created_at=m.created_at.isoformat(),
         status=m.status, status_log=log_lines, can_download=can_download, has_thumbnail=bool(m.thumbnail_path),
-        folder_id=m.folder_id, tags=split_tags(m.tags),
+        project_id=m.project_id if projects and m.project_id in projects else None,
+        project_title=projects.get(m.project_id) if projects else None, tags=split_tags(m.tags),
     )
 
 
@@ -175,7 +170,7 @@ def attach_mesh_to_volume(session: Session, volume, mesh_file: Optional[UploadFi
 
     delete_volume_mesh(session, volume)  # the replaced mesh: files + row
     mesh = Mesh(
-        slug=slug, title=f"{volume.title} (mesh)", created_by=editor.id, volume_id=volume.id,
+        slug=slug, title=f"{volume.title} (mesh)", created_by=editor.id, volume_id=volume.id, project_id=volume.project_id,
         status=AssetStatus.processing, file_extension=source_ext,
         status_log=f"{_now()}  Upload received, queued for processing\n",
     )
@@ -228,7 +223,8 @@ def original_download(mesh: Mesh, name: str, headers: dict) -> FileResponse:
 def list_meshes(session: Session = Depends(get_session), user: User = Depends(get_current_user)):
     meshes = session.exec(select(Mesh).where(Mesh.volume_id == None)).all()  # noqa: E711 - SQL IS NULL
     visible = [m for m in meshes if _can_see_mesh(user, m, session)]
-    return [_mesh_read(m, _can_download_mesh(user, m, session)) for m in visible]
+    projects = access.project_titles(user, session, [m.project_id for m in visible])
+    return [_mesh_read(m, _can_download_mesh(user, m, session), projects) for m in visible]
 
 
 @router.get("/{mesh_id}", response_model=MeshRead)
@@ -236,7 +232,7 @@ def get_mesh(mesh_id: int, session: Session = Depends(get_session), user: User =
     mesh = session.get(Mesh, mesh_id)
     if not mesh or not _can_see_mesh(user, mesh, session):
         raise HTTPException(status_code=404, detail="Mesh not found")
-    return _mesh_read(mesh, _can_download_mesh(user, mesh, session))
+    return _mesh_read(mesh, _can_download_mesh(user, mesh, session), access.project_titles(user, session, [mesh.project_id]))
 
 
 @router.get("/{mesh_id}/status", response_model=AssetStatusRead)
@@ -256,6 +252,7 @@ def create_mesh(
     background_tasks: BackgroundTasks,
     slug: str = Form(...),
     title: str = Form(...),
+    project_id: int = Form(..., description="The project the mesh belongs to"),
     description: str = Form(""),
     mesh_file: Optional[UploadFile] = File(None, description="Any common mesh format: obj, stl, ply, off, dae, glb, gltf, 3mf, ..."),
     thumbnail_file: Optional[UploadFile] = File(None, description="Optional PNG/JPEG/WebP thumbnail"),
@@ -269,6 +266,8 @@ def create_mesh(
         raise HTTPException(status_code=400, detail="Slug must be lowercase alphanumeric/-/_ (2-63 chars)")
     if (mesh_file is None) == (not mesh_upload_id):
         raise HTTPException(status_code=400, detail="Provide exactly one of mesh_file or mesh_upload_id")
+    if session.get(Project, project_id) is None:
+        raise HTTPException(status_code=404, detail="Project not found")
     if session.exec(select(Mesh).where(Mesh.slug == slug)).first():
         raise HTTPException(status_code=409, detail="A mesh with this slug already exists")
     thumbnail = read_thumbnail(thumbnail_file) if thumbnail_file is not None else None  # validate before creating anything
@@ -293,7 +292,7 @@ def create_mesh(
         raise HTTPException(status_code=400, detail=f"Could not save upload: {exc}")
 
     mesh = Mesh(
-        slug=slug, title=title, description=description, created_by=editor.id, thumbnail_path=thumbnail_name,
+        slug=slug, title=title, description=description, project_id=project_id, created_by=editor.id, thumbnail_path=thumbnail_name,
         status=AssetStatus.processing, file_extension=source_ext,
         status_log=f"{_now()}  Upload received, queued for processing\n",
     )
@@ -305,7 +304,7 @@ def create_mesh(
 
     jobs.dispatch(background_tasks, session, "mesh", mesh, _process_mesh_upload, mesh.id, str(mesh_dir), upload_fd)
 
-    return _mesh_read(mesh, can_download=True)
+    return _mesh_read(mesh, True, access.project_titles(editor, session, [mesh.project_id]))
 
 
 def _process_mesh_upload(mesh_id: int, mesh_dir_str: str, upload_fd: int) -> None:
@@ -350,7 +349,7 @@ def update_mesh(
     mesh_id: int, payload: AssetUpdate,
     session: Session = Depends(get_session), _editor: User = Depends(require_editor),
 ):
-    """Edit the mesh's title, description, tags and folder. (The slug names its folder on disk and stays.)"""
+    """Edit the mesh's title, description, and tags. (The slug names its folder on disk and stays.)"""
     mesh = session.get(Mesh, mesh_id)
     if not mesh:
         raise HTTPException(status_code=404, detail="Mesh not found")
@@ -358,7 +357,7 @@ def update_mesh(
     apply_asset_update(session, mesh, payload)
     session.commit()
     session.refresh(mesh)
-    return _mesh_read(mesh, can_download=True)
+    return _mesh_read(mesh, True, access.project_titles(_editor, session, [mesh.project_id]))
 
 
 @router.get("/{mesh_id}/thumbnail")
@@ -386,7 +385,7 @@ def upload_or_replace_thumbnail(
     session.add(mesh)
     session.commit()
     session.refresh(mesh)
-    return _mesh_read(mesh, can_download=True)
+    return _mesh_read(mesh, True, access.project_titles(_editor, session, [mesh.project_id]))
 
 
 @router.delete("/{mesh_id}/thumbnail", response_model=MeshRead)
@@ -400,7 +399,7 @@ def delete_thumbnail(mesh_id: int, session: Session = Depends(get_session), _edi
     session.add(mesh)
     session.commit()
     session.refresh(mesh)
-    return _mesh_read(mesh, can_download=True)
+    return _mesh_read(mesh, True, access.project_titles(_editor, session, [mesh.project_id]))
 
 
 @router.delete("/{mesh_id}")
@@ -413,6 +412,7 @@ def delete_mesh(mesh_id: int, request: Request, session: Session = Depends(get_s
     workdir.discard_job("meshes", mesh.slug)
     for grant in session.exec(select(MeshAccess).where(MeshAccess.mesh_id == mesh_id)).all():
         session.delete(grant)
+    forget_item(session, "mesh", mesh_id)
     audit.record(session, request, editor, "mesh.delete", "mesh", mesh.id, mesh.slug, title=mesh.title)
     session.delete(mesh)
     session.commit()

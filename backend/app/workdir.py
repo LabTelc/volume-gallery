@@ -46,6 +46,7 @@ from typing import NamedTuple
 
 from fastapi import HTTPException
 
+from . import winos
 from .config import settings
 
 KINDS = ("volumes", "meshes", "pointclouds")
@@ -160,7 +161,7 @@ def move_file(src: Path, dst: Path) -> None:
         if exc.errno != errno.EXDEV:
             raise
         print(f"[volume-gallery] {src} and {dst} are on different filesystems: copying instead of renaming")
-        save_detached(os.open(src, os.O_RDONLY), dst)
+        save_detached(os.open(src, os.O_RDONLY | winos.BINARY), dst)
         Path(src).unlink(missing_ok=True)
 
 

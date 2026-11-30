@@ -130,7 +130,7 @@ test("plain image URLs for a signed-in user, fetched blobs only for a guest", as
   const user = await load({ server: signedIn });
   await user.requireLogin();
   assert.equal(await user.api.thumbnailUrl("volume", 4), "/api/volumes/4/thumbnail");
-  assert.equal(await user.api.reportImageUrl(4, 9), "/api/volumes/4/report/images/9");
+  assert.equal(await user.api.reportImageUrl(4, 9), "/api/projects/4/report/images/9");
 });
 
 // ---- nothing reads or writes a login credential any more

@@ -1,20 +1,20 @@
 import shutil
 import zipfile
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile, File, Form, Request
 from fastapi.responses import FileResponse
 from sqlmodel import Session, select
 
 from ..database import get_session, engine
-from ..models import User, Role, PointCloud, PointCloudAccess, AssetStatus
+from ..models import User, Role, PointCloud, PointCloudAccess, AssetStatus, Project
 from ..schemas import PointCloudRead, AssetStatusRead, AssetUpdate, AccessGrant, GrantedUserRead, FileAccessUrl
 from ..deps import file_token_revoked, get_current_user, require_editor
 from ..security import create_file_token, decode_token
 from ..config import settings
-from .. import audit, workdir, jobs
-from ..organize import apply_asset_update, split_tags
+from .. import access, audit, workdir, jobs
+from ..organize import apply_asset_update, forget_item, split_tags
 from ..helpers import convert_pointcloud, read_thumbnail, write_thumbnail, store_thumbnail, remove_thumbnail, thumbnail_response
 from .volumes import SLUG_RE, _now
 
@@ -34,23 +34,17 @@ def _work_dir(slug: str) -> Path:
 
 
 def _can_see_pointcloud(user: User, pc: PointCloud, session: Session) -> bool:
-    if user.role in (Role.admin, Role.editor):
-        return True
-    scope = getattr(user, "_share_scope", None)
-    if scope is not None:
-        return scope["asset_type"] == "pointcloud" and scope["asset_id"] == pc.id
-    grant = session.exec(
-        select(PointCloudAccess).where(PointCloudAccess.user_id == user.id, PointCloudAccess.pointcloud_id == pc.id)
-    ).first()
-    return grant is not None
+    """Visible with its own grant or its project's (see access.py)."""
+    return access.can_see_dataset(user, "pointcloud", pc, session)
 
 
-def _pointcloud_read(pc: PointCloud) -> PointCloudRead:
+def _pointcloud_read(pc: PointCloud, projects: Optional[Dict[int, str]] = None) -> PointCloudRead:
     log_lines = [line for line in (pc.status_log or "").split("\n") if line]
     return PointCloudRead(
         id=pc.id, slug=pc.slug, title=pc.title, description=pc.description, created_at=pc.created_at.isoformat(),
         status=pc.status, status_log=log_lines, has_thumbnail=bool(pc.thumbnail_path),
-        folder_id=pc.folder_id, tags=split_tags(pc.tags),
+        project_id=pc.project_id if projects and pc.project_id in projects else None,
+        project_title=projects.get(pc.project_id) if projects else None, tags=split_tags(pc.tags),
     )
 
 
@@ -60,7 +54,8 @@ def _pointcloud_read(pc: PointCloud) -> PointCloudRead:
 def list_pointclouds(session: Session = Depends(get_session), user: User = Depends(get_current_user)):
     pcs = session.exec(select(PointCloud)).all()
     visible = [pc for pc in pcs if _can_see_pointcloud(user, pc, session)]
-    return [_pointcloud_read(pc) for pc in visible]
+    projects = access.project_titles(user, session, [pc.project_id for pc in visible])
+    return [_pointcloud_read(pc, projects) for pc in visible]
 
 
 @router.get("/{pc_id}", response_model=PointCloudRead)
@@ -68,7 +63,7 @@ def get_pointcloud(pc_id: int, session: Session = Depends(get_session), user: Us
     pc = session.get(PointCloud, pc_id)
     if not pc or not _can_see_pointcloud(user, pc, session):
         raise HTTPException(status_code=404, detail="Point cloud not found")
-    return _pointcloud_read(pc)
+    return _pointcloud_read(pc, access.project_titles(user, session, [pc.project_id]))
 
 
 @router.get("/{pc_id}/status", response_model=AssetStatusRead)
@@ -88,6 +83,7 @@ def create_pointcloud(
     background_tasks: BackgroundTasks,
     slug: str = Form(...),
     title: str = Form(...),
+    project_id: int = Form(..., description="The project the point cloud belongs to"),
     description: str = Form(""),
     pointcloud_file: Optional[UploadFile] = File(None, description="las, laz, ply, xyz, ptx, pts, or e57"),
     thumbnail_file: Optional[UploadFile] = File(None, description="Optional PNG/JPEG/WebP thumbnail"),
@@ -99,6 +95,8 @@ def create_pointcloud(
         raise HTTPException(status_code=400, detail="Slug must be lowercase alphanumeric/-/_ (2-63 chars)")
     if (pointcloud_file is None) == (not pointcloud_upload_id):
         raise HTTPException(status_code=400, detail="Provide exactly one of pointcloud_file or pointcloud_upload_id")
+    if session.get(Project, project_id) is None:
+        raise HTTPException(status_code=404, detail="Project not found")
     if session.exec(select(PointCloud).where(PointCloud.slug == slug)).first():
         raise HTTPException(status_code=409, detail="A point cloud with this slug already exists")
 
@@ -130,7 +128,7 @@ def create_pointcloud(
         raise HTTPException(status_code=400, detail=f"Could not save upload: {exc}")
 
     pc = PointCloud(
-        slug=slug, title=title, description=description, created_by=editor.id, thumbnail_path=thumbnail_name,
+        slug=slug, title=title, description=description, project_id=project_id, created_by=editor.id, thumbnail_path=thumbnail_name,
         status=AssetStatus.processing,
         status_log=f"{_now()}  Upload received, queued for processing\n",
     )
@@ -143,7 +141,7 @@ def create_pointcloud(
     jobs.dispatch(background_tasks, session, "pointcloud", pc, _process_pointcloud_upload,
                   pc.id, str(pc_dir), str(upload_path), upload_fd)
 
-    return _pointcloud_read(pc)
+    return _pointcloud_read(pc, access.project_titles(editor, session, [pc.project_id]))
 
 
 def _process_pointcloud_upload(pc_id: int, pc_dir_str: str, upload_path_str: str, upload_fd: int) -> None:
@@ -185,14 +183,14 @@ def update_pointcloud(
     pc_id: int, payload: AssetUpdate,
     session: Session = Depends(get_session), _editor: User = Depends(require_editor),
 ):
-    """Edit the point cloud's title, description, tags and folder. (The slug names its folder on disk and stays.)"""
+    """Edit the point cloud's title, description and tags. (The slug names its folder on disk and stays.)"""
     pc = session.get(PointCloud, pc_id)
     if not pc:
         raise HTTPException(status_code=404, detail="Point cloud not found")
     apply_asset_update(session, pc, payload)
     session.commit()
     session.refresh(pc)
-    return _pointcloud_read(pc)
+    return _pointcloud_read(pc, access.project_titles(_editor, session, [pc.project_id]))
 
 
 @router.get("/{pc_id}/thumbnail")
@@ -219,7 +217,7 @@ def upload_or_replace_thumbnail(
     session.add(pc)
     session.commit()
     session.refresh(pc)
-    return _pointcloud_read(pc)
+    return _pointcloud_read(pc, access.project_titles(_editor, session, [pc.project_id]))
 
 
 @router.delete("/{pc_id}/thumbnail", response_model=PointCloudRead)
@@ -232,7 +230,7 @@ def delete_thumbnail(pc_id: int, session: Session = Depends(get_session), _edito
     session.add(pc)
     session.commit()
     session.refresh(pc)
-    return _pointcloud_read(pc)
+    return _pointcloud_read(pc, access.project_titles(_editor, session, [pc.project_id]))
 
 
 @router.delete("/{pc_id}")
@@ -244,6 +242,7 @@ def delete_pointcloud(pc_id: int, request: Request, session: Session = Depends(g
     workdir.discard_job("pointclouds", pc.slug)
     for grant in session.exec(select(PointCloudAccess).where(PointCloudAccess.pointcloud_id == pc_id)).all():
         session.delete(grant)
+    forget_item(session, "pointcloud", pc_id)
     audit.record(session, request, editor, "pointcloud.delete", "pointcloud", pc.id, pc.slug, title=pc.title)
     session.delete(pc)
     session.commit()

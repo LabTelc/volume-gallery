@@ -17,7 +17,7 @@ services:
       - -c
       - |
         set -eu
-        mkdir -p /data/volumes /data/meshes /data/pointclouds /data/.uploads /processing/.uploads
+        mkdir -p /data/projects /data/volumes /data/meshes /data/pointclouds /data/.uploads /processing/.uploads
         if [ "$$VG_UID" != "0" ]; then
           find /data /processing ! -user "$$VG_UID" -exec chown "$$VG_UID:$$VG_GID" {} +
         fi

@@ -202,13 +202,12 @@ function userAdmin() {
 function reports(role) {
   const edit = (role === "editor" || role === "admin")
     ? `<li><strong>Edit report</strong> opens an editor with a live preview. Write in markdown; the toolbar inserts headings, lists, links and formulas. Formulas are LaTeX between dollar signs (<code>$E = mc^2$</code>) or between <code>$$</code> lines. <strong>Image\u2026</strong> uploads a picture and inserts it (you can also drop or paste one into the text). Raw HTML is not shown.</li>
-      <li><strong>Attach files\u2026</strong> adds any files to the volume (a PDF report, raw data, a calibration file). Edit changes a file\u2019s name or description, Delete removes it from the server.</li>
+      <li><strong>Attach files\u2026</strong> adds any files to the project (a PDF report, raw data, a calibration file). Edit changes a file\u2019s name or description, Delete removes it from the server.</li>
       <li>A share link shows the report too, but lets people take the attachments only if you tick <em>allow download of the attachments</em> when you create it (Manage).</li>`
     : "";
-  return `<p>Every volume has a <strong>report</strong> page: <strong>Report</strong> on its row in the gallery, or the Report button in the viewer (it opens in a new tab).</p>
+  return `<p>Every <strong>project</strong> has a single report and a list of its datasets (volumes, meshes, point clouds): open the project in the gallery, or use the Project button in a volume\u2019s viewer (it opens in a new tab). Somebody who was given only a dataset sees that dataset, not the project.</p>
     <ul>
-      <li>The page shows the text its editors wrote and the files attached to the volume. <strong>Download</strong> saves an attachment.</li>
-      <li><strong>Download as TIFF stack</strong> prepares the volume as TIFF slices (see <em>Processing</em>).</li>
+      <li>The page shows the text its editors wrote and the files attached to the project. <strong>Download</strong> saves an attachment.</li>
       ${edit}
     </ul>`;
 }
@@ -334,12 +333,12 @@ const PAGE_HINTS = {
   gallery: {
     topic: "overview",
     text: (role) => role === "reader"
-      ? "The CT volumes, meshes and point clouds shared with you. Search, sort or filter by tag; click a title or Open to view one. An item that is still processing cannot be opened yet."
-      : "Every CT volume, mesh and point cloud. Search, sort and organise them in folders and with tags; click a description to read all of it; click a title or Open to view one, Edit to rename it or change its description, tags and folder, Manage for its thumbnail, access and share links. Items still processing update by themselves.",
+      ? "The projects shared with you, and datasets shared with you on their own. Search, sort or filter by tag; click a title or Open to view one. Folder puts an item into one of your own folders (only you see them)."
+      : "Every project. A project holds a report, attachments and datasets (volumes, meshes, point clouds). Search, sort and filter by tag; organise them in your own folders (only you see them); click a title or Open to view one, Edit to rename it or change its description and tags, Manage for its thumbnail, access and share links. Items still processing update by themselves.",
   },
   upload: {
     topic: "uploading",
-    text: () => "Choose what you are adding (a TIFF stack, a mesh or a point cloud), give it a slug and a title, and upload. It is processed in the background, so you can leave the page and watch the progress in the gallery.",
+    text: () => "Choose the project (or start a new one), what you are adding (a TIFF stack, a mesh or a point cloud), give it a slug and a title, and upload. It is processed in the background, so you can leave the page and watch the progress in the gallery.",
   },
   manage: {
     topic: "managing",
@@ -358,8 +357,8 @@ const PAGE_HINTS = {
   report: {
     topic: "reports",
     text: (role) => role === "reader"
-      ? "What the editors wrote about this volume, and the files attached to it. Download as TIFF stack prepares all slices as TIFF files."
-      : "Edit report writes the text (markdown, images, LaTeX formulas); Attach files adds any files to the volume. Download as TIFF stack prepares all slices as TIFF files.",
+      ? "The datasets of this project, what the editors wrote about it, and the files attached to it."
+      : "Edit report writes the text (markdown, images, LaTeX formulas); Attach files adds any files to the project; Add dataset puts a volume, mesh or point cloud into it.",
   },
   account: {
     topic: "account",

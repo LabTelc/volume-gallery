@@ -39,6 +39,7 @@ except ImportError:
     fast_gzip = None
     fast_zlib = zlib
 
+from .. import winos
 from ..config import settings
 from .slices import INDEX_DTYPE
 
@@ -771,7 +772,7 @@ def ensure_legacy66_level_files(data_root: Path, lod: int, dtype: np.dtype) -> T
         new_entries: Dict[str, dict] = {}
         write_offset = 0
 
-        fd_in = os.open(src_bin, os.O_RDONLY)
+        fd_in = os.open(src_bin, os.O_RDONLY | winos.BINARY)
         try:
             with open(tmp_bin, "wb") as f_out:
                 for brick_key, entry in sorted_items:

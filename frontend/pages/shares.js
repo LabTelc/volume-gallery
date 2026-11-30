@@ -26,7 +26,7 @@ document.getElementById("shell").innerHTML = `
           <option value="expired">Expired</option><option value="revoked">Revoked</option>
         </select>
         <select id="f-type" aria-label="Asset type">
-          <option value="">All assets</option><option value="volume">Volumes</option>
+          <option value="">All assets</option><option value="project">Projects</option><option value="volume">Volumes</option>
           <option value="mesh">Meshes</option><option value="pointcloud">Point clouds</option>
         </select>
         <select id="f-sort" aria-label="Sort">
@@ -72,7 +72,7 @@ function left(sec) {
   return `${Math.round(sec / 86400)} d`;
 }
 const when = (iso) => new Date(iso).toLocaleString();
-const TYPE_LABEL = { volume: "Volume", mesh: "Mesh", pointcloud: "Point cloud" };
+const TYPE_LABEL = { project: "Project", volume: "Volume", mesh: "Mesh", pointcloud: "Point cloud" };
 const manageHref = (type, id) => `/manage.html?kind=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`;
 
 function spark(daily) {
@@ -218,7 +218,7 @@ function diskBlock(title, d) {
 
 function renderStorage() {
   const s = storage;
-  const kinds = [["volume", "Volumes"], ["mesh", "Meshes"], ["pointcloud", "Point clouds"]];
+  const kinds = [["project", "Projects"], ["volume", "Volumes"], ["mesh", "Meshes"], ["pointcloud", "Point clouds"]];
   const assetsTotal = kinds.reduce((n, [k]) => n + (s.kind_bytes[k] || 0), 0);
   const biggest = Math.max(1, ...s.assets.map((a) => a.bytes));
   const leftoverTotal = s.leftovers.reduce((n, l) => n + l.bytes, 0);
@@ -234,7 +234,7 @@ function renderStorage() {
     ${s.missing.length ? `<div class="error-box"><strong>Folder missing</strong> for ${s.missing.length} asset${s.missing.length === 1 ? "" : "s"} marked ready: ${s.missing.map((m) => `<a href="${manageHref(m.type, m.id)}">${esc(m.title)}</a>`).join(", ")}</div>` : ""}
     <div class="filters">
       <select id="s-type" aria-label="Asset type">
-        <option value="">All assets</option><option value="volume">Volumes</option>
+        <option value="">All assets</option><option value="project">Projects</option><option value="volume">Volumes</option>
         <option value="mesh">Meshes</option><option value="pointcloud">Point clouds</option>
       </select>
       <span class="sub">Sizes are what the files occupy on disk. Measured ${esc(ago(s.scanned_at))}.</span>

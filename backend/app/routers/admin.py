@@ -21,7 +21,7 @@ from ..helpers.storage import (
 )
 from .. import audit
 from ..models import (
-    AnimationPath, AuditEvent, Mesh, PointCloud, ShareLink, ShareView, User, ViewBookmark, Volume,
+    AnimationPath, AuditEvent, Mesh, PointCloud, Project, ShareLink, ShareView, User, ViewBookmark, Volume,
 )
 from ..schemas import (
     AuditEventRead, AuditPage, AssetStorageRead, DiskRead, RelatedAssetRead, ShareAdminOverview, ShareAdminRead,
@@ -32,7 +32,13 @@ from ..utils import NEVER_EXPIRES_THRESHOLD, get_utc_now
 
 router = APIRouter(tags=["admin"])
 
-_MODELS = {"volume": Volume, "mesh": Mesh, "pointcloud": PointCloud}
+_MODELS = {"project": Project, "volume": Volume, "mesh": Mesh, "pointcloud": PointCloud}
+
+
+def _status_of(row) -> str:
+    """A project has no processing status: it is always \"ready\"."""
+    status = getattr(row, "status", None)
+    return "ready" if status is None else status.value if hasattr(status, "value") else str(status)
 SPARK_DAYS = 14
 
 
@@ -173,7 +179,7 @@ def admin_shares(
                 size_cache[key] = _asset_bytes(s.asset_type, row)
             asset = ShareAssetRead(
                 type=s.asset_type, id=row.id, exists=True, title=row.title, slug=row.slug,
-                status=row.status.value if hasattr(row.status, "value") else str(row.status),
+                status=_status_of(row),
                 bytes=size_cache[key], created_by_name=names.get(row.created_by),
                 has_thumbnail=bool(row.thumbnail_path),
             )
@@ -181,6 +187,10 @@ def admin_shares(
             if s.asset_type == "volume":
                 for m in meshes_of.get(row.id, []):
                     related.append(RelatedAssetRead(type="mesh", id=m.id, title=m.title, slug=m.slug, bytes=_asset_bytes("mesh", m)))
+            elif s.asset_type == "project":
+                for kind, model in (("volume", Volume), ("mesh", Mesh), ("pointcloud", PointCloud)):
+                    for d in session.exec(select(model).where(model.project_id == row.id)).all():
+                        related.append(RelatedAssetRead(type=kind, id=d.id, title=d.title, slug=d.slug, bytes=_asset_bytes(kind, d)))
             elif s.asset_type == "mesh" and row.volume_id in linked_volumes:
                 v = linked_volumes[row.volume_id]
                 related.append(RelatedAssetRead(type="volume", id=v.id, title=v.title, slug=v.slug, bytes=_asset_bytes("volume", v)))
@@ -277,13 +287,13 @@ def admin_storage(
     """Disk usage of every asset, the space nothing points at, and the free space (administrators)."""
     rows: List[StorageAssetRow] = []
     missing: List[StorageAssetRow] = []
-    kind_bytes = {"volume": 0, "mesh": 0, "pointcloud": 0}
+    kind_bytes = {"project": 0, "volume": 0, "mesh": 0, "pointcloud": 0}
     known: Dict[str, set] = {k: set() for k in kind_bytes}
     for kind, model in _MODELS.items():
         for r in session.exec(select(model)).all():
             known[kind].add(r.slug)
             scan = cached_scan(kind, r.slug, r.thumbnail_path, refresh=refresh)
-            status = r.status.value if hasattr(r.status, "value") else str(r.status)
+            status = _status_of(r)
             row = StorageAssetRow(type=kind, id=r.id, title=r.title, slug=r.slug, status=status, bytes=scan.bytes, files=scan.files)
             rows.append(row)
             kind_bytes[kind] += scan.bytes

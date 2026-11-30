@@ -38,7 +38,7 @@ The gallery's **Layout** is *List* or *Squares* (cards that fill the width of th
 
 ## Reports, attachments and TIFF stacks
 
-Every volume has a **report page** (`/report.html?id=<volume id>`: *Report* on its gallery row, or the Report button of the viewer). Anybody who can see the volume reads it; editors and administrators write it.
+Every **project** has a single report page (`/project.html?id=<project id>`: open the project in the gallery, or use the Project button of a volume's viewer). It lists the project's datasets, its report and its attachments. Anybody who can see the project reads it; editors and administrators write it. See [projects.md](projects.md).
 
 - **Editing** opens a full-screen editor: the text on the left and its preview on the right, two panes of the same size that scroll together (a block of the text lines up with the block it renders to, also next to a tall formula or image). *Images* and *Help* open a drawer under the toolbar; Ctrl+S saves.
 - **Text:** markdown, with LaTeX formulas (`$E = mc^2$` in a line, `$$ ... $$` on lines of their own) and images (uploaded from the editor, written as `![caption](img:12)`; drop or paste an image into the text to add one). Raw HTML is not shown, and images from other sites are not loaded, so a report cannot run anything in a reader's browser. The text is the file `<data>/volumes/<slug>/report/report.md` (the uploaded images are beside it); the database only records who saved it last and when. A copy of the data folder therefore carries the reports, and a report can be read or restored as a plain file.

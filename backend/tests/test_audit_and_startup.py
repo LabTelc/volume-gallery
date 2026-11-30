@@ -119,14 +119,14 @@ class TestAddMissingColumns:
         monkeypatch.setattr(database, "engine", engine)
         database._add_missing_columns()
         for table in ("volume", "mesh", "pointcloud"):
-            assert {"folder_id", "tags"} <= self._columns(engine, table)
+            assert {"project_id", "tags"} <= self._columns(engine, table)
 
     def test_existing_rows_keep_working(self, tmp_path, monkeypatch):
         engine = self._old_database(tmp_path)
         monkeypatch.setattr(database, "engine", engine)
         database._add_missing_columns()
         with engine.connect() as conn:
-            row = conn.exec_driver_sql("SELECT slug, folder_id, tags FROM volume").one()
+            row = conn.exec_driver_sql("SELECT slug, project_id, tags FROM volume").one()
         assert tuple(row) == ("legacy", None, "")
 
     def test_is_idempotent(self, tmp_path, monkeypatch):

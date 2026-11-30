@@ -42,7 +42,7 @@ from sqlmodel import Session, SQLModel  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.database import engine, init_db  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import AssetStatus, Role, User, Volume  # noqa: E402
+from app.models import AssetStatus, Project, Role, User, Volume  # noqa: E402
 from app.routers import volumes as volumes_router  # noqa: E402
 from app import sessions as vg_sessions  # noqa: E402
 from app.security import hash_password  # noqa: E402
@@ -59,10 +59,16 @@ def _hash(password: str) -> str:
 # --------------------------------------------------------------------------- state
 
 @pytest.fixture(autouse=True)
-def _clean_state():
+def _clean_state(tmp_path_factory):
+    # A test that runs the app's start-up empties <processing>/.tmp, where pytest keeps its temp directories
+    # (config.py points tempfile there): make sure pytest's base directory is still there for the next tmp_path.
+    tmp_path_factory.getbasetemp().mkdir(parents=True, exist_ok=True)
     SQLModel.metadata.drop_all(engine)
+    for legacy in ("volumereport", "reportimage", "volumeattachment"):  # made by the upgrade tests only
+        with engine.begin() as conn:
+            conn.exec_driver_sql(f"DROP TABLE IF EXISTS {legacy}")
     init_db()
-    for folder in (settings.VOLUMES_DIR, settings.MESHES_DIR, settings.POINTCLOUDS_DIR):
+    for folder in (settings.PROJECTS_DIR, settings.VOLUMES_DIR, settings.MESHES_DIR, settings.POINTCLOUDS_DIR):
         shutil.rmtree(folder, ignore_errors=True)
         folder.mkdir(parents=True)
     for staging in (settings.PROCESSING_DIR / ".uploads", settings.DATA_DIR / ".uploads"):
@@ -179,8 +185,23 @@ def write_volume_files(slug: str, levels: int = 3) -> Path:
 
 
 @pytest.fixture
+def make_project(db):
+    """make_project(slug="proj-a", title=...) -> the Project row (and its folder on disk)."""
+    def _make(slug="proj-a", **fields):
+        project = Project(slug=slug, title=fields.pop("title", slug.upper()), **fields)
+        db.add(project)
+        db.commit()
+        db.refresh(project)
+        (settings.PROJECTS_DIR / slug).mkdir(parents=True, exist_ok=True)
+        return project
+    return _make
+
+
+@pytest.fixture
 def make_volume(db):
-    def _make(slug="vol-a", *, status=AssetStatus.ready, levels=3, with_data=True, has_mesh=False, **fields):
+    def _make(slug="vol-a", *, status=AssetStatus.ready, levels=3, with_data=True, has_mesh=False, project=None, **fields):
+        if project is not None:  # a Project row (or its id): the volume is one of its datasets
+            fields["project_id"] = getattr(project, "id", project)
         volume = Volume(
             slug=slug,
             title=fields.pop("title", slug.upper()),

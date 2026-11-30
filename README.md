@@ -4,7 +4,7 @@ A small self-hosted gallery for CT volumes, viewed in-browser with [kiln-render]
 
 ## Features and Roles
 
-Volumes, meshes, and point clouds are managed through a web UI. The gallery can be searched, filtered, sorted, and laid out by folder, flat, or by type. Share links last from 1 hour up to 1 year, or never expire.
+Projects (a report, attachments and datasets: volumes, meshes and point clouds) are managed through a web UI; every user can also organise them in personal folders. See [docs/projects.md](docs/projects.md). The gallery can be searched, filtered, sorted, and laid out by folder, flat, or by type. Share links last from 1 hour up to 1 year, or never expire.
 
 Three user roles manage the system:
 *   **Admin:** Add/remove/disable users, change roles, make password links for new users and resets.

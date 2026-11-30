@@ -2,6 +2,7 @@ import enum
 from datetime import datetime
 from typing import Optional
 
+from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, SQLModel, DateTime
 
 from .utils import get_utc_now
@@ -77,7 +78,7 @@ class AuditEvent(SQLModel, table=True):
     actor_id: Optional[int] = Field(default=None, index=True)
     actor_name: str = ""          # "" when nobody was signed in (a failed login)
     action: str = Field(index=True)   # "user.create", "volume.delete", ... (audit.py lists them)
-    target_type: str = ""         # "user", "volume", "mesh", "pointcloud", "share"
+    target_type: str = ""         # "user", "project", "volume", "mesh", "pointcloud", "share"
     target_id: Optional[int] = None
     target_name: str = ""
     detail: str = ""              # JSON object with what else is worth knowing (old and new role, ...)
@@ -96,22 +97,67 @@ class AssetBase(SQLModel):
     )
     status: AssetStatus = Field(default=AssetStatus.ready)
     status_log: str = Field(default="")
-    # Gallery organisation: the folder the asset is filed in (None = top level) and its tags
-    # (comma-separated; see organize.clean_tags).
-    folder_id: Optional[int] = Field(default=None, foreign_key="folder.id", index=True)
+    # The project the dataset belongs to (see Project). Every dataset has one; the column is nullable only so that
+    # a database made before projects existed can be opened and migrated (migrate_projects.py).
+    project_id: Optional[int] = Field(default=None, foreign_key="project.id", index=True)
+    # Tags (comma-separated; see organize.clean_tags).
     tags: str = Field(default="")
 
 
-class Folder(SQLModel, table=True):
-    """A gallery folder. Folders nest (parent_id) and hold assets of any kind."""
+class Project(SQLModel, table=True):
+    """The base unit of the gallery: one report (text, images, attachments) and any number of datasets (volumes,
+    meshes, point clouds). Its own files live in <projects>/<slug>/ (report/, attachments/, the thumbnail); the
+    datasets keep their folders under <volumes>, <meshes> and <pointclouds>."""
     id: Optional[int] = Field(default=None, primary_key=True)
-    name: str
-    parent_id: Optional[int] = Field(default=None, foreign_key="folder.id", index=True)
+    slug: str = Field(index=True, unique=True)
+    title: str
+    description: str = Field(default="")
+    thumbnail_path: Optional[str] = Field(default=None)
+    tags: str = Field(default="")
     created_by: Optional[int] = Field(default=None, foreign_key="user.id")
     created_at: datetime = Field(
         default_factory=get_utc_now,
         sa_type=DateTime(timezone=True)
     )
+
+
+class ProjectAccess(SQLModel, table=True):
+    """Grants a reader visibility into a project: its report and every dataset in it."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    project_id: int = Field(foreign_key="project.id", index=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    granted_by: Optional[int] = Field(default=None, foreign_key="user.id")
+    granted_at: datetime = Field(
+        default_factory=get_utc_now,
+        sa_type=DateTime(timezone=True)
+    )
+
+
+class Folder(SQLModel, table=True):
+    """A personal folder: only its owner sees it. Folders nest (parent_id) and hold projects and datasets
+    (FolderItem). A folder only orders what its owner can see; it never grants access to anything."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    parent_id: Optional[int] = Field(default=None, foreign_key="folder.id", index=True)
+    # NULL only for the shared folders of a database from before projects existed (dropped by migrate_projects.py)
+    owner_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
+    created_by: Optional[int] = Field(default=None, foreign_key="user.id")
+    created_at: datetime = Field(
+        default_factory=get_utc_now,
+        sa_type=DateTime(timezone=True)
+    )
+
+
+class FolderItem(SQLModel, table=True):
+    """Files a project or dataset in one of its owner's folders. An item sits in at most one folder per user
+    (no row = the user's top level). `item_type` is "project" | "volume" | "mesh" | "pointcloud"; there is no
+    foreign key (it is polymorphic), so deleting an item removes its rows (organize.forget_item)."""
+    __table_args__ = (UniqueConstraint("owner_id", "item_type", "item_id", name="uq_folderitem_owner_item"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    folder_id: int = Field(foreign_key="folder.id", index=True)
+    owner_id: int = Field(foreign_key="user.id", index=True)
+    item_type: str
+    item_id: int
 
 
 class AssetAccessBase(SQLModel):
@@ -185,10 +231,11 @@ class PointCloudAccess(AssetAccessBase, table=True):
 
 
 class ShareLink(SQLModel, table=True):
-    """Time-limited named/shortened share link granting guest access to one asset."""
+    """Time-limited named/shortened share link granting guest access to one dataset, or to a whole project (its
+    report and all its datasets)."""
     id: Optional[int] = Field(default=None, primary_key=True)
     code: str = Field(index=True, unique=True)
-    asset_type: str = Field(index=True)  # "volume" | "mesh" | "pointcloud"
+    asset_type: str = Field(index=True)  # "project" | "volume" | "mesh" | "pointcloud"
     asset_id: int = Field(index=True)
     view_query: str = Field(default="")
     can_download: bool = Field(default=False)
@@ -218,14 +265,14 @@ class ShareView(SQLModel, table=True):
     )
 
 
-# ---------- dataset report page: attachments and images ----------
+# ---------- project report page: attachments and images ----------
 
-class VolumeAttachment(SQLModel, table=True):
-    """A file an editor attached to a volume (a PDF report, raw data, a calibration file, ...). Everybody who can
-    see the volume sees the list; downloading follows the same rules as downloading a mesh. The file lives in
-    <volumes>/<slug>/attachments/<stored_name>."""
+class ProjectAttachment(SQLModel, table=True):
+    """A file an editor attached to a project (a PDF report, raw data, a calibration file, ...). Everybody who can
+    see the project sees the list; downloading follows the same rules as downloading a mesh. The file lives in
+    <projects>/<slug>/attachments/<stored_name>."""
     id: Optional[int] = Field(default=None, primary_key=True)
-    volume_id: int = Field(foreign_key="volume.id", index=True)
+    project_id: int = Field(foreign_key="project.id", index=True)
     filename: str                      # the name shown, and the name the browser saves it under
     stored_name: str                   # the file's name on disk (<id>__<safe filename>)
     size: int = 0
@@ -235,19 +282,19 @@ class VolumeAttachment(SQLModel, table=True):
     created_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
 
 
-class VolumeReport(SQLModel, table=True):
-    """Who saved a volume's report text last, and when (one row per volume, made when the first text is saved). The
-    markdown itself is the file <volumes>/<slug>/report/report.md (see report_store.py), not a column."""
+class ProjectReport(SQLModel, table=True):
+    """Who saved a project's report text last, and when (one row per project, made when the first text is saved). The
+    markdown itself is the file <projects>/<slug>/report/report.md (see report_store.py), not a column."""
     id: Optional[int] = Field(default=None, primary_key=True)
-    volume_id: int = Field(foreign_key="volume.id", unique=True, index=True)
+    project_id: int = Field(foreign_key="project.id", unique=True, index=True)
     updated_by: Optional[int] = Field(default=None, foreign_key="user.id")
     updated_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
 
 
-class ReportImage(SQLModel, table=True):
-    """An image used in a report's text (written as ![caption](img:<id>)). Lives in <volumes>/<slug>/report/<stored_name>."""
+class ProjectImage(SQLModel, table=True):
+    """An image used in a report's text (written as ![caption](img:<id>)). Lives in <projects>/<slug>/report/<stored_name>."""
     id: Optional[int] = Field(default=None, primary_key=True)
-    volume_id: int = Field(foreign_key="volume.id", index=True)
+    project_id: int = Field(foreign_key="project.id", index=True)
     filename: str
     stored_name: str
     content_type: str                  # detected from the file itself, never taken from the upload

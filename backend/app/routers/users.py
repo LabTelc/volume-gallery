@@ -5,6 +5,7 @@ from sqlmodel import Session, delete, select, update
 from ..database import get_session
 from ..models import (
     User, UserSession, UserToken, Role, Volume, VolumeAccess, Mesh, MeshAccess, PointCloud, PointCloudAccess, ShareLink,
+    Folder, FolderItem, Project, ProjectAccess,
 )
 from ..schemas import UserCreate, UserRead, UserUpdate, UserLink, PasswordChange, SessionInfo
 from ..security import hash_password, verify_password, validate_new_password
@@ -131,8 +132,13 @@ def delete_user(
     for access in (VolumeAccess, MeshAccess, PointCloudAccess):
         session.exec(delete(access).where(access.user_id == user_id))
         session.exec(update(access).where(access.granted_by == user_id).values(granted_by=None))
-    for asset in (Volume, Mesh, PointCloud):
+    session.exec(delete(ProjectAccess).where(ProjectAccess.user_id == user_id))
+    session.exec(update(ProjectAccess).where(ProjectAccess.granted_by == user_id).values(granted_by=None))
+    for asset in (Project, Volume, Mesh, PointCloud):
         session.exec(update(asset).where(asset.created_by == user_id).values(created_by=None))
+    # personal folders are only the user's own view: they go with the user
+    session.exec(delete(FolderItem).where(FolderItem.owner_id == user_id))
+    session.exec(delete(Folder).where(Folder.owner_id == user_id))
     session.exec(update(ShareLink).where(ShareLink.created_by == user_id).values(created_by=None))
     session.exec(delete(UserToken).where(UserToken.user_id == user_id))
     session.exec(update(UserToken).where(UserToken.created_by == user_id).values(created_by=None))

@@ -2,6 +2,8 @@ import os
 import tempfile
 from pathlib import Path  # noqa: E402
 
+from . import winos  # noqa: F401  (os.pread on Windows)
+
 
 class Settings:
     # --- Security ---
@@ -57,6 +59,7 @@ class Settings:
 
     # --- Storage ---
     DATA_DIR: Path = Path(os.environ.get("VG_DATA_DIR", "/data"))
+    PROJECTS_DIR: Path = DATA_DIR / "projects"
     VOLUMES_DIR: Path = DATA_DIR / "volumes"
     MESHES_DIR: Path = DATA_DIR / "meshes"
     POINTCLOUDS_DIR: Path = DATA_DIR / "pointclouds"
@@ -67,6 +70,8 @@ class Settings:
         "1", "true", "yes", "on"
     )
     SHARD_ACCEL_PREFIX: str = os.environ.get("VG_SHARD_ACCEL_PREFIX", "/_internal_volumes")
+    # Same for the files of a project (attachments): the internal nginx location that aliases <data>/projects/.
+    PROJECT_ACCEL_PREFIX: str = os.environ.get("VG_PROJECT_ACCEL_PREFIX", "/_internal_projects")
     FILE_META_CACHE_TTL_SECONDS: int = int(os.environ.get("VG_FILE_META_CACHE_TTL_SECONDS", "60"))
 
     # Largest accepted thumbnail upload (png / jpeg / webp)
@@ -171,6 +176,7 @@ def check_secret_key() -> None:
             'Generate one with: python -c "import secrets; print(secrets.token_hex(32))" '
             "(changing it signs everyone out)."
         )
+settings.PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
 settings.VOLUMES_DIR.mkdir(parents=True, exist_ok=True)
 settings.MESHES_DIR.mkdir(parents=True, exist_ok=True)
 settings.POINTCLOUDS_DIR.mkdir(parents=True, exist_ok=True)

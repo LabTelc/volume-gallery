@@ -21,7 +21,7 @@ from ..database import get_session
 from ..deps import require_roles
 from ..helpers import tiff_export
 from ..helpers.slices import SliceError
-from ..models import AssetStatus, ProcessingTask, Role, TaskStatus, User, Volume, VolumeAccess
+from ..models import AssetStatus, ProcessingTask, Role, TaskStatus, User, Volume
 from ..schemas import FileAccessUrl, TaskRead, TiffExportOptions, TiffExportRequest, TiffLevelOption
 from ..security import create_file_token
 from ..downloads import file_download
@@ -78,8 +78,7 @@ def list_tasks(session: Session = Depends(get_session), user: User = Depends(acc
     processing.cleanup_expired()
     tasks = session.exec(select(ProcessingTask).order_by(ProcessingTask.id.desc())).all()
     if user.role not in _EDITORS:
-        granted = {g.volume_id for g in session.exec(select(VolumeAccess).where(VolumeAccess.user_id == user.id)).all()}
-        tasks = [t for t in tasks if t.volume_id in granted]
+        tasks = [t for t in tasks if _visible(session, user, t)]  # (the volume's own grant or its project's)
     names = _names(session, tasks)
     return [_read(t, user, names) for t in tasks]
 
