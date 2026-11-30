@@ -4,7 +4,8 @@
 /api/processing/tasks/{id}                     one task (the Processing page polls it while it runs)
 /api/processing/tasks/{id}/download-url        a short-lived link to the result
 /api/processing/tiff-export/{volume_id}        GET: the levels to choose from; POST: ask for a TIFF stack of one
-/api/processing/report-pdf/{project_id}        POST: ask for the report of a project as a PDF
+/api/processing/report-pdf/{project_id}        POST: ask for the report of a project as a PDF (body {font} optional)
+/api/processing/report-pdf-fonts               GET: the fonts a PDF can be made in
 
 Who may do what: anybody signed in who can see the volume may ask for a TIFF stack, anybody who can see the project may
 ask for the PDF of its report; they see the tasks of the volumes and projects they can see and download the results; editors and administrators see every task and may delete (stop) any. A guest of a share
@@ -20,10 +21,13 @@ from .. import access, audit, jobs, processing
 from ..config import settings
 from ..database import get_session
 from ..deps import require_roles
-from ..helpers import tiff_export
+from ..helpers import report_pdf, tiff_export
 from ..helpers.slices import SliceError
 from ..models import AssetStatus, ProcessingTask, Project, Role, TaskStatus, User, Volume
-from ..schemas import FileAccessUrl, TaskRead, TiffExportOptions, TiffExportRequest, TiffLevelOption
+from ..schemas import (
+    FileAccessUrl, ReportPdfFont, ReportPdfFonts, ReportPdfRequest, TaskRead, TiffExportOptions, TiffExportRequest,
+    TiffLevelOption,
+)
 from ..security import create_file_token
 from ..downloads import file_download
 from ..utils import get_utc_now
@@ -265,6 +269,15 @@ def request_tiff_export(
 
 # ------------------------------------------------------------------------------------- the PDF of a report
 
+@router.get("/report-pdf-fonts", response_model=ReportPdfFonts)
+def report_pdf_fonts(user: User = Depends(account)):
+    """The font families installed on this server that a report can be printed in (DejaVu Sans is the default)."""
+    return ReportPdfFonts(
+        default=report_pdf.DEFAULT_FAMILY,
+        fonts=[ReportPdfFont(**f) for f in report_pdf.available_families(settings.PDF_FONT_DIR or None)],
+    )
+
+
 @router.post("/report-pdf/{project_id}", response_model=TaskRead)
 def request_report_pdf(
     project_id: int,
@@ -272,28 +285,34 @@ def request_report_pdf(
     background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
     user: User = Depends(account),
+    body: Optional[ReportPdfRequest] = None,
 ):
-    """Asks for the report of a project (its text, images and list of attachments) as a PDF. A PDF that is still
-    waiting or being made is returned instead of starting another one; a finished one is not reused, because the
-    report may have been edited since. The result is downloaded like any other (GET /tasks/{id}/download-url)."""
+    """Asks for the report of a project (its text, images and list of attachments) as a PDF, in the font of the body
+    (default: DejaVu Sans). A PDF in the same font that is still waiting or being made is returned instead of starting
+    another one; a finished one is not reused, because the report may have been edited since. The result is
+    downloaded like any other (GET /tasks/{id}/download-url)."""
     project = visible_project(session, user, project_id)
+    fonts = {f["id"]: f["label"] for f in report_pdf.available_families(settings.PDF_FONT_DIR or None)}
+    font = (body.font if body and body.font else report_pdf.DEFAULT_FAMILY)
+    if font not in fonts:
+        raise HTTPException(status_code=400, detail=f"This font is not available: {font}")
     processing.cleanup_expired()
-    pending = session.exec(select(ProcessingTask).where(
-        ProcessingTask.kind == processing.KIND_REPORT_PDF, ProcessingTask.project_id == project.id,
-        ProcessingTask.status.in_(processing.ACTIVE))).first()
-    if pending is not None:
-        return _read(pending, user, _names(session, [pending]))
+    for pending in session.exec(select(ProcessingTask).where(
+            ProcessingTask.kind == processing.KIND_REPORT_PDF, ProcessingTask.project_id == project.id,
+            ProcessingTask.status.in_(processing.ACTIVE))).all():
+        if processing.params_of(pending).get("font", report_pdf.DEFAULT_FAMILY) == font:
+            return _read(pending, user, _names(session, [pending]))
     _check_active_limit(session, user)
 
     task = ProcessingTask(
         kind=processing.KIND_REPORT_PDF, project_id=project.id, project_slug=project.slug,
-        project_title=project.title, created_by=user.id,
+        project_title=project.title, params=json.dumps({"font": font}), created_by=user.id,
     )
-    processing.add_log(task, "Queued: the report as a PDF")
+    processing.add_log(task, f"Queued: the report as a PDF in {fonts[font]}")
     session.add(task)
     session.flush()
     audit.record(session, request, user, "task.create", "project", project.id, project.slug,
-                 kind=task.kind, task_id=task.id)
+                 kind=task.kind, font=font, task_id=task.id)
     session.commit()
     session.refresh(task)
     jobs.dispatch(background_tasks, session, "task", task, processing.run_task, task.id)

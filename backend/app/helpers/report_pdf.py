@@ -18,7 +18,8 @@ connection: every piece of text is escaped before it goes into a paragraph, and 
 caller's function returns.
 
 Text needs a Unicode font (a Czech report must come out right): DejaVu Sans is used when it is installed
-(fonts-dejavu-core in the Docker image, or a folder given by VG_PDF_FONT_DIR). Without it the built-in Helvetica is used
+(fonts-dejavu-core in the Docker image, plus fonts-dejavu-extra for the italic faces, or a folder given by VG_PDF_FONT_DIR).
+The person may choose another family (see _FAMILIES); a character it lacks is then printed in DejaVu Sans. Without DejaVu the built-in Helvetica is used
 and what it cannot print becomes "?".
 """
 import io
@@ -90,19 +91,51 @@ def download_name(slug: str) -> str:
 # ------------------------------------------------------------------------------------------------------- fonts
 
 class _Fonts:
-    def __init__(self, sans: str, bold: str, mono: str, unicode_ok: bool, glyphs: Optional[set]):
+    def __init__(self, sans: str, bold: str, mono: str, unicode_ok: bool, glyphs: Optional[set],
+                 fallback: Optional[str] = None, fallback_glyphs: Optional[set] = None):
         self.sans, self.bold, self.mono = sans, bold, mono
         self.unicode = unicode_ok
         self._glyphs = glyphs
+        # a second font (DejaVu Sans) for the characters the chosen one lacks, e.g. the math symbols of Liberation
+        self._fallback = fallback if glyphs is not None and fallback_glyphs else None
+        self._fallback_glyphs = fallback_glyphs if self._fallback else None
+        self._printable = (glyphs | fallback_glyphs) if self._fallback else glyphs
 
-    def clean(self, text: str) -> str:
-        """The text with every character the font cannot print replaced, and control characters removed."""
+    def clean(self, text: str, primary_only: bool = False) -> str:
+        """The text with every character no font can print replaced, and control characters removed.
+        `primary_only`: for text that is drawn without markup (the page footer), so only the chosen font counts."""
         text = _CONTROL_RE.sub("", text)
         if text.isascii():
             return text
         if self._glyphs is not None:
-            return "".join(c if (ord(c) < 128 or ord(c) in self._glyphs) else "\ufffd" for c in text)
+            ok = self._glyphs if primary_only else self._printable
+            return "".join(c if (ord(c) < 128 or ord(c) in ok) else "\ufffd" for c in text)
         return text.encode("cp1252", "replace").decode("cp1252")
+
+    def wrap(self, markup: str) -> str:
+        """Paragraph markup with each run of characters that the chosen font lacks but the fallback font has put in
+        a <font> of the fallback (text between < and > is left alone)."""
+        if self._fallback is None or markup.isascii():
+            return markup
+        out: List[str] = []
+        run: List[str] = []
+        in_tag = False
+        for c in markup:
+            o = ord(c)
+            if c == "<":
+                in_tag = True
+            elif c == ">":
+                in_tag = False
+            if not in_tag and o >= 128 and o not in self._glyphs and o in self._fallback_glyphs:
+                run.append(c)
+                continue
+            if run:
+                out.append(f'<font face="{self._fallback}">{"".join(run)}</font>')
+                run = []
+            out.append(c)
+        if run:
+            out.append(f'<font face="{self._fallback}">{"".join(run)}</font>')
+        return "".join(out)
 
 
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u2028\u2029\ufeff]")
@@ -110,32 +143,111 @@ _FONT_DIRS = (
     "/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/dejavu", "/usr/share/fonts/TTF",
     "/usr/share/fonts/dejavu-sans-fonts", "/Library/Fonts", "C:/Windows/Fonts",
 )
-_FONT_FILES = {"sans": "DejaVuSans.ttf", "bold": "DejaVuSans-Bold.ttf", "italic": "DejaVuSans-Oblique.ttf",
-               "bolditalic": "DejaVuSans-BoldOblique.ttf", "mono": "DejaVuSansMono.ttf"}
-_fonts_cache: Dict[str, _Fonts] = {}
+_LIBERATION_DIRS = (
+    "/usr/share/fonts/truetype/liberation2", "/usr/share/fonts/truetype/liberation", "/usr/share/fonts/liberation",
+    "/usr/share/fonts/liberation-fonts", "/usr/share/fonts/TTF", "/Library/Fonts", "C:/Windows/Fonts",
+)
+_NOTO_DIRS = (
+    "/usr/share/fonts/truetype/noto", "/usr/share/fonts/noto", "/usr/share/fonts/google-noto",
+    "/usr/share/fonts/google-noto-vf", "/Library/Fonts",
+)
+DEFAULT_FAMILY = "dejavu-sans"
+# id -> (name shown to the person, folders searched, (regular, bold, italic, bold italic)). The id is stored in the
+# task, so ids are never renamed. A folder given by VG_PDF_FONT_DIR is searched first for every family.
+_FAMILIES: Dict[str, Tuple[str, Tuple[str, ...], Tuple[str, str, str, str]]] = {
+    "dejavu-sans": ("DejaVu Sans", _FONT_DIRS,
+                    ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSans-Oblique.ttf", "DejaVuSans-BoldOblique.ttf")),
+    "dejavu-serif": ("DejaVu Serif", _FONT_DIRS,
+                     ("DejaVuSerif.ttf", "DejaVuSerif-Bold.ttf", "DejaVuSerif-Italic.ttf", "DejaVuSerif-BoldItalic.ttf")),
+    "dejavu-condensed": ("DejaVu Sans Condensed", _FONT_DIRS,
+                         ("DejaVuSansCondensed.ttf", "DejaVuSansCondensed-Bold.ttf", "DejaVuSansCondensed-Oblique.ttf",
+                          "DejaVuSansCondensed-BoldOblique.ttf")),
+    "liberation-sans": ("Liberation Sans (like Arial)", _LIBERATION_DIRS,
+                        ("LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf", "LiberationSans-Italic.ttf",
+                         "LiberationSans-BoldItalic.ttf")),
+    "liberation-serif": ("Liberation Serif (like Times New Roman)", _LIBERATION_DIRS,
+                         ("LiberationSerif-Regular.ttf", "LiberationSerif-Bold.ttf", "LiberationSerif-Italic.ttf",
+                          "LiberationSerif-BoldItalic.ttf")),
+    "noto-sans": ("Noto Sans", _NOTO_DIRS,
+                  ("NotoSans-Regular.ttf", "NotoSans-Bold.ttf", "NotoSans-Italic.ttf", "NotoSans-BoldItalic.ttf")),
+    "noto-serif": ("Noto Serif", _NOTO_DIRS,
+                   ("NotoSerif-Regular.ttf", "NotoSerif-Bold.ttf", "NotoSerif-Italic.ttf", "NotoSerif-BoldItalic.ttf")),
+}
+_MONO_FILE = "DejaVuSansMono.ttf"   # code is always set in DejaVu Sans Mono
+_fonts_cache: Dict[Tuple[str, str], _Fonts] = {}
 _fonts_lock = threading.Lock()
 
 
-def _load_fonts(font_dir: Optional[str]) -> _Fonts:
-    key = font_dir or ""
+def _folders(dirs: Tuple[str, ...], font_dir: Optional[str]) -> List[Path]:
+    return ([Path(font_dir)] if font_dir else []) + [Path(p) for p in dirs]
+
+
+def _find_family(family: str, font_dir: Optional[str]) -> Optional[Dict[str, Path]]:
+    """The font files of a family ({"sans", "bold", "italic", "bolditalic"}), or None when it is not installed. A family
+    needs its regular and bold files; a missing italic face is replaced by the upright one (Debian's fonts-dejavu-core
+    has no Oblique files: they are in fonts-dejavu-extra), so the PDF does not fall back to Helvetica for it."""
+    _label, dirs, names = _FAMILIES[family]
+    for folder in _folders(dirs, font_dir):
+        paths = dict(zip(("sans", "bold", "italic", "bolditalic"), (folder / n for n in names)))
+        if not (paths["sans"].is_file() and paths["bold"].is_file()):
+            continue
+        if not paths["italic"].is_file():
+            paths["italic"] = paths["sans"]
+        if not paths["bolditalic"].is_file():
+            paths["bolditalic"] = paths["bold"]
+        return paths
+    return None
+
+
+def available_families(font_dir: Optional[str] = None) -> List[Dict[str, str]]:
+    """[{"id", "label"}] of the font families this server can print a report in (DejaVu Sans first)."""
+    found = [{"id": fid, "label": spec[0]} for fid, spec in _FAMILIES.items() if _find_family(fid, font_dir)]
+    return found or [{"id": DEFAULT_FAMILY, "label": "Built-in font (limited characters)"}]
+
+
+def _register(name: str, path: Path) -> str:
+    try:
+        pdfmetrics.getFont(name)
+    except KeyError:
+        pdfmetrics.registerFont(TTFont(name, str(path)))
+    return name
+
+
+def _build_fonts(family: str, font_dir: Optional[str]) -> Optional[_Fonts]:
+    paths = _find_family(family, font_dir)
+    if paths is None:
+        return None
+    try:
+        names = {k: _register(f"VG-{family}-{k}", p) for k, p in paths.items()}
+        pdfmetrics.registerFontFamily(names["sans"], normal=names["sans"], bold=names["bold"],
+                                      italic=names["italic"], boldItalic=names["bolditalic"])
+        glyphs = set(pdfmetrics.getFont(names["sans"]).face.charToGlyph)
+        mono = names["sans"]   # without DejaVu Sans Mono, code is not monospaced but still printed right
+        for folder in _folders(_FONT_DIRS, font_dir):
+            if (folder / _MONO_FILE).is_file():
+                mono = _register("VG-mono", folder / _MONO_FILE)
+                break
+        fallback, fallback_glyphs = None, None
+        if family != DEFAULT_FAMILY:
+            base = _find_family(DEFAULT_FAMILY, font_dir)
+            if base is not None:
+                fallback = _register(f"VG-{DEFAULT_FAMILY}-sans", base["sans"])
+                fallback_glyphs = set(pdfmetrics.getFont(fallback).face.charToGlyph)
+        return _Fonts(names["sans"], names["bold"], mono, True, glyphs, fallback, fallback_glyphs)
+    except Exception:  # noqa: BLE001 - a broken font file: the next choice, in the end the built-in fonts
+        return None
+
+
+def _load_fonts(font_dir: Optional[str], family: str = DEFAULT_FAMILY) -> _Fonts:
+    if family not in _FAMILIES:
+        family = DEFAULT_FAMILY
+    key = (family, font_dir or "")
     with _fonts_lock:
         if key in _fonts_cache:
             return _fonts_cache[key]
-        fonts = None
-        for folder in ([Path(font_dir)] if font_dir else []) + [Path(p) for p in _FONT_DIRS]:
-            paths = {k: folder / name for k, name in _FONT_FILES.items()}
-            if all(p.is_file() for p in paths.values()):
-                try:
-                    for k, p in paths.items():
-                        pdfmetrics.registerFont(TTFont(f"VGDejaVu-{k}", str(p)))
-                    pdfmetrics.registerFontFamily(
-                        "VGDejaVu-sans", normal="VGDejaVu-sans", bold="VGDejaVu-bold",
-                        italic="VGDejaVu-italic", boldItalic="VGDejaVu-bolditalic")
-                    glyphs = set(pdfmetrics.getFont("VGDejaVu-sans").face.charToGlyph)
-                    fonts = _Fonts("VGDejaVu-sans", "VGDejaVu-bold", "VGDejaVu-mono", True, glyphs)
-                    break
-                except Exception:  # noqa: BLE001 - a broken font file: try the next folder, then the built-in fonts
-                    continue
+        fonts = _build_fonts(family, font_dir)
+        if fonts is None and family != DEFAULT_FAMILY:
+            fonts = _build_fonts(DEFAULT_FAMILY, font_dir)   # the chosen family is not installed here
         if fonts is None:
             fonts = _Fonts("Helvetica", "Helvetica-Bold", "Courier", False, None)
         _fonts_cache[key] = fonts
@@ -747,7 +859,7 @@ class _Builder:
 
     def para(self, markup: str, style: ParagraphStyle, cls=Paragraph) -> Paragraph:
         try:
-            return cls(markup, style)
+            return cls(self.f.wrap(markup), style)
         except Exception:  # noqa: BLE001 - markup reportlab does not accept: the same text without any
             return cls(_xml_escape(_xml_unescape(_HEADING_FLOW.sub("", markup))), style)
 
@@ -1023,11 +1135,12 @@ def _stamp(dt: Optional[datetime]) -> str:
 
 def render_report_pdf(
     doc: ReportDocument, out: Path, progress: Optional[Progress] = None, font_dir: Optional[str] = None,
+    family: str = DEFAULT_FAMILY,
 ) -> int:
     """Writes the PDF of `doc` to `out` (through out + ".partial", so a reader never sees half a file) and returns its
     size in bytes. `progress(done, total)` is called now and then; if it raises (the task was deleted), nothing is
     left behind and the exception goes on."""
-    fonts = _load_fonts(font_dir)
+    fonts = _load_fonts(font_dir, family)
     styles = _styles(fonts)
     builder = _Builder(fonts, styles, doc.image_loader)
     title = fonts.clean(doc.title or "Report").strip() or "Report"
@@ -1073,8 +1186,10 @@ def render_report_pdf(
     partial = out.with_name(out.name + ".partial")
     out.parent.mkdir(parents=True, exist_ok=True)
 
+    footer_text = fonts.clean(doc.title or "Report", primary_only=True).strip() or "Report"   # (drawn without markup)
+
     class Canvas(_NumberedCanvas):
-        footer_title = title
+        footer_title = footer_text
         footer_font = fonts.sans
 
     try:

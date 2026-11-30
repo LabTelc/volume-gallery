@@ -241,3 +241,78 @@ class TestReportPdfTask:
         db.expire_all()
         row = db.get(ProcessingTask, task.id)
         assert row.status == "failed" and "no longer exists" in row.status_log
+
+
+class TestFonts:
+    TEXT = "# Příliš žluťoučký kůň\n\nÚpěl ďábelské ódy, *šikmé* **tučné**.\n\n$$\\oint f\\,dx = \\int_0^\\infty e^{-x^2}\\,dx,\\ \\nabla v,\\ x \\in A$$\n"
+
+    def made_in(self, tmp_path, family):
+        doc = report_pdf.ReportDocument(title="Měření", markdown=self.TEXT, image_loader=lambda i: None)
+        out = tmp_path / f"{family}.pdf"
+        report_pdf.render_report_pdf(doc, out, family=family)
+        return "\n".join(p.extract_text() for p in PdfReader(str(out)).pages)
+
+    def test_the_installed_families_are_listed_with_dejavu_sans_first(self):
+        fonts = report_pdf.available_families()
+        assert fonts[0]["id"] == report_pdf.DEFAULT_FAMILY and all(f["label"] for f in fonts)
+
+    def test_every_installed_family_prints_czech_and_math_symbols(self, tmp_path):
+        # (a symbol the family lacks, such as the contour integral in Liberation, comes from DejaVu Sans)
+        for font in report_pdf.available_families():
+            text = self.made_in(tmp_path, font["id"])
+            assert "Příliš žluťoučký kůň" in text and "∫" in text and "∮" in text and "?" not in text, font["id"]
+
+    def test_an_unknown_family_gives_the_default_one(self, tmp_path):
+        assert "Příliš žluťoučký kůň" in self.made_in(tmp_path, "no-such-family")
+
+    def test_a_family_without_italic_files_is_still_used(self, tmp_path, monkeypatch):
+        # fonts-dejavu-core has no Oblique files: only the upright faces are in the folder
+        folder = tmp_path / "fonts"
+        folder.mkdir()
+        for name in ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSansMono.ttf"):
+            for d in report_pdf._FONT_DIRS:
+                src = report_pdf.Path(d) / name
+                if src.is_file():
+                    (folder / name).write_bytes(src.read_bytes())
+                    break
+            else:
+                pytest.skip("DejaVu fonts are not installed")
+        monkeypatch.setattr(report_pdf, "_FONT_DIRS", ())
+        monkeypatch.setattr(report_pdf, "_fonts_cache", {})
+        doc = report_pdf.ReportDocument(title="t", markdown=self.TEXT, image_loader=lambda i: None)
+        report_pdf.render_report_pdf(doc, tmp_path / "x.pdf", font_dir=str(folder))
+        text = "\n".join(p.extract_text() for p in PdfReader(str(tmp_path / "x.pdf")).pages)
+        assert "Příliš žluťoučký kůň" in text and "∫" in text
+
+    def test_listing_and_choosing_a_font(self, client, make_project, editor, auth, db):
+        listed = client.get("/api/processing/report-pdf-fonts", headers=auth(editor)).json()
+        assert listed["default"] == report_pdf.DEFAULT_FAMILY and listed["fonts"][0]["id"] == listed["default"]
+        project = make_project()
+        for font in listed["fonts"][1:2]:
+            task = client.post(f"/api/processing/report-pdf/{project.id}", json={"font": font["id"]}, headers=auth(editor)).json()
+            assert json.loads(db.get(ProcessingTask, task["id"]).params) == {"font": font["id"]}
+            assert font["label"] in db.get(ProcessingTask, task["id"]).status_log
+
+    def test_an_unknown_font_is_refused(self, client, make_project, editor, auth):
+        project = make_project()
+        got = client.post(f"/api/processing/report-pdf/{project.id}", json={"font": "comic-sans"}, headers=auth(editor))
+        assert got.status_code == 400
+
+    def test_a_task_in_progress_is_reused_only_for_the_same_font(self, client, make_project, editor, auth, db):
+        fonts = [f["id"] for f in client.get("/api/processing/report-pdf-fonts", headers=auth(editor)).json()["fonts"]]
+        if len(fonts) < 2:
+            pytest.skip("only one font is installed")
+        project = make_project()
+        url = f"/api/processing/report-pdf/{project.id}"
+        first = client.post(url, json={"font": fonts[0]}, headers=auth(editor)).json()
+        row = db.get(ProcessingTask, first["id"])
+        row.status = "queued"
+        db.add(row)
+        db.commit()
+        assert client.post(url, json={"font": fonts[0]}, headers=auth(editor)).json()["id"] == first["id"]
+        assert client.post(url, headers=auth(editor)).json()["id"] == first["id"]            # no body: the default font
+        assert client.post(url, json={"font": fonts[1]}, headers=auth(editor)).json()["id"] != first["id"]
+
+    def test_a_guest_of_a_share_link_cannot_list_fonts(self, client, make_project, make_volume, create_share, open_share):
+        guest = open_share(create_share(make_volume(project=make_project()).id)["code"])
+        assert client.get("/api/processing/report-pdf-fonts", headers=guest).status_code in (401, 403)

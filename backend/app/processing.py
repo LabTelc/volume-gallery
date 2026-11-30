@@ -188,7 +188,10 @@ def _run_report_pdf(session: Session, task: ProcessingTask, progress: Callable[[
     )
     out = target_dir / f"t{task.id}.pdf"
     try:
-        size = report_pdf.render_report_pdf(document, out, progress=progress, font_dir=settings.PDF_FONT_DIR or None)
+        size = report_pdf.render_report_pdf(
+            document, out, progress=progress, font_dir=settings.PDF_FONT_DIR or None,
+            family=str(params_of(task).get("font") or report_pdf.DEFAULT_FAMILY),
+        )
     except OSError as exc:
         raise TaskError(f"Could not write the PDF: {exc}") from exc
     task.result_name = out.name

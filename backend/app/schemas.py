@@ -713,3 +713,18 @@ class TiffExportOptions(BaseModel):
 
 class TiffExportRequest(BaseModel):
     level: int = Field(ge=0, le=64)
+
+
+class ReportPdfRequest(BaseModel):
+    """What to make the PDF of a report with; the whole body is optional (the default font is then used)."""
+    font: Optional[str] = Field(default=None, max_length=40)   # an id of ReportPdfFonts.fonts
+
+
+class ReportPdfFont(BaseModel):
+    id: str
+    label: str
+
+
+class ReportPdfFonts(BaseModel):
+    default: str
+    fonts: List[ReportPdfFont]
