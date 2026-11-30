@@ -1,6 +1,6 @@
-"""Editing an asset's details (title, description, tags) and filing it in a folder.
+"""Editing the details (title, description, tags) of a dataset or project, and the rules for personal folders.
 
-Shared by the three asset routers (volumes, meshes, point clouds) and the folders router, so the
+Shared by the asset routers (projects, volumes, meshes, point clouds) and the folders router, so the
 rules are the same for every kind of asset.
 """
 from typing import Dict, List, Optional
@@ -8,7 +8,7 @@ from typing import Dict, List, Optional
 from fastapi import HTTPException
 from sqlmodel import Session, select
 
-from .models import Folder
+from .models import Folder, FolderItem
 from .schemas import AssetUpdate
 
 MAX_TITLE_LENGTH = 200
@@ -103,8 +103,14 @@ def is_inside(folders: Dict[int, Folder], folder_id: Optional[int], ancestor_id:
 
 # ---------- assets ----------
 
+def forget_item(session: Session, item_type: str, item_id: int) -> None:
+    """Takes a deleted project / dataset out of every user's folders. The caller commits."""
+    for row in session.exec(select(FolderItem).where(FolderItem.item_type == item_type, FolderItem.item_id == item_id)).all():
+        session.delete(row)
+
+
 def apply_asset_update(session: Session, asset, payload: AssetUpdate) -> None:
-    """Applies the fields present in `payload` to a Volume / Mesh / PointCloud row. The caller commits."""
+    """Applies the fields present in `payload` to a Project / Volume / Mesh / PointCloud row. The caller commits."""
     sent = payload.model_fields_set
     if "title" in sent:
         title = (payload.title or "").strip()
@@ -120,8 +126,4 @@ def apply_asset_update(session: Session, asset, payload: AssetUpdate) -> None:
         asset.description = description
     if "tags" in sent:
         asset.tags = ",".join(clean_tags(payload.tags or []))
-    if "folder_id" in sent:
-        if payload.folder_id is not None and session.get(Folder, payload.folder_id) is None:
-            raise HTTPException(status_code=404, detail="Folder not found")
-        asset.folder_id = payload.folder_id
     session.add(asset)

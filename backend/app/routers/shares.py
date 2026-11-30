@@ -14,7 +14,7 @@ from ..config import settings
 from ..database import get_session
 from ..deps import require_editor
 from .. import audit
-from ..models import Mesh, PointCloud, ShareLink, ShareView, User, Volume
+from ..models import Mesh, PointCloud, Project, ShareLink, ShareView, User, Volume
 from ..schemas import ShareConfigRead, ShareLinkCreate, ShareLinkRead
 from ..security import create_share_session_token
 from ..utils import NEVER_EXPIRES, NEVER_EXPIRES_THRESHOLD, get_utc_now
@@ -22,7 +22,7 @@ from ..utils import NEVER_EXPIRES, NEVER_EXPIRES_THRESHOLD, get_utc_now
 router = APIRouter(tags=["shares"])
 
 _CODE_CHARS_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
-_VALID_ASSET_TYPES = {"volume", "mesh", "pointcloud"}
+_VALID_ASSET_TYPES = {"project", "volume", "mesh", "pointcloud"}
 _MAX_EXPIRY_MINUTES = 525600  # 1 year
 # Whoever opens a never-expiring link gets a session token for this long (opening the link again
 # issues a fresh one); the link itself stays valid until it is revoked.
@@ -30,6 +30,7 @@ _NEVER_LINK_SESSION = timedelta(days=30)
 # The view log (ShareView) is kept this long; older rows are pruned now and then as links are opened.
 _VIEW_LOG_DAYS = 400
 _VIEWER_PATHS = {
+    "project": "/project.html",  # the report and the project's datasets (a project link)
     "volume": "/viewers/volume.html",
     "mesh": "/viewers/mesh.html",
     "pointcloud": "/viewers/pointcloud.html",
@@ -72,7 +73,7 @@ def _validate_custom_code(code: str) -> str:
 def _ensure_asset_exists(session: Session, asset_type: str, asset_id: int) -> None:
     if asset_type not in _VALID_ASSET_TYPES:
         raise HTTPException(status_code=400, detail="Invalid asset_type")
-    model = {"volume": Volume, "mesh": Mesh, "pointcloud": PointCloud}[asset_type]
+    model = {"project": Project, "volume": Volume, "mesh": Mesh, "pointcloud": PointCloud}[asset_type]
     if not session.get(model, asset_id):
         raise HTTPException(status_code=404, detail=f"{asset_type.capitalize()} not found")
 

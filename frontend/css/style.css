@@ -6,7 +6,7 @@
     coordinates, since this is a scientific-imaging tool and those really are data,
     not decoration.
   Layout — a fixed left rail (role + nav) and a content column, left-aligned,
-    max content width ~1100px. No card-grid-with-shadows kit; assets are listed as
+    no fixed maximum width (it uses the whole window). No card-grid-with-shadows kit; assets are listed as
     dense rows with a thumbnail swatch, closer to a lab instrument's sample list than
     a marketing grid.
 */
@@ -233,7 +233,7 @@ label { display: block; font-size: 0.85em; color: var(--text-dim); margin-bottom
 .theme-switch svg { width: 14px; height: 14px; }
 @media (prefers-reduced-motion: reduce) { .theme-switch::before { transition: none; } }
 
-main { flex: 1; padding: 2.2em 2.6em; max-width: 1100px; }
+main { flex: 1; min-width: 0; padding: 2.2em 2.6em; }
 
 h1 { font-size: 1.5em; margin: 0 0 0.2em; }
 h2 { font-size: 1.1em; margin: 0 0 0.8em; }
@@ -1001,3 +1001,254 @@ button.tag-chip.active { border-color: var(--accent); color: var(--accent); }
    it and the actions on the right (each viewer page lays the bar out with space-between). */
 .viewer-topbar .viewer-back { flex-shrink: 0; display: inline-flex; }
 .viewer-topbar .viewer-back + .viewer-titles { flex: 1 1 auto; }
+
+/* --- report page (report.html): text, editor, attachments --- */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.grow { flex: 1 1 auto; min-width: 0; }
+.report-actions { display: flex; flex-wrap: wrap; gap: 0.5em; justify-content: flex-end; }
+.report-section { margin-bottom: 2em; }
+.report-section h2 { font-size: 1.15em; margin: 0 0 0.6em; }
+.report-body { line-height: 1.6; max-width: 56rem; overflow-wrap: anywhere; }
+.report-body h1, .report-body h2, .report-body h3, .report-body h4 { margin: 1.2em 0 0.5em; line-height: 1.25; }
+.report-body > :first-child { margin-top: 0; }
+.report-body img { max-width: 100%; height: auto; border-radius: var(--radius); border: 1px solid var(--line); }
+.report-body table { width: auto; max-width: 100%; display: block; overflow-x: auto; margin: 1em 0; }
+.report-body th, .report-body td { border: 1px solid var(--line); padding: 0.35em 0.7em; text-align: left; }
+.report-body blockquote { margin: 1em 0; padding: 0.1em 1em; border-left: 3px solid var(--accent-dim); color: var(--text-dim); }
+.report-body pre { overflow-x: auto; padding: 0.8em 1em; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.report-body code { font-family: var(--mono); font-size: 0.92em; }
+.report-body a { color: var(--accent); text-decoration: underline; }
+.report-body .math-block { overflow-x: auto; overflow-y: hidden; }
+.md-toolbar { display: flex; flex-wrap: wrap; gap: 0.35em; margin-bottom: 0.6em; }
+.md-toolbar button { padding: 0.3em 0.7em; }
+.image-row { display: flex; align-items: center; gap: 0.7em; padding: 0.4em 0; border-bottom: 1px solid var(--line); }
+.attach-row { display: flex; align-items: center; gap: 1em; padding: 0.7em 0; border-bottom: 1px solid var(--line); }
+.attach-main { flex: 1 1 auto; min-width: 0; }
+.attach-name { font-weight: 600; overflow-wrap: anywhere; }
+.attach-row .actions { display: flex; gap: 0.5em; flex-shrink: 0; }
+.attach-add { display: flex; align-items: center; flex-wrap: wrap; gap: 0.8em; margin-top: 0.9em; }
+@media (max-width: 1000px) {
+  .attach-row { flex-wrap: wrap; }
+}
+
+/* --- TIFF stack dialog and Processing page --- */
+.tiff-modal { width: 640px; }
+.tiff-levels { display: flex; flex-direction: column; gap: 0.4em; margin: 0.8em 0; }
+.tiff-level { display: flex; align-items: center; gap: 0.8em; padding: 0.6em 0.8em; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.tiff-level:has(input:checked) { border-color: var(--accent); }
+.tiff-level input[type="radio"] { flex: 0 0 auto; width: auto; min-height: 0; margin: 0; }
+.tiff-level.disabled { opacity: 0.55; cursor: not-allowed; }
+.tiff-level-main { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.tiff-level-size { text-align: right; white-space: nowrap; }
+.task-row .meta { flex: 1 1 auto; min-width: 0; }
+.task-row.highlight { outline: 2px solid var(--accent-dim); outline-offset: 2px; }
+.task-progress { height: 6px; margin: 0.5em 0 0.3em; background: var(--line); border-radius: 3px; overflow: hidden; max-width: 28em; }
+.task-progress-bar { height: 100%; background: var(--accent); transition: width 0.4s; }
+.task-progress-bar.indeterminate { width: 35%; animation: task-slide 1.4s ease-in-out infinite; }
+@keyframes task-slide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .task-progress-bar.indeterminate { animation: none; width: 100%; opacity: 0.4; } }
+
+/* --- gallery, squares layout: cards fill the width of the page --- */
+.gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 1em; align-items: start; }
+.gallery-grid > * { grid-column: 1 / -1; }            /* path, group headings, notes, empty states */
+.gallery-grid > .asset-card, .gallery-grid > .folder-card { grid-column: auto; }
+.asset-card, .folder-card {
+  position: relative; aspect-ratio: 1 / 1; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: linear-gradient(135deg, var(--swatch-a), var(--swatch-b));
+}
+.asset-card:hover, .folder-card:hover, .asset-card:focus-within, .folder-card:focus-within { border-color: var(--accent-dim); }
+.asset-card[draggable="true"], .folder-card[draggable="true"] { cursor: grab; }
+.card-thumb {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: var(--text-dim); font-family: var(--mono); font-size: 2em;
+}
+/* folder card: a folder silhouette (tab + body) holding a 2x2 mosaic of the datasets inside */
+.folder-card { background: none; border: none; overflow: visible; }
+.folder-card:hover, .folder-card:focus-within { border: none; }
+.folder-body {
+  position: absolute; inset: 0.9em 0 0 0; border-radius: 0 var(--radius) var(--radius) var(--radius);
+  background: linear-gradient(160deg, var(--swatch-b), var(--swatch-a));
+  border: 1px solid var(--line); padding: 0.6em 0.6em 3.1em;
+}
+.folder-tab {
+  position: absolute; left: -1px; bottom: 100%; width: 42%; height: 0.9em;
+  background: var(--swatch-b); border: 1px solid var(--line); border-bottom: none;
+  border-radius: var(--radius) 0.9em 0 0;
+}
+.folder-card:hover .folder-body, .folder-card:focus-within .folder-body,
+.folder-card:hover .folder-tab, .folder-card:focus-within .folder-tab { border-color: var(--accent-dim); }
+.folder-tiles { width: 100%; height: 100%; display: grid; grid-template: 1fr 1fr / 1fr 1fr; gap: 0.4em; }
+.ft-cell {
+  position: relative; min-width: 0; min-height: 0; overflow: hidden; border-radius: calc(var(--radius) * 0.7);
+  display: flex; align-items: center; justify-content: center;
+  background: var(--panel); border: 1px solid var(--line);
+  color: var(--text-dim); font-family: var(--mono); font-size: 0.7em;
+}
+.ft-cell.empty { background: transparent; border-style: dashed; opacity: 0.45; }
+.folder-card.is-empty .ft-cell { opacity: 0.25; }
+.ft-cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.folder-card .card-info { padding: 0 0.8em 0.65em; }
+.card-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card-info {                                           /* covers the card, so the title link below can too */
+  position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end;
+  padding: 0 0.8em 0.65em; pointer-events: none;
+}
+.card-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-title a { color: var(--text); pointer-events: auto; }
+.card-title .disabled { color: var(--text-dim); pointer-events: none; }
+.card-link { text-decoration: none; }
+.card-link::after { content: ""; position: absolute; inset: 0; z-index: 1; }   /* (relative to .card-info, which fills the card) */
+.card-sub { font-family: var(--mono); font-size: 0.78em; color: var(--text-dim); }
+.card-info .log-line { font-size: 0.74em; margin-top: 0.2em; font-family: var(--mono); color: var(--text-dim); }
+.card-info .log-line.failed { color: var(--danger); }
+/* a card with a picture: white text on a darkened lower part, whatever the theme */
+.with-thumb .card-thumb::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 65%;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.82), rgba(0, 0, 0, 0));
+}
+.with-thumb .card-title a { color: #fff; }
+.with-thumb .card-title .disabled { color: rgba(255, 255, 255, 0.65); }
+.with-thumb .card-sub, .with-thumb .card-info .log-line { color: rgba(255, 255, 255, 0.78); }
+.with-thumb .card-info .log-line.failed { color: #ff9a85; }
+.card-badges { position: absolute; top: 0.5em; left: 0.5em; z-index: 2; }
+.card-badges .status-badge { background: var(--panel); }
+.card-actions {
+  position: absolute; top: 0.5em; right: 0.5em; z-index: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.3em;
+  opacity: 0; transition: opacity 0.12s;
+}
+.asset-card:hover .card-actions, .folder-card:hover .card-actions,
+.asset-card:focus-within .card-actions, .folder-card:focus-within .card-actions { opacity: 1; }
+@media (hover: none) { .card-actions { opacity: 1; } }
+.card-actions button { padding: 0.2em 0.6em; font-size: 0.82em; background: var(--panel); }
+@media (max-width: 800px) { .gallery-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.7em; } }
+
+/* --- report editor: fills the screen; text and preview are two panes of the same size --- */
+body.report-editing { overflow: hidden; }
+.report-editor {
+  position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--text);
+}
+.re-head { display: flex; align-items: center; gap: 1em; padding: 0.6em 1em; border-bottom: 1px solid var(--line); }
+.re-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.re-note { font-size: 0.85em; }
+.re-actions { display: flex; gap: 0.5em; flex-shrink: 0; }
+.report-editor .md-toolbar { margin: 0; padding: 0.5em 1em; border-bottom: 1px solid var(--line); align-items: center; }
+.re-drawer { max-height: 30vh; overflow: auto; padding: 0.4em 1em 0.6em; border-bottom: 1px solid var(--line); background: var(--panel); }
+.re-drawer[hidden] { display: none; }
+.re-drawer .report-help { margin: 0.3em 0; }
+.re-panes {
+  flex: 1 1 0; min-height: 0; display: grid; gap: 1px; background: var(--line);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+}
+.re-panes > textarea, .re-panes > .report-preview {
+  min-width: 0; min-height: 0; height: 100%; box-sizing: border-box; margin: 0; overflow: auto;
+  border: 0; border-radius: 0; padding: 1em 1.2em; background: var(--bg);
+}
+.re-panes > textarea { resize: none; font-family: var(--mono); font-size: 0.9em; line-height: 1.55; color: var(--text); }
+.re-panes > .report-preview { max-width: none; background: var(--panel); }
+.re-panes > textarea:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
+.re-mirror { position: absolute; left: -99999px; top: 0; visibility: hidden; pointer-events: none; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: break-word; border: 0; }
+@media (max-width: 1000px) {
+  .re-panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .re-head { flex-wrap: wrap; }
+}
+
+/* --- gallery layout switch: list / bricks icons --- */
+.layout-switch { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.layout-switch button {
+  display: flex; align-items: center; justify-content: center; padding: 0.4em 0.65em;
+  border: none; border-radius: 0; background: transparent; color: var(--text-dim); cursor: pointer;
+}
+.layout-switch button + button { border-left: 1px solid var(--line); }
+.layout-switch button:hover { color: var(--text); border-color: var(--line); }
+.layout-switch button[aria-checked="true"] { background: var(--panel-raised); color: var(--accent); }
+
+/* --- report page: the text in the middle of the window, the navigation (chapters etc.) in a column on the right --- */
+.report-layout {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 74rem) 18rem minmax(0, 1fr); column-gap: 2.2em; align-items: start;
+}
+.report-col { grid-column: 2; min-width: 0; }
+.report-col .report-body { font-size: 1.06em; line-height: 1.65; }
+.report-nav { grid-column: 3; grid-row: 1; position: sticky; top: 1.6em; max-width: none; max-height: calc(100vh - 3.2em); overflow-y: auto; font-size: 0.88em; padding-left: 1em; border-left: 1px solid var(--line); }
+.report-nav[hidden] { display: none; }
+.report-nav .nav-title { font-size: 0.78em; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); margin-bottom: 0.7em; }
+.report-nav .nav-group { margin-bottom: 1.2em; }
+.report-nav .nav-sub { font-size: 0.8em; color: var(--text-dim); margin: 0 0 0.3em; }
+.report-nav a {
+  display: block; padding: 0.28em 0.6em; margin-left: -0.6em; border-left: 2px solid transparent; color: var(--text-dim);
+  text-decoration: none; overflow-wrap: anywhere; line-height: 1.35;
+}
+.report-nav a:hover { color: var(--text); }
+.report-nav a.active { color: var(--accent); border-left-color: var(--accent); }
+.report-nav a.lvl-1 { padding-left: 1.4em; }
+.report-nav a.lvl-2, .report-nav a.lvl-3 { padding-left: 2.2em; font-size: 0.95em; }
+.report-body h1, .report-body h2, .report-body h3, .report-body h4, #attachments-section { scroll-margin-top: 1em; }
+.report-body { max-width: none; }
+@media (max-width: 1250px) {
+  /* not enough room for a column: the navigation moves above the text */
+  .report-layout { grid-template-columns: minmax(0, 1fr); }
+  .report-col { grid-column: 1; grid-row: 2; }
+  .report-nav { grid-column: 1; grid-row: 1; position: static; max-width: none; max-height: 14em; margin-bottom: 1.2em; padding: 0.6em 0.9em; border: 1px solid var(--line); border-radius: var(--radius); }
+}
+
+/* report page, like a wiki page: title + author on top, the text, and a side panel with chapters, export and page info */
+.report-head { align-items: flex-start; padding-bottom: 1em; border-bottom: 1px solid var(--line); margin-bottom: 1.6em; }
+.report-head h1 { font-size: 2.1em; line-height: 1.15; overflow-wrap: anywhere; }
+.report-head .report-author { margin: 0.25em 0 0; font-size: 1.05em; }
+.report-nav { background: var(--panel); border: none; border-radius: var(--radius); padding: 1.2em 1.1em; }
+.report-nav .nav-group { margin-bottom: 1.6em; padding-left: 0; }
+.report-nav .nav-export { display: flex; align-items: center; gap: 0.6em; margin: 0 0 1.6em; }
+.report-nav .nav-export button { display: inline-flex; align-items: center; gap: 0.4em; padding: 0.4em 0.8em; font-size: 0.9em; }
+.report-nav .nav-info { display: inline-flex; color: var(--text-dim); cursor: help; }
+.report-nav .page-info { margin: 0; font-size: 0.9em; }
+.report-nav .page-info dt { color: var(--text-dim); margin-top: 0.8em; }
+.report-nav .page-info dd { margin: 0.1em 0 0 0.8em; font-size: 0.92em; color: var(--text-dim); }
+.re-drawer .bm-thumb { width: 72px; height: 40px; flex-shrink: 0; background: var(--panel-raised); border-radius: 3px; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 0.7em; color: var(--text-dim); }
+.re-drawer .bm-thumb img { width: 100%; height: 100%; object-fit: cover; }
+@media (max-width: 1250px) { .report-nav { max-width: none; } }
+
+/* gallery layout switch: same height as the selects next to it (the pseudo-element is a one-line strut) */
+.layout-switch button { padding: 0.5em 0.7em; line-height: normal; }
+.layout-switch button::before { content: "\200b"; }
+.layout-switch svg { display: block; width: 1.1em; height: 1.1em; }
+/* a table cell that holds buttons / selects / text: keep it a real cell, so everything in the row lines up */
+@media (min-width: 801px) {
+  td.row-actions { display: table-cell; vertical-align: middle; }
+  td.row-actions > * { vertical-align: middle; margin: 0.15em 0.4em 0.15em 0; }
+}
+td { vertical-align: middle; }
+
+/* login page: the "keep me signed in" checkbox */
+.field label.remember { display: flex; align-items: center; gap: 0.5em; font-weight: normal; cursor: pointer; }
+.field label.remember input { width: auto; margin: 0; }
+
+/* --- project page: the datasets (a list) in a panel of their own, the report on a sheet below it --- */
+.project-datasets { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.9em 1.1em; }
+.project-datasets h2 { margin: 0 0 0.5em; }
+.dataset-list { display: flex; flex-direction: column; }
+.dataset-row { display: flex; align-items: center; gap: 0.8em; padding: 0.4em 0.3em; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+.dataset-row:first-child { border-top: none; }
+a.dataset-row:hover { background: var(--row-hover); }
+.dataset-row.not-ready { opacity: 0.6; }
+.dataset-thumb { flex: 0 0 auto; width: 44px; height: 44px; border-radius: var(--radius); background: var(--panel-raised); border: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: center; font-size: 0.7em; font-family: var(--mono); color: var(--text-dim); overflow: hidden; }
+.dataset-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dataset-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dataset-desc { font-size: 0.85em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dataset-kind { flex: 0 0 auto; font-size: 0.85em; }
+.report-sheet { border-top: 3px solid var(--accent-dim); padding-top: 0.8em; }
+.report-sheet .sheet-title { font-size: 0.8em; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); }
+.attachments-block { margin-top: 2em; padding-top: 1em; border-top: 1px solid var(--line); }
+
+/* --- gallery: the datasets of an unpacked project, under its row / card --- */
+.project-children { margin: -0.3em 0 0.7em 1.4em; padding-left: 0.8em; border-left: 2px solid var(--accent-dim); }
+.child-row { display: flex; align-items: center; gap: 0.7em; padding: 0.3em 0.4em; color: inherit; text-decoration: none; border-radius: var(--radius); }
+a.child-row:hover { background: var(--row-hover); }
+.child-row.not-ready { opacity: 0.6; }
+.child-thumb { flex: 0 0 auto; width: 32px; height: 32px; border-radius: var(--radius); background: var(--panel-raised); border: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: center; font-size: 0.62em; font-family: var(--mono); color: var(--text-dim); overflow: hidden; }
+.child-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.child-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.child-kind { font-size: 0.82em; }
+.gallery-grid > .project-children { margin: 0 0 0.4em 0; }

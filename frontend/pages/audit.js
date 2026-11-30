@@ -1,7 +1,7 @@
 // The page script of audit.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
 import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, escapeHtml } from "../js/api.js";
 
-requireLogin();
+await requireLogin();
 const role = getRole();
 if (role !== "admin") window.location.href = "/index.html";
 
@@ -19,8 +19,12 @@ document.getElementById("shell").innerHTML = `
         <option value="">All events</option>
         <option value="auth.">Sign-ins</option>
         <option value="auth.login_failed">Failed sign-ins</option>
+        <option value="auth.login_blocked">Refused sign-ins</option>
         <option value="user.">Accounts and passwords</option>
         <option value="volume.">Volumes</option>
+        <option value="attachment.">Attachments</option>
+        <option value="report.">Reports</option>
+        <option value="task.">Processing tasks</option>
         <option value="mesh.">Meshes</option>
         <option value="pointcloud.">Point clouds</option>
         <option value="access.">Access grants</option>
@@ -44,6 +48,8 @@ wireLogout();
 const LABELS = {
   "auth.login": "signed in",
   "auth.login_failed": "failed sign-in",
+  "auth.login_blocked": "sign-in refused (too many failures)",
+  "auth.logout": "signed out",
   "user.create": "created user",
   "user.password_link": "made a password link for",
   "user.password_set": "set password of",
@@ -51,6 +57,12 @@ const LABELS = {
   "user.delete": "deleted user",
   "volume.create": "uploaded volume",
   "volume.delete": "deleted volume",
+  "attachment.add": "attached a file to",
+  "attachment.delete": "removed an attachment of",
+  "report.update": "edited the report of",
+  "report.image.add": "added a report image to",
+  "task.create": "asked for a task on",
+  "task.delete": "deleted a task of",
   "mesh.create": "uploaded mesh",
   "mesh.delete": "deleted mesh",
   "pointcloud.create": "uploaded point cloud",
@@ -73,7 +85,7 @@ function detailText(e) {
 }
 
 function rowHtml(e) {
-  const bad = e.action === "auth.login_failed";
+  const bad = e.action === "auth.login_failed" || e.action === "auth.login_blocked";
   const when = new Date(e.at);
   const target = e.target_name ? escapeHtml(e.target_name) : "";
   return `<tr>

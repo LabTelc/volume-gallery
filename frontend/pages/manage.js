@@ -3,16 +3,25 @@ import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, forma
 import { pageHint } from "../js/help.js";
 import { folderIndex, detailsFormHtml, saveDetailsForm } from "../js/organize.js";
 
-requireLogin();
+await requireLogin();
 const role = getRole();
 if (role !== "editor" && role !== "admin") window.location.href = "/index.html";
 
 const params = new URLSearchParams(window.location.search);
-const kind = params.get("kind") || "volume"; // "volume" | "mesh" | "pointcloud"
+const kind = params.get("kind") || "volume"; // "project" | "volume" | "mesh" | "pointcloud"
 const itemId = params.get("id");
 
 // Dispatch table so the rest of this page can stay kind-agnostic.
 const KIND = {
+  project: {
+    label: "Project",
+    get: (id) => api.getProject(id),
+    listAccess: (id) => api.listProjectAccess(id),
+    grantAccess: (id, userId) => api.grantProjectAccess(id, userId),
+    revokeAccess: (id, userId) => api.revokeProjectAccess(id, userId),
+    // A project that still has datasets is deleted together with them (the page asks first).
+    del: (id, item) => api.deleteProject(id, (item?.dataset_count ?? 0) > 0),
+  },
   volume: {
     label: "Volume",
     get: (id) => api.getVolume(id),
@@ -105,12 +114,14 @@ async function load() {
     api.listFolders().catch(() => []),
   ]);
 
+  const hasDownload = kind !== "pointcloud"; // a share link of a project, volume or mesh can allow downloads
   const grantedIds = new Set(granted.map((u) => u.id));
   const readerCandidates = allUsers.filter((u) => u.role === "reader" && !grantedIds.has(u.id));
 
   content.innerHTML = `
     <h1>${escapeHtml(item.title)}</h1>
-    <p class="subtitle mono">${KIND.label} \u00b7 ${escapeHtml(item.slug)}</p>
+    <p class="subtitle mono">${KIND.label} \u00b7 ${escapeHtml(item.slug)}${
+      item.project_id ? ` \u00b7 part of <a href="/manage.html?id=${item.project_id}&kind=project">${escapeHtml(item.project_title || "project")}</a>` : ""}</p>
     ${pageHint("manage", role)}
     <h2>Details</h2>
     <div class="details-form">
@@ -119,7 +130,7 @@ async function load() {
       <button type="button" id="details-save" class="primary">Save details</button>
     </div>
     ${
-      item.status !== "ready"
+      kind !== "project" && item.status !== "ready"
         ? `<div class="${item.status === "failed" ? "error-box" : "dim"}" style="margin-bottom:1.2em">
             <strong>${item.status === "failed" ? "Processing failed" : "Still processing"}</strong>
             ${item.status_log && item.status_log.length
@@ -129,7 +140,21 @@ async function load() {
         : ""
     }
 
+    ${kind === "project" ? `
+    <h2>Datasets <span class="dim">(${(item.datasets || []).length})</span></h2>
+    <table>
+      <tbody>${(item.datasets || []).map((d) => `<tr>
+        <td>${escapeHtml(d.title)}</td><td class="dim">${escapeHtml(d.type)}${d.status !== "ready" ? ` \u00b7 ${escapeHtml(d.status)}` : ""}</td>
+        <td><a href="/manage.html?id=${d.id}&kind=${d.type}"><button type="button">Manage</button></a></td>
+      </tr>`).join("") || `<tr><td class="dim">No datasets yet.</td></tr>`}</tbody>
+    </table>
+    <p><a href="/upload.html?project=${item.id}"><button type="button">Add dataset</button></a></p>` : ""}
+
     <h2>Reader access</h2>
+    <p class="dim" style="font-size:0.9em;margin-top:-0.4em">${kind === "project"
+      ? "Somebody with access to the project sees the project, its report and attachments, and all its datasets."
+      : "Access to this dataset only. The project (its report and its other datasets) stays hidden unless the person was given the project too."}
+      Admins and editors see everything.</p>
     <table>
       <thead>
         <tr>
@@ -172,7 +197,7 @@ async function load() {
     }
 
     <h2 style="margin-top:2em">Time-limited share links</h2>
-    <p class="dim" style="font-size:0.9em">Create a short link (<code>/s/&lt;code&gt;</code>) that grants temporary read-only access without a user account.</p>
+    <p class="dim" style="font-size:0.9em">Create a short link (<code>/s/&lt;code&gt;</code>) that grants temporary read-only access without a user account.${kind === "project" ? " A project link shows the project and all its datasets." : ""}</p>
     <div id="share-error" class="error-box" style="display:none;max-width:560px"></div>
     <div style="display:flex;flex-wrap:wrap;gap:0.6em;align-items:flex-end;max-width:680px;margin-bottom:1em">
       <div class="field" style="margin:0;flex:1 1 220px">
@@ -194,7 +219,7 @@ async function load() {
           <option value="0">Never</option>
         </select>
       </div>
-      ${kind === "mesh" ? `<label class="cd-toggle" style="margin-bottom:0.6em"><input type="checkbox" id="share-cd"> allow download</label>` : ""}
+      ${hasDownload ? `<label class="cd-toggle" style="margin-bottom:0.6em"><input type="checkbox" id="share-cd"> allow download${kind === "volume" || kind === "project" ? " of the attachments" : ""}</label>` : ""}
       <button type="button" id="share-create-btn" class="primary">Create link</button>
     </div>
     <table class="responsive">
@@ -203,7 +228,7 @@ async function load() {
           <th>Short link</th>
           <th>Expires</th>
           <th>Views</th>
-          ${kind === "mesh" ? "<th>Download</th>" : ""}
+          ${hasDownload ? "<th>Download</th>" : ""}
           <th></th>
         </tr>
       </thead>
@@ -229,14 +254,14 @@ async function load() {
               <td class="mono"><a href="${escapeHtml(s.url || `/s/${s.code}`)}" target="_blank" rel="noopener">${escapeHtml(s.code)}</a></td>
               <td>${expLabel}</td>
               <td>${Number(views)}</td>
-              ${kind === "mesh" ? `<td>${s.can_download ? "yes" : "no"}</td>` : ""}
+              ${hasDownload ? `<td>${s.can_download ? "yes" : "no"}</td>` : ""}
               <td class="row-actions">
                 <button type="button" data-copy-share="${escapeHtml(s.url || `${window.location.origin}/s/${s.code}`)}">Copy URL</button>
                 <button type="button" class="danger" data-del-share="${s.id}">Revoke</button>
               </td>
             </tr>`;
           })
-          .join("") || `<tr><td colspan="${kind === "mesh" ? 5 : 4}" class="dim">No active share links.</td></tr>`}
+          .join("") || `<tr><td colspan="${hasDownload ? 5 : 4}" class="dim">No active share links.</td></tr>`}
       </tbody>
     </table>
 
@@ -399,8 +424,16 @@ async function load() {
   }
 
   document.getElementById("delete-btn").addEventListener("click", async () => {
-    if (!confirm(`Delete "${item.title}"? This removes its files permanently.`)) return;
-    await KIND.del(itemId);
+    const n = kind === "project" ? (item.dataset_count ?? 0) : 0;
+    if (!confirm(n
+      ? `Delete "${item.title}" together with its ${n} ${n === 1 ? "dataset" : "datasets"}? This removes the report, the attachments and all the datasets\u2019 files permanently.`
+      : `Delete "${item.title}"? This removes its files permanently.`)) return;
+    try {
+      await KIND.del(itemId, item);
+    } catch (err) {
+      alert(err.message);
+      return;
+    }
     window.location.href = "/index.html";
   });
 }

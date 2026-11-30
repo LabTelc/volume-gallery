@@ -32,6 +32,7 @@ os.environ.update({
     "VG_HISTOGRAM_BACKFILL": "0",
     "VG_MIN_PASSWORD_LENGTH": "8",
     "VG_ADMIN_PASSWORD": "",
+    "VG_COOKIE_SECURE": "1",          # the production setting: __Host-vg_session, Secure
 })
 
 import pytest  # noqa: E402
@@ -41,9 +42,10 @@ from sqlmodel import Session, SQLModel  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.database import engine, init_db  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import AssetStatus, Role, User, Volume  # noqa: E402
+from app.models import AssetStatus, Project, Role, User, Volume  # noqa: E402
 from app.routers import volumes as volumes_router  # noqa: E402
-from app.security import create_access_token, hash_password, password_fingerprint  # noqa: E402
+from app import sessions as vg_sessions  # noqa: E402
+from app.security import hash_password  # noqa: E402
 
 PASSWORD = "correct-horse-battery"
 
@@ -57,10 +59,16 @@ def _hash(password: str) -> str:
 # --------------------------------------------------------------------------- state
 
 @pytest.fixture(autouse=True)
-def _clean_state():
+def _clean_state(tmp_path_factory):
+    # A test that runs the app's start-up empties <processing>/.tmp, where pytest keeps its temp directories
+    # (config.py points tempfile there): make sure pytest's base directory is still there for the next tmp_path.
+    tmp_path_factory.getbasetemp().mkdir(parents=True, exist_ok=True)
     SQLModel.metadata.drop_all(engine)
+    for legacy in ("volumereport", "reportimage", "volumeattachment"):  # made by the upgrade tests only
+        with engine.begin() as conn:
+            conn.exec_driver_sql(f"DROP TABLE IF EXISTS {legacy}")
     init_db()
-    for folder in (settings.VOLUMES_DIR, settings.MESHES_DIR, settings.POINTCLOUDS_DIR):
+    for folder in (settings.PROJECTS_DIR, settings.VOLUMES_DIR, settings.MESHES_DIR, settings.POINTCLOUDS_DIR):
         shutil.rmtree(folder, ignore_errors=True)
         folder.mkdir(parents=True)
     for staging in (settings.PROCESSING_DIR / ".uploads", settings.DATA_DIR / ".uploads"):
@@ -75,6 +83,19 @@ def _clean_state():
 def client():
     # Not used as a context manager on purpose: that would run the app's start-up (bootstrap admin,
     # housekeeping). The tests that cover start-up do it themselves.
+    # Like the frontend, it sends the CSRF header on everything (a test that wants it missing uses `raw_client`).
+    return TestClient(app, headers={"X-Requested-With": "vg"})
+
+
+@pytest.fixture
+def allow_bearer(monkeypatch):
+    """The compatibility mode for API / CLI clients: VG_ALLOW_BEARER_AUTH=1 (off by default)."""
+    monkeypatch.setattr(settings, "ALLOW_BEARER_AUTH", True)
+
+
+@pytest.fixture
+def raw_client():
+    """A client that sends no CSRF header (and nothing else) of its own."""
     return TestClient(app)
 
 
@@ -102,14 +123,22 @@ def make_user(db):
     return _make
 
 
+def session_headers(raw: str) -> dict:
+    """What a browser holding session id `raw` sends: the cookie, the CSRF header and an Origin of this app."""
+    return {
+        "Cookie": f"{vg_sessions.cookie_name()}={raw}",
+        "X-Requested-With": "vg",
+        "Origin": "http://testserver",
+    }
+
+
 @pytest.fixture
 def auth():
-    """auth(user) -> Authorization header for a valid login token of that user."""
-    def _auth(user):
-        token = create_access_token(
-            subject=user.username, role=user.role.value, pwv=password_fingerprint(user.password_hash)
-        )
-        return {"Authorization": f"Bearer {token}"}
+    """auth(user) -> the headers of a browser that has just signed in as that user (a new server-side session)."""
+    def _auth(user, *, remember=False):
+        with Session(engine) as db:
+            raw, _row = vg_sessions.create_session(db, user, remember=remember)
+        return session_headers(raw)
     return _auth
 
 
@@ -156,8 +185,23 @@ def write_volume_files(slug: str, levels: int = 3) -> Path:
 
 
 @pytest.fixture
+def make_project(db):
+    """make_project(slug="proj-a", title=...) -> the Project row (and its folder on disk)."""
+    def _make(slug="proj-a", **fields):
+        project = Project(slug=slug, title=fields.pop("title", slug.upper()), **fields)
+        db.add(project)
+        db.commit()
+        db.refresh(project)
+        (settings.PROJECTS_DIR / slug).mkdir(parents=True, exist_ok=True)
+        return project
+    return _make
+
+
+@pytest.fixture
 def make_volume(db):
-    def _make(slug="vol-a", *, status=AssetStatus.ready, levels=3, with_data=True, has_mesh=False, **fields):
+    def _make(slug="vol-a", *, status=AssetStatus.ready, levels=3, with_data=True, has_mesh=False, project=None, **fields):
+        if project is not None:  # a Project row (or its id): the volume is one of its datasets
+            fields["project_id"] = getattr(project, "id", project)
         volume = Volume(
             slug=slug,
             title=fields.pop("title", slug.upper()),
@@ -194,5 +238,5 @@ def open_share(client):
         response = client.get(f"/s/{code}", follow_redirects=False)
         assert response.status_code == 302, response.text
         fragment = parse_qs(urlparse(response.headers["location"]).fragment)
-        return {"Authorization": f"Bearer {fragment['vg_st'][0]}"}
+        return {"Authorization": f"Bearer {fragment['vg_st'][0]}", "X-Requested-With": "vg"}
     return _open

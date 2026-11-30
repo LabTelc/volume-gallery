@@ -1,7 +1,7 @@
 from typing import Literal, Optional, List
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from .models import Role, AssetStatus
+from .models import Role, AssetStatus, TaskStatus
 
 
 class Token(BaseModel):
@@ -9,6 +9,16 @@ class Token(BaseModel):
     token_type: str = "bearer"
     role: Role
     username: str
+
+
+class SessionInfo(BaseModel):
+    """Who is signed in (GET /api/auth/me) and what a sign-in answers with. The browser's credential is the HttpOnly
+    cookie, which scripts cannot read: this is all the frontend gets to know. `access_token`/`token_type` are only
+    present while VG_ALLOW_BEARER_AUTH is on (API / CLI clients)."""
+    username: str
+    role: Role
+    access_token: Optional[str] = None
+    token_type: Optional[str] = None
 
 
 class UserCreate(BaseModel):
@@ -98,7 +108,10 @@ class AssetRead(BaseModel):
     can_download: bool = False
     # True when a thumbnail image is stored: fetch it from <asset api>/{id}/thumbnail
     has_thumbnail: bool = False
-    folder_id: Optional[int] = None
+    # The project the dataset belongs to, only for someone who may see that project (else None, so a user who was
+    # given just this dataset never learns that the project exists).
+    project_id: Optional[int] = None
+    project_title: Optional[str] = None
     tags: List[str] = []
 
 
@@ -112,12 +125,10 @@ class VolumeRead(AssetRead):
 
 
 class AssetUpdate(BaseModel):
-    """Editable details of an asset. Only the fields that are sent are changed;
-    `"folder_id": null` moves the asset to the top level."""
+    """Editable details of a dataset or project. Only the fields that are sent are changed."""
     title: Optional[str] = None
     description: Optional[str] = None
     tags: Optional[List[str]] = None
-    folder_id: Optional[int] = None
 
 
 class FolderRead(BaseModel):
@@ -135,6 +146,55 @@ class FolderUpdate(BaseModel):
     """Only the fields that are sent are changed; `"parent_id": null` moves the folder to the top level."""
     name: Optional[str] = None
     parent_id: Optional[int] = None
+
+
+class FolderItemRef(BaseModel):
+    item_type: Literal["project", "volume", "mesh", "pointcloud"]
+    item_id: int
+
+
+class FolderItemRead(FolderItemRef):
+    folder_id: int
+
+
+class FolderItemMove(FolderItemRef):
+    """Files an item in one of the caller's folders; `"folder_id": null` takes it out (back to the top level)."""
+    folder_id: Optional[int] = None
+
+
+# ---------- projects ----------
+
+class ProjectCreate(BaseModel):
+    title: str
+    slug: Optional[str] = None        # made from the title when absent
+    description: str = ""
+    tags: List[str] = []
+
+
+class ProjectDatasetRead(BaseModel):
+    type: Literal["volume", "mesh", "pointcloud"]
+    id: int
+    slug: str
+    title: str
+    description: str = ""
+    status: AssetStatus
+    has_thumbnail: bool = False
+    tags: List[str] = []
+    created_at: str
+
+
+class ProjectRead(BaseModel):
+    id: int
+    slug: str
+    title: str
+    description: str = ""
+    tags: List[str] = []
+    created_at: str
+    # True when the project has its own thumbnail or one of its datasets has: fetch it from /api/projects/{id}/thumbnail
+    has_thumbnail: bool = False
+    has_report: bool = False
+    dataset_count: int = 0
+    datasets: List[ProjectDatasetRead] = []
 
 
 class AssetStatusRead(BaseModel):
@@ -176,7 +236,7 @@ class ShareConfigRead(BaseModel):
 
 class ShareLinkCreate(BaseModel):
     code: Optional[str] = None
-    asset_type: str  # "volume" | "mesh" | "pointcloud"
+    asset_type: str  # "project" | "volume" | "mesh" | "pointcloud"
     asset_id: int
     expires_in_minutes: int = 1440  # default 24 hours; 0 = never expires
     view_query: str = ""
@@ -551,7 +611,7 @@ class StorageLeftover(BaseModel):
 class StorageOverviewRead(BaseModel):
     disk: Optional[DiskRead] = None
     processing_disk: Optional[DiskRead] = None   # None when the scratch folder is on the same disk
-    kind_bytes: dict[str, int]                   # volume / mesh / pointcloud
+    kind_bytes: dict[str, int]                   # project / volume / mesh / pointcloud
     database_bytes: int
     staging_bytes: int                           # uploads waiting to be claimed
     processing_bytes: int                        # scratch space of running conversions
@@ -559,3 +619,94 @@ class StorageOverviewRead(BaseModel):
     leftovers: List[StorageLeftover]             # folders in the data directory that no asset points at
     missing: List[StorageAssetRow]               # ready assets whose folder is gone
     scanned_at: str
+
+
+# ---------- project report page ----------
+
+MAX_REPORT_CHARS = 1_000_000
+
+
+class AttachmentRead(BaseModel):
+    id: int
+    filename: str
+    size: int
+    content_type: str = ""
+    description: str = ""
+    created_at: str
+    created_by_name: Optional[str] = None
+
+
+class AttachmentUpdate(BaseModel):
+    """Only the fields that are sent are changed."""
+    filename: Optional[str] = Field(default=None, max_length=255)
+    description: Optional[str] = Field(default=None, max_length=2000)
+
+
+class ReportImageRead(BaseModel):
+    id: int
+    filename: str
+    content_type: str
+    size: int
+    created_at: str
+
+
+class ReportRead(BaseModel):
+    project_id: int
+    markdown: str = ""
+    updated_at: Optional[str] = None
+    updated_by_name: Optional[str] = None
+    attachments: List[AttachmentRead] = []
+    # False for a share link that does not allow downloads (the list is shown, the files cannot be taken)
+    can_download: bool = True
+
+
+class ReportWrite(BaseModel):
+    markdown: str = Field(max_length=MAX_REPORT_CHARS)
+
+
+# ---------- processing tasks ----------
+
+class TaskRead(BaseModel):
+    id: int
+    kind: str
+    volume_id: int
+    volume_slug: str
+    volume_title: str
+    params: dict = {}
+    status: TaskStatus
+    status_log: List[str] = []
+    progress_done: int = 0
+    progress_total: int = 0
+    result_bytes: Optional[int] = None
+    download_name: Optional[str] = None
+    # who asked: only editors and administrators are told
+    created_by_name: Optional[str] = None
+    created_at: str
+    started_at: Optional[str] = None
+    finished_at: Optional[str] = None
+    expires_at: Optional[str] = None
+
+
+class TiffLevelOption(BaseModel):
+    level: int
+    dimensions: List[int]            # x, y, z in voxels
+    voxel_size: List[float]          # x, y, z in the volume's unit
+    slices: int
+    bytes: int                       # about the size of the ZIP
+    allowed: bool = True
+    reason: Optional[str] = None     # why it is not allowed
+    task_id: Optional[int] = None    # a task for this level that is queued, running or ready
+    task_status: Optional[TaskStatus] = None
+
+
+class TiffExportOptions(BaseModel):
+    volume_id: int
+    title: str
+    data_type: str
+    unit: Optional[str] = None
+    retention_hours: float
+    levels: List[TiffLevelOption]
+
+
+class TiffExportRequest(BaseModel):
+    level: int = Field(ge=0, le=64)

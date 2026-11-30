@@ -4,7 +4,7 @@ import { backToFolderButton } from "../js/back-link.js";
 import { toggleHelpPanel } from "../js/help.js";
 import { makeDescriptionExpandable } from "../js/description.js";
 
-requireLogin();
+await requireLogin();
 const role = getRole();
 const params = new URLSearchParams(window.location.search);
 const meshId = params.get("id");
@@ -77,7 +77,7 @@ async function init() {
       mesh = {
         title: `${volume.title} \u2014 mesh`,
         description: volume.description,
-        folder_id: volume.folder_id,
+        project_id: volume.project_id,
         can_download: true, // the volume's permission applies
       };
     } else {

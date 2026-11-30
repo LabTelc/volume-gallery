@@ -119,14 +119,14 @@ class TestAddMissingColumns:
         monkeypatch.setattr(database, "engine", engine)
         database._add_missing_columns()
         for table in ("volume", "mesh", "pointcloud"):
-            assert {"folder_id", "tags"} <= self._columns(engine, table)
+            assert {"project_id", "tags"} <= self._columns(engine, table)
 
     def test_existing_rows_keep_working(self, tmp_path, monkeypatch):
         engine = self._old_database(tmp_path)
         monkeypatch.setattr(database, "engine", engine)
         database._add_missing_columns()
         with engine.connect() as conn:
-            row = conn.exec_driver_sql("SELECT slug, folder_id, tags FROM volume").one()
+            row = conn.exec_driver_sql("SELECT slug, project_id, tags FROM volume").one()
         assert tuple(row) == ("legacy", None, "")
 
     def test_is_idempotent(self, tmp_path, monkeypatch):
@@ -192,7 +192,7 @@ class TestLifespan:
         from app.main import app
         monkeypatch.setattr(settings, "BOOTSTRAP_ADMIN_USER", "boss")
         monkeypatch.setattr(settings, "BOOTSTRAP_ADMIN_PASSWORD", "bootstrap-password")
-        with TestClient(app) as client:
+        with TestClient(app, headers={"X-Requested-With": "vg"}) as client:
             response = client.post("/api/auth/login", data={"username": "boss", "password": "bootstrap-password"})
             assert response.status_code == 200
             assert response.json()["role"] == "admin"

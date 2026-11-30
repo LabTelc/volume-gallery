@@ -12,13 +12,15 @@ from starlette.concurrency import run_in_threadpool
 from sqlmodel import Session, select
 
 from ..database import get_session, engine
-from ..models import User, Role, Volume, VolumeAccess, Mesh, AssetStatus, AnimationPath, ViewBookmark
+from ..models import User, Role, Volume, VolumeAccess, Mesh, AssetStatus, AnimationPath, ViewBookmark, Project
+from ..models import ProcessingTask
 from ..schemas import VolumeRead, AssetStatusRead, AssetUpdate, AccessGrant, FileAccessUrl, UserRead
 from ..deps import file_token_revoked, get_current_user, require_editor
 from ..security import create_file_token, decode_token
+from .. import winos
 from ..config import settings
-from .. import audit, workdir, jobs
-from ..organize import apply_asset_update, split_tags
+from .. import access, audit, workdir, jobs
+from ..organize import apply_asset_update, forget_item, split_tags
 from ..helpers import SliceError, open_volume_slices, plane_response_parts, stream_blocks, MAX_BLOCKS_PER_REQUEST
 from ..helpers import volume_meta_path, process_zip, decompose_tiff_stack, RANGE_RE, SHARDED_FILE_RE, decompress_gzip, unshuffle_tiled66_to_66_bytes, ensure_legacy66_level_files, compress_gzip_66_exact_size
 from ..helpers import read_thumbnail, write_thumbnail, store_thumbnail, remove_thumbnail, thumbnail_response
@@ -109,20 +111,12 @@ def _work_dir(slug: str) -> Path:
 
 
 def _can_see_volume(user: User, volume: Volume, session: Session) -> bool:
-    if user.role in (Role.admin, Role.editor):
-        return True
-    scope = getattr(user, "_share_scope", None)
-    if scope is not None:
-        return scope["asset_type"] == "volume" and scope["asset_id"] == volume.id
-    grant = session.exec(
-        select(VolumeAccess).where(
-            VolumeAccess.user_id == user.id, VolumeAccess.volume_id == volume.id
-        )
-    ).first()
-    return grant is not None
+    """A volume is visible with its own grant or its project's (see access.py)."""
+    return access.can_see_dataset(user, "volume", volume, session)
 
 
-def _volume_read(v: Volume, mesh: Optional[Mesh] = None) -> VolumeRead:
+def _volume_read(v: Volume, mesh: Optional[Mesh] = None, projects: Optional[Dict[int, str]] = None) -> VolumeRead:
+    """`projects` is access.project_titles() for the caller: the volume names its project only if the caller may see it."""
     log_lines = [line for line in (v.status_log or "").split("\n") if line]
     mesh_log = [line for line in ((mesh.status_log if mesh else "") or "").split("\n") if line]
     return VolumeRead(
@@ -138,7 +132,8 @@ def _volume_read(v: Volume, mesh: Optional[Mesh] = None) -> VolumeRead:
         status=v.status,
         status_log=log_lines,
         num_lod_levels=v.num_lod_levels,
-        folder_id=v.folder_id,
+        project_id=v.project_id if projects and v.project_id in projects else None,
+        project_title=projects.get(v.project_id) if projects else None,
         tags=split_tags(v.tags),
     )
 
@@ -150,7 +145,8 @@ def list_volumes(session: Session = Depends(get_session), user: User = Depends(g
     volumes = session.exec(select(Volume)).all()
     visible = [v for v in volumes if _can_see_volume(user, v, session)]
     meshes = {m.volume_id: m for m in session.exec(select(Mesh).where(Mesh.volume_id != None)).all()}  # noqa: E711
-    return [_volume_read(v, meshes.get(v.id)) for v in visible]
+    projects = access.project_titles(user, session, [v.project_id for v in visible])
+    return [_volume_read(v, meshes.get(v.id), projects) for v in visible]
 
 
 @router.get("/{volume_id}", response_model=VolumeRead)
@@ -160,7 +156,7 @@ def get_volume(
     volume = session.get(Volume, volume_id)
     if not volume or not _can_see_volume(user, volume, session):
         raise HTTPException(status_code=404, detail="Volume not found")
-    return _volume_read(volume, get_volume_mesh(session, volume.id))
+    return _volume_read(volume, get_volume_mesh(session, volume.id), access.project_titles(user, session, [volume.project_id]))
 
 
 @router.get("/{volume_id}/status", response_model=AssetStatusRead)
@@ -209,6 +205,7 @@ def create_volume(
     background_tasks: BackgroundTasks,
     slug: str = Form(...),
     title: str = Form(...),
+    project_id: int = Form(..., description="The project the volume belongs to"),
     description: str = Form(""),
     tiff_zip: Optional[UploadFile] = File(
         None, description="A flat .zip of single-slice .tif/.tiff files"
@@ -242,6 +239,8 @@ def create_volume(
         raise HTTPException(status_code=400, detail="Provide only one of tiff_zip or tiff_files")
     if mesh_file is not None and mesh_upload_id:
         raise HTTPException(status_code=400, detail="Provide only one of mesh_file or mesh_upload_id")
+    if session.get(Project, project_id) is None:
+        raise HTTPException(status_code=404, detail="Project not found")
     if session.exec(select(Volume).where(Volume.slug == slug)).first():
         raise HTTPException(status_code=409, detail="A volume with this slug already exists")
     thumbnail = read_thumbnail(thumbnail_file) if thumbnail_file is not None else None  # validate before creating anything
@@ -305,6 +304,7 @@ def create_volume(
         slug=slug,
         title=title,
         description=description,
+        project_id=project_id,
         thumbnail_path=thumbnail_name,
         created_by=editor.id,
         status=AssetStatus.processing,
@@ -344,7 +344,7 @@ def create_volume(
         moves,
     )
 
-    return _volume_read(volume, mesh)
+    return _volume_read(volume, mesh, access.project_titles(editor, session, [volume.project_id]))
 
 
 def _process_upload(volume_id: int, vol_dir_str: str, source_kind: str, upload_fd: int | List[int], spacing=(1,1,1),
@@ -453,7 +453,7 @@ def update_volume(
     volume_id: int, payload: AssetUpdate,
     session: Session = Depends(get_session), _editor: User = Depends(require_editor),
 ):
-    """Edit the volume's title, description, tags and folder. (The slug names its folder on disk and stays.)"""
+    """Edit the volume's title, description and tags. (The slug names its folder on disk and stays.)"""
     volume = session.get(Volume, volume_id)
     if not volume:
         raise HTTPException(status_code=404, detail="Volume not found")
@@ -465,7 +465,7 @@ def update_volume(
         session.add(mesh)
     session.commit()
     session.refresh(volume)
-    return _volume_read(volume, mesh)
+    return _volume_read(volume, mesh, access.project_titles(_editor, session, [volume.project_id]))
 
 
 @router.get("/{volume_id}/thumbnail")
@@ -492,7 +492,7 @@ def upload_or_replace_thumbnail(
     session.add(volume)
     session.commit()
     session.refresh(volume)
-    return _volume_read(volume, get_volume_mesh(session, volume.id))
+    return _volume_read(volume, get_volume_mesh(session, volume.id), access.project_titles(_editor, session, [volume.project_id]))
 
 
 @router.delete("/{volume_id}/thumbnail", response_model=VolumeRead)
@@ -507,7 +507,7 @@ def delete_thumbnail(
     session.add(volume)
     session.commit()
     session.refresh(volume)
-    return _volume_read(volume, get_volume_mesh(session, volume.id))
+    return _volume_read(volume, get_volume_mesh(session, volume.id), access.project_titles(_editor, session, [volume.project_id]))
 
 
 @router.delete("/{volume_id}")
@@ -527,6 +527,11 @@ def delete_volume(
         session.delete(saved)
     for saved in session.exec(select(ViewBookmark).where(ViewBookmark.volume_id == volume_id)).all():
         session.delete(saved)
+    # the processing tasks (a task that is still running notices that its row is gone and stops). The report belongs
+    # to the project and stays.
+    for row in session.exec(select(ProcessingTask).where(ProcessingTask.volume_id == volume_id)).all():
+        session.delete(row)
+    forget_item(session, "volume", volume_id)
     audit.record(session, request, editor, "volume.delete", "volume", volume.id, volume.slug, title=volume.title)
     session.delete(volume)
     session.commit()
@@ -762,7 +767,7 @@ def slice_info(
     level: int = Query(0, ge=0, description="Resolution level (0 = finest, the default)"),
     session: Session = Depends(get_session),
 ):
-    """Dimensions, voxel spacing, data type and a suggested window for the slice views."""
+    """Dimensions, voxel spacing, data type and the viewer's starting isoValue and opacity ramp (fractions of the histogram range)."""
     vs = _slice_store(volume_id, token, level, session)
     return JSONResponse(vs.info(), headers={"Cache-Control": "private, max-age=60"})
 
@@ -960,7 +965,7 @@ async def serve_sharded_file(
             read_len = end_byte - start_byte + 1
 
             def _convert_single_brick() -> bytes:
-                fd = os.open(target, os.O_RDONLY)
+                fd = os.open(target, os.O_RDONLY | winos.BINARY)
                 try:
                     comp_tiled = os.pread(fd, read_len, start_byte)
                 finally:

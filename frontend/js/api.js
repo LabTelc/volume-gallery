@@ -1,21 +1,21 @@
-// Thin fetch wrapper around the backend API. Keeps the JWT in sessionStorage —
-// fine for a small internal-network appliance; put this behind HTTPS in prod.
+// Thin fetch wrapper around the backend API.
+//
+// Signing in is a session cookie (__Host-vg_session: HttpOnly, Secure, SameSite=Lax), set by the server. Scripts
+// cannot read it, so there is no token here: who is signed in is asked of GET /api/auth/me (see loadSession), and
+// the answer is only kept in memory. The one credential kept in sessionStorage is the scoped, read-only token of a
+// guest share link (vg_share_token); it is sent as a bearer header only while nobody is really signed in.
+// docs/auth.md describes the whole design.
 
-const TOKEN_KEY = "vg_token";
-const ROLE_KEY = "vg_role";
-const USER_KEY = "vg_username";
 const SHARE_TOKEN_KEY = "vg_share_token";
 const SHARE_CODE_KEY = "vg_share_code";
 const RAIL_COLLAPSED_KEY = "vg_rail_collapsed";
 
-// The primary auth token lives in a variable AND in sessionStorage. The variable alone is lost on
-// every page load (sign-in ends with a navigation), which made every page redirect back to the login.
-// sessionStorage is per tab and is cleared when the tab closes.
-let runtimeToken = null;
+// Header every state-changing request carries (the server refuses those without it: CSRF defence in depth).
+export const CSRF_HEADER = "X-Requested-With";
+export const CSRF_VALUE = "vg";
 
-function _storedToken() {
-    try { return sessionStorage.getItem(TOKEN_KEY); } catch (_) { return null; }
-}
+// Who is signed in ({username, role}), from /api/auth/me. Null until loadSession() has answered, or when nobody is.
+let currentUser = null;
 
 // Consume #vg_st=<token>&vg_sc=<code> from /s/<code> redirect immediately on module load
 (function _consumeShareHash() {
@@ -32,80 +32,67 @@ function _storedToken() {
   } catch (_) {}
 })();
 
-export function isGuestShareSession() {
-    return Boolean(sessionStorage.getItem(SHARE_TOKEN_KEY)) && !sessionStorage.getItem(TOKEN_KEY);
+export function getShareToken() {
+    try { return sessionStorage.getItem(SHARE_TOKEN_KEY); } catch (_) { return null; }
 }
 
-export function getShareToken() {
-    return sessionStorage.getItem(SHARE_TOKEN_KEY);
+// A guest of a share link: a share token and nobody really signed in. (A real sign-in replaces a guest session.)
+export function isGuestSession() {
+    return Boolean(getShareToken()) && !currentUser;
 }
+export const isGuestShareSession = isGuestSession; // (the older name)
 
 export function clearShareSession() {
     sessionStorage.removeItem(SHARE_TOKEN_KEY);
     sessionStorage.removeItem(SHARE_CODE_KEY);
 }
 
-export function getToken() {
-    // On viewer pages, if a scoped share session token is active, use it when no user is logged in
-    // (or prefer it if the URL was opened via a share link).
-    if (window.location.pathname.startsWith("/viewers/") && sessionStorage.getItem(SHARE_TOKEN_KEY)) {
-        return sessionStorage.getItem(SHARE_TOKEN_KEY);
-    }
-    return runtimeToken || _storedToken() || sessionStorage.getItem(SHARE_TOKEN_KEY);
+// The Authorization header of a request: only a guest share session has one. A signed-in browser sends its cookie.
+function _authHeaders() {
+    return isGuestSession() ? {Authorization: `Bearer ${getShareToken()}`} : {};
 }
 
- function _jwtPayload(token) {
-     try {
-         const parts = String(token || "").split(".");
-         if (parts.length < 2) return null;
-         const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-         const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
-         return JSON.parse(atob(padded));
-     } catch (_) {
-         return null;
-     }
- }
-
 export function getRole() {
-    if (sessionStorage.getItem(SHARE_TOKEN_KEY) && !sessionStorage.getItem(TOKEN_KEY)) return "guest";
-    const payload = _jwtPayload(sessionStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(SHARE_TOKEN_KEY));
-    if (payload && typeof payload.role === "string" && payload.role) return payload.role;
-    if (payload && Array.isArray(payload.roles) && payload.roles.length) return String(payload.roles[0]);
-    // Backward compatibility for sessions created before role derivation from JWT.
-    return sessionStorage.getItem(ROLE_KEY) || (sessionStorage.getItem(SHARE_TOKEN_KEY) ? "guest" : null);
+    if (currentUser) return currentUser.role;
+    return getShareToken() ? "guest" : null;
 }
 
 export function getUsername() {
-    const stored = sessionStorage.getItem(USER_KEY);
-    if (stored) return stored; // backward compatibility with older sessions
-    const sub = _jwtPayload(_storedToken())?.sub;
-    if (typeof sub === "string" && sub) return sub;
+    if (currentUser) return currentUser.username;
     const shareCode = sessionStorage.getItem(SHARE_CODE_KEY);
     if (shareCode) return `shared:${shareCode}`;
-    return sessionStorage.getItem(ROLE_KEY) ? "user" : "guest";
+    return "guest";
 }
 
-export function setSession(token, role, username) {
-    runtimeToken = token;
-    try {
-        sessionStorage.setItem(TOKEN_KEY, token);
-        sessionStorage.removeItem(SHARE_TOKEN_KEY); // a real sign-in replaces any guest share session
-    } catch (_) { /* storage blocked: the token then only survives until the next page load */ }
-    // Role and username are not stored: getRole() and getUsername() read them from the token's claims.
-    // The arguments are kept for API compatibility with existing callers.
-    void role;
-    void username;
+// Asks the server who is signed in (the cookie is sent by the browser; no Authorization header on purpose: a share
+// token must not hide a real session). Resolves with {username, role}, or null when nobody is signed in.
+export async function loadSession() {
+    const res = await fetch("/api/auth/me", {credentials: "same-origin", cache: "no-store"});
+    if (res.status === 401) {
+        currentUser = null;
+        return null;
+    }
+    if (!res.ok) throw new Error(`Could not check the sign-in (${res.status})`);
+    const me = await res.json();
+    currentUser = {username: me.username, role: me.role};
+    return currentUser;
 }
 
-
+// Forgets everything about the sign-in in this page and the caches that belong to whoever was signed in. (The cookie
+// itself is expired by the server: see signOut().)
 export function clearSession() {
-    runtimeToken = null;
-    sessionStorage.removeItem(TOKEN_KEY);
-    sessionStorage.removeItem(ROLE_KEY);
-    sessionStorage.removeItem(USER_KEY);
+    currentUser = null;
     clearShareSession();
     // The volume bricks the service worker (js/sw.js) cached belong to whoever was signed in.
     try { navigator.serviceWorker?.controller?.postMessage({ type: "CLEAR_BRICK_CACHE" }); } catch (_) { /* no worker */ }
+}
+
+// Signs out: the server ends the session and expires the cookie, then the caches are cleared.
+export async function signOut() {
+    try {
+        await fetch("/api/auth/logout", {method: "POST", credentials: "same-origin", headers: {[CSRF_HEADER]: CSRF_VALUE}});
+    } catch (_) { /* offline: the cookie stays; nothing more to do from here */ }
+    clearSession();
 }
 
 // ---- branding (branding/branding.toml on the server; see the README) ----
@@ -122,6 +109,7 @@ const NAV_ICONS = {
   audit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`,
   help: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg>`,
   shares: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`,
+  processing: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y=\"4\" width=\"16\" height=\"16\" rx=\"2\"/><rect x=\"9\" y=\"9\" width=\"6\" height=\"6\"/><path d=\"M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3\"/></svg>`,
   account: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
 };
 
@@ -273,23 +261,34 @@ export function postLoginUrl() {
     }
 }
 
-export function requireLogin() {
-    if (!getToken()) {
-        window.location.href = loginUrl();
-        // Stop the page's own script here: it would otherwise carry on and, for pages that
-        // check the role next, replace this redirect with one to the gallery (losing the link).
-        throw new Error("Not signed in: redirecting to the login page");
+// Call (and await) at the top of every page that needs a sign-in, before anything is drawn, so there is no flash of
+// content for somebody who is not signed in: it asks the server who is asking (/api/auth/me), and on 401 goes to the
+// login page, which remembers where to come back to. A guest of a share link passes without a session.
+export async function requireLogin() {
+    const me = await loadSession();
+    if (me) {
+        clearShareSession(); // a real sign-in replaces any guest share session
+        return me;
     }
+    if (getShareToken()) return null;
+    window.location.href = loginUrl();
+    // Stop the page's own script here: it would otherwise carry on and, for pages that
+    // check the role next, replace this redirect with one to the gallery (losing the link).
+    throw new Error("Not signed in: redirecting to the login page");
+}
+
+function _sessionEnded() {
+    clearSession();
+    window.location.href = loginUrl();
 }
 
 async function request(path, options = {}) {
-    const headers = options.headers || {};
-    const token = getToken();
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-    const res = await fetch(path, {...options, headers});
+    const method = (options.method || "GET").toUpperCase();
+    const headers = {...(options.headers || {}), ..._authHeaders()};
+    if (method !== "GET" && method !== "HEAD") headers[CSRF_HEADER] = CSRF_VALUE;
+    const res = await fetch(path, {...options, headers, credentials: "same-origin"});
     if (res.status === 401) {
-        clearSession();
-        window.location.href = loginUrl();
+        _sessionEnded();
         throw new Error("Not authenticated");
     }
     if (!res.ok) {
@@ -316,16 +315,13 @@ function _xhrWithProgress(method, path, body, onProgress, headers = {}) {
     return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open(method, path);
-        const token = getToken();
-        if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-        for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
+        for (const [name, value] of Object.entries({..._authHeaders(), [CSRF_HEADER]: CSRF_VALUE, ...headers})) xhr.setRequestHeader(name, value);
         xhr.upload.addEventListener("progress", (evt) => {
             if (evt.lengthComputable && onProgress) onProgress(evt.loaded, evt.total);
         });
         xhr.addEventListener("load", () => {
             if (xhr.status === 401) {
-                clearSession();
-                window.location.href = loginUrl();
+                _sessionEnded();
                 reject(new Error("Not authenticated"));
                 return;
             }
@@ -360,6 +356,7 @@ const _STAGED_FIELDS = {
     tiff_files: ["volume", "tiff_upload_manifest", true],
     mesh_file: ["mesh", "mesh_upload_id"],
     pointcloud_file: ["pointcloud", "pointcloud_upload_id"],
+    attachment_file: ["attachment", "attachment_upload_id"],
 };
 const _IDS_PER_FIELD = 500;  // ~35 KB a field, far below Starlette's 1 MB limit on a form field
 const _STAGE_CONCURRENCY = 6;  // only matters for stacks of many small slice files (6 = a browser's connections per host over HTTP/1.1)
@@ -456,12 +453,15 @@ function _uploadWithProgress(path, formData, onProgress) {
 }
 
 // URL segment of each asset kind's API (used by the kind-agnostic thumbnail calls)
-const ASSET_API = {volume: "volumes", mesh: "meshes", pointcloud: "pointclouds"};
+const ASSET_API = {project: "projects", volume: "volumes", mesh: "meshes", pointcloud: "pointclouds"};
 
 export const api = {
-    async login(username, password) {
+    // Signs in: the server answers with the session cookie (and {username, role}); nothing to store here.
+    // `remember` = "keep me signed in" (the cookie then outlives the browser session).
+    async login(username, password, remember = false) {
         const body = new URLSearchParams({username, password});
-        const res = await fetch("/api/auth/login", {method: "POST", body});
+        if (remember) body.set("remember", "true");
+        const res = await fetch("/api/auth/login", {method: "POST", body, credentials: "same-origin", headers: {[CSRF_HEADER]: CSRF_VALUE}});
         if (!res.ok) {
             let detail = "Login failed";
             try {
@@ -476,8 +476,8 @@ export const api = {
     me() {
         return request("/api/users/me");
     },
-    // Changes the signed-in user's own password. Resolves with a fresh token (the old one
-    // is revoked by the server): pass it to setSession() to stay signed in.
+    // Changes the signed-in user's own password. The server ends all the user's sessions and gives this browser a new
+    // cookie, so it stays signed in; other browsers have to sign in again.
     changePassword(currentPassword, newPassword) {
         return request("/api/users/me/password", {
             method: "POST",
@@ -486,7 +486,7 @@ export const api = {
         });
     },
 
-    // thumbnails — kind is "volume" | "mesh" | "pointcloud"
+    // thumbnails — kind is "project" | "volume" | "mesh" | "pointcloud"
     uploadThumbnail(kind, id, file) {
         const fd = new FormData();
         fd.append("thumbnail_file", file);
@@ -495,9 +495,10 @@ export const api = {
     deleteThumbnail(kind, id) {
         return request(`/api/${ASSET_API[kind]}/${id}/thumbnail`, {method: "DELETE"});
     },
-    // <img> cannot send the Authorization header, so the image is fetched and handed out as a
-    // blob: URL. Resolves with null when the asset has no (readable) thumbnail.
+    // The URL of a thumbnail for an <img>: the browser sends the session cookie itself. Only a guest (bearer header,
+    // which an <img> cannot send) gets the image fetched and handed out as a blob: URL; null when it cannot be read.
     async thumbnailUrl(kind, id) {
+        if (!isGuestSession()) return `/api/${ASSET_API[kind]}/${id}/thumbnail`;
         try {
             const res = await request(`/api/${ASSET_API[kind]}/${id}/thumbnail`);
             return URL.createObjectURL(await res.blob());
@@ -506,8 +507,8 @@ export const api = {
         }
     },
 
-    // item details (title, description, tags, folder) — editor / admin. `payload` holds only the
-    // fields to change; folder_id: null moves the item to the top level.
+    // item details (title, description, tags) — editor / admin. `payload` holds only the fields to change.
+    // (Where an item sits in the person's own folders is api.moveItem.)
     updateAsset(kind, id, payload) {
         return request(`/api/${ASSET_API[kind]}/${id}`, {
             method: "PATCH",
@@ -567,7 +568,49 @@ export const api = {
         return request(`/api/volumes/${volumeId}/bookmarks/${id}`, {method: "DELETE"});
     },
 
-    // gallery folders
+    // projects: the base unit of the gallery (a report, attachments and datasets). Reading: whoever was given the
+    // project; writing: editor / admin. A project is {id, slug, title, description, tags, has_thumbnail, has_report,
+    // dataset_count, datasets: [{type, id, title, status, has_thumbnail, ...}]}.
+    listProjects() {
+        return request("/api/projects");
+    },
+    getProject(id) {
+        return request(`/api/projects/${id}`);
+    },
+    createProject({title, description = "", tags = [], slug = null}) {
+        return request("/api/projects", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({title, description, tags, slug}),
+        });
+    },
+    updateProject(id, payload) {
+        return request(`/api/projects/${id}`, {
+            method: "PATCH",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload),
+        });
+    },
+    // A project that still has datasets is only deleted with deleteDatasets = true (and then they go with it).
+    deleteProject(id, deleteDatasets = false) {
+        return request(`/api/projects/${id}${deleteDatasets ? "?delete_datasets=true" : ""}`, {method: "DELETE"});
+    },
+    listProjectAccess(id) {
+        return request(`/api/projects/${id}/access`);
+    },
+    grantProjectAccess(id, userId) {
+        return request(`/api/projects/${id}/access`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({user_id: userId}),
+        });
+    },
+    revokeProjectAccess(id, userId) {
+        return request(`/api/projects/${id}/access/${userId}`, {method: "DELETE"});
+    },
+
+    // The person's OWN folders: only they see them, they never give anybody access to anything. A folder is
+    // {id, name, parent_id}; an item (project / volume / mesh / pointcloud) sits in at most one of them.
     listFolders() {
         return request("/api/folders");
     },
@@ -587,6 +630,19 @@ export const api = {
     },
     deleteFolder(id) {
         return request(`/api/folders/${id}`, {method: "DELETE"});
+    },
+    // [{item_type, item_id, folder_id}] of everything the person has filed
+    listFolderItems() {
+        return request("/api/folders/items");
+    },
+    // Files an item (itemType: "project" | "volume" | "mesh" | "pointcloud") in one of the person's folders;
+    // folderId null takes it out again (back to the top level).
+    moveItem(itemType, itemId, folderId) {
+        return request("/api/folders/items", {
+            method: "PUT",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({item_type: itemType, item_id: itemId, folder_id: folderId}),
+        });
     },
 
     // share links (editor / admin)
@@ -665,6 +721,18 @@ export const api = {
     // Signed base URL for the slice views: one finished plane per request (backend/app/helpers/slices.py)
     sliceAccessUrl(id) {
         return request(`/api/volumes/${id}/slice-access-url`);
+    },
+    // What the viewer starts with (isoValue, ramp: fractions of the histogram's range) and the volume's shape,
+    // from the slice endpoint; null when it cannot be had (the viewer then keeps its own defaults).
+    async sliceInfo(id) {
+        try {
+            const { url } = await api.sliceAccessUrl(id);
+            const res = await fetch(`${url}info`);
+            return res.ok ? await res.json() : null;
+        } catch (err) {
+            console.debug("No slice info for this volume:", err.message);
+            return null;
+        }
     },
     meshAccessUrl(id) {
         return request(`/api/volumes/${id}/mesh-access-url`);
@@ -752,6 +820,92 @@ export const api = {
         return request(`/api/pointclouds/${id}/access/${userId}`, {method: "DELETE"});
     },
 
+    // the report page of a project. Reading: anybody who can see the project; writing: editor / admin.
+    // getReport resolves with {markdown, updated_at, updated_by_name, attachments, can_download}.
+    getReport(projectId) {
+        return request(`/api/projects/${projectId}/report`);
+    },
+    saveReport(projectId, markdown) {
+        return request(`/api/projects/${projectId}/report`, {
+            method: "PUT",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({markdown}),
+        });
+    },
+    listReportImages(projectId) {
+        return request(`/api/projects/${projectId}/report/images`);
+    },
+    uploadReportImage(projectId, file) {
+        const fd = new FormData();
+        fd.append("file", file);
+        return request(`/api/projects/${projectId}/report/images`, {method: "POST", body: fd});
+    },
+    deleteReportImage(projectId, imageId) {
+        return request(`/api/projects/${projectId}/report/images/${imageId}`, {method: "DELETE"});
+    },
+    // A report's image, for an <img>: the plain URL (the cookie goes along), or for a guest of a share link (bearer
+    // header, which an <img> cannot send) a blob: URL. Null when it cannot be read.
+    async reportImageUrl(projectId, imageId) {
+        if (!isGuestSession()) return `/api/projects/${projectId}/report/images/${imageId}`;
+        try {
+            const res = await request(`/api/projects/${projectId}/report/images/${imageId}`);
+            return URL.createObjectURL(await res.blob());
+        } catch (_) {
+            return null;
+        }
+    },
+
+    // files attached to a project. One file per call; `onProgress` gets the share (0..1) sent so far.
+    listAttachments(projectId) {
+        return request(`/api/projects/${projectId}/attachments`);
+    },
+    uploadAttachment(projectId, file, description, onProgress) {
+        const fd = new FormData();
+        fd.append("attachment_file", file);
+        fd.append("description", description || "");
+        return _uploadWithProgress(`/api/projects/${projectId}/attachments`, fd, onProgress);
+    },
+    updateAttachment(projectId, attachmentId, payload) {
+        return request(`/api/projects/${projectId}/attachments/${attachmentId}`, {
+            method: "PATCH",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload),
+        });
+    },
+    deleteAttachment(projectId, attachmentId) {
+        return request(`/api/projects/${projectId}/attachments/${attachmentId}`, {method: "DELETE"});
+    },
+    attachmentAccessUrl(projectId, attachmentId) {
+        return request(`/api/projects/${projectId}/attachments/${attachmentId}/download-url`);
+    },
+
+    // processing tasks (the Processing page). A task is {id, kind, volume_id, volume_title, params, status
+    // (queued | running | ready | failed | expired), progress_done, progress_total, result_bytes, expires_at, ...}.
+    listTasks() {
+        return request("/api/processing/tasks");
+    },
+    getTask(id) {
+        return request(`/api/processing/tasks/${id}`);
+    },
+    deleteTask(id) {
+        return request(`/api/processing/tasks/${id}`, {method: "DELETE"});
+    },
+    taskAccessUrl(id) {
+        return request(`/api/processing/tasks/${id}/download-url`);
+    },
+    // TIFF stacks: the levels a volume can be exported at, and asking for one (resolves with the task; when the
+    // same stack is already being made or kept, that task)
+    tiffExportOptions(volumeId) {
+        return request(`/api/processing/tiff-export/${volumeId}`);
+    },
+    requestTiffExport(volumeId, level) {
+        return request(`/api/processing/tiff-export/${volumeId}`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({level}),
+        });
+    },
+
     // users (admin)
     listUsers() {
         return request("/api/users");
@@ -791,6 +945,14 @@ export const api = {
     },
 };
 
+// Starts the download behind an access URL the server handed out (api.attachmentAccessUrl, api.taskAccessUrl, ...).
+// The browser saves the file under the name the server gives it; the page stays where it is.
+export function startDownload(access) {
+    const target = safeUrl(access && access.url);
+    if (!target) throw new Error("The server returned an invalid download link.");
+    window.location.href = target;
+}
+
 // The link to hand to a user (the token is in the fragment: it is not sent to the server by the browser,
 // so it stays out of access logs and referrers).
 export function passwordLinkUrl(token) {
@@ -798,7 +960,10 @@ export function passwordLinkUrl(token) {
 }
 
 async function publicPost(path, body) {
-    const res = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    const res = await fetch(path, {
+        method: "POST", credentials: "same-origin",
+        headers: {"Content-Type": "application/json", [CSRF_HEADER]: CSRF_VALUE}, body: JSON.stringify(body),
+    });
     if (!res.ok) {
         let detail = `Request failed (${res.status})`;
         try {
@@ -874,6 +1039,7 @@ export function renderShell(activePage, role, username) {
         if (role === "editor" || role === "admin") {
             navItems.push({href: "/upload.html", label: "Upload", key: "upload"});
         }
+        navItems.push({href: "/processing.html", label: "Processing", key: "processing"});
         if (role === "admin") {
             navItems.push({href: "/admin.html", label: "Users", key: "admin"});
             navItems.push({href: "/shares.html", label: "Shares", key: "shares"});
@@ -986,8 +1152,8 @@ export function wireLogout() {
   }
   const btn = document.getElementById("logout-btn");
   if (btn) {
-    btn.addEventListener("click", () => {
-      clearSession();
+    btn.addEventListener("click", async () => {
+      await signOut();
       window.location.href = "/login.html";
     });
   }

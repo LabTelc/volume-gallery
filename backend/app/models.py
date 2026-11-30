@@ -2,6 +2,7 @@ import enum
 from datetime import datetime
 from typing import Optional
 
+from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, SQLModel, DateTime
 
 from .utils import get_utc_now
@@ -53,6 +54,21 @@ class UserToken(SQLModel, table=True):
     used_at: Optional[datetime] = Field(default=None, sa_type=DateTime(timezone=True))
 
 
+class UserSession(SQLModel, table=True):
+    """A browser sign-in (see sessions.py). The cookie holds a random id; only its SHA-256 is kept here, so a copy of
+    the database is no use for signing in. The role is NOT stored: it is read from the user on every request, so a
+    role change or a disabled account takes effect at once."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    token_hash: str = Field(index=True, unique=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    created_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
+    last_seen_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
+    expires_at: datetime = Field(sa_type=DateTime(timezone=True))  # absolute end, whatever the activity
+    remember: bool = Field(default=False)  # "keep me signed in": the cookie carries a Max-Age
+    pwv: str = ""  # fingerprint of the password the session was started with: another password ends it, however it was set
+    ip: str = ""
+
+
 class AuditEvent(SQLModel, table=True):
     """One line of the audit log (see audit.py): who did what to what, when, from where. Append-only. Names are
     copied in and there are no foreign keys, so a line stays readable after the user or the item it mentions is
@@ -62,7 +78,7 @@ class AuditEvent(SQLModel, table=True):
     actor_id: Optional[int] = Field(default=None, index=True)
     actor_name: str = ""          # "" when nobody was signed in (a failed login)
     action: str = Field(index=True)   # "user.create", "volume.delete", ... (audit.py lists them)
-    target_type: str = ""         # "user", "volume", "mesh", "pointcloud", "share"
+    target_type: str = ""         # "user", "project", "volume", "mesh", "pointcloud", "share"
     target_id: Optional[int] = None
     target_name: str = ""
     detail: str = ""              # JSON object with what else is worth knowing (old and new role, ...)
@@ -81,22 +97,67 @@ class AssetBase(SQLModel):
     )
     status: AssetStatus = Field(default=AssetStatus.ready)
     status_log: str = Field(default="")
-    # Gallery organisation: the folder the asset is filed in (None = top level) and its tags
-    # (comma-separated; see organize.clean_tags).
-    folder_id: Optional[int] = Field(default=None, foreign_key="folder.id", index=True)
+    # The project the dataset belongs to (see Project). Every dataset has one; the column is nullable only so that
+    # a database made before projects existed can be opened and migrated (migrate_projects.py).
+    project_id: Optional[int] = Field(default=None, foreign_key="project.id", index=True)
+    # Tags (comma-separated; see organize.clean_tags).
     tags: str = Field(default="")
 
 
-class Folder(SQLModel, table=True):
-    """A gallery folder. Folders nest (parent_id) and hold assets of any kind."""
+class Project(SQLModel, table=True):
+    """The base unit of the gallery: one report (text, images, attachments) and any number of datasets (volumes,
+    meshes, point clouds). Its own files live in <projects>/<slug>/ (report/, attachments/, the thumbnail); the
+    datasets keep their folders under <volumes>, <meshes> and <pointclouds>."""
     id: Optional[int] = Field(default=None, primary_key=True)
-    name: str
-    parent_id: Optional[int] = Field(default=None, foreign_key="folder.id", index=True)
+    slug: str = Field(index=True, unique=True)
+    title: str
+    description: str = Field(default="")
+    thumbnail_path: Optional[str] = Field(default=None)
+    tags: str = Field(default="")
     created_by: Optional[int] = Field(default=None, foreign_key="user.id")
     created_at: datetime = Field(
         default_factory=get_utc_now,
         sa_type=DateTime(timezone=True)
     )
+
+
+class ProjectAccess(SQLModel, table=True):
+    """Grants a reader visibility into a project: its report and every dataset in it."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    project_id: int = Field(foreign_key="project.id", index=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    granted_by: Optional[int] = Field(default=None, foreign_key="user.id")
+    granted_at: datetime = Field(
+        default_factory=get_utc_now,
+        sa_type=DateTime(timezone=True)
+    )
+
+
+class Folder(SQLModel, table=True):
+    """A personal folder: only its owner sees it. Folders nest (parent_id) and hold projects and datasets
+    (FolderItem). A folder only orders what its owner can see; it never grants access to anything."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    parent_id: Optional[int] = Field(default=None, foreign_key="folder.id", index=True)
+    # NULL only for the shared folders of a database from before projects existed (dropped by migrate_projects.py)
+    owner_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
+    created_by: Optional[int] = Field(default=None, foreign_key="user.id")
+    created_at: datetime = Field(
+        default_factory=get_utc_now,
+        sa_type=DateTime(timezone=True)
+    )
+
+
+class FolderItem(SQLModel, table=True):
+    """Files a project or dataset in one of its owner's folders. An item sits in at most one folder per user
+    (no row = the user's top level). `item_type` is "project" | "volume" | "mesh" | "pointcloud"; there is no
+    foreign key (it is polymorphic), so deleting an item removes its rows (organize.forget_item)."""
+    __table_args__ = (UniqueConstraint("owner_id", "item_type", "item_id", name="uq_folderitem_owner_item"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    folder_id: int = Field(foreign_key="folder.id", index=True)
+    owner_id: int = Field(foreign_key="user.id", index=True)
+    item_type: str
+    item_id: int
 
 
 class AssetAccessBase(SQLModel):
@@ -170,10 +231,11 @@ class PointCloudAccess(AssetAccessBase, table=True):
 
 
 class ShareLink(SQLModel, table=True):
-    """Time-limited named/shortened share link granting guest access to one asset."""
+    """Time-limited named/shortened share link granting guest access to one dataset, or to a whole project (its
+    report and all its datasets)."""
     id: Optional[int] = Field(default=None, primary_key=True)
     code: str = Field(index=True, unique=True)
-    asset_type: str = Field(index=True)  # "volume" | "mesh" | "pointcloud"
+    asset_type: str = Field(index=True)  # "project" | "volume" | "mesh" | "pointcloud"
     asset_id: int = Field(index=True)
     view_query: str = Field(default="")
     can_download: bool = Field(default=False)
@@ -201,3 +263,80 @@ class ShareView(SQLModel, table=True):
         sa_type=DateTime(timezone=True),
         index=True,
     )
+
+
+# ---------- project report page: attachments and images ----------
+
+class ProjectAttachment(SQLModel, table=True):
+    """A file an editor attached to a project (a PDF report, raw data, a calibration file, ...). Everybody who can
+    see the project sees the list; downloading follows the same rules as downloading a mesh. The file lives in
+    <projects>/<slug>/attachments/<stored_name>."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    project_id: int = Field(foreign_key="project.id", index=True)
+    filename: str                      # the name shown, and the name the browser saves it under
+    stored_name: str                   # the file's name on disk (<id>__<safe filename>)
+    size: int = 0
+    content_type: str = ""             # as the browser reported it; informational only, downloads are always octet-stream
+    description: str = ""
+    created_by: Optional[int] = Field(default=None, foreign_key="user.id")
+    created_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
+
+
+class ProjectReport(SQLModel, table=True):
+    """Who saved a project's report text last, and when (one row per project, made when the first text is saved). The
+    markdown itself is the file <projects>/<slug>/report/report.md (see report_store.py), not a column."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    project_id: int = Field(foreign_key="project.id", unique=True, index=True)
+    updated_by: Optional[int] = Field(default=None, foreign_key="user.id")
+    updated_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
+
+
+class ProjectImage(SQLModel, table=True):
+    """An image used in a report's text (written as ![caption](img:<id>)). Lives in <projects>/<slug>/report/<stored_name>."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    project_id: int = Field(foreign_key="project.id", index=True)
+    filename: str
+    stored_name: str
+    content_type: str                  # detected from the file itself, never taken from the upload
+    size: int = 0
+    created_by: Optional[int] = Field(default=None, foreign_key="user.id")
+    created_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
+
+
+# ---------- processing tasks ----------
+
+class TaskStatus(str, enum.Enum):
+    queued = "queued"
+    running = "running"
+    ready = "ready"
+    failed = "failed"
+    expired = "expired"      # it finished, and its result has been deleted after VG_EXPORT_RETENTION_HOURS
+
+
+class ProcessingTask(SQLModel, table=True):
+    """Work done on a volume in the background whose result is a file to download (see processing.py). `kind` names
+    what is done (\"tiff_export\" is the only one so far), `params` holds its settings as JSON. The title and slug of the
+    volume are copied in, so a line stays readable in the list while the volume is renamed."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    kind: str = Field(index=True)
+    volume_id: int = Field(index=True)
+    volume_slug: str = ""
+    volume_title: str = ""
+    params: str = Field(default="{}")
+    status: TaskStatus = Field(default=TaskStatus.queued, index=True)
+    status_log: str = Field(default="")
+    progress_done: int = 0
+    progress_total: int = 0
+    result_name: Optional[str] = None      # file name inside <volumes>/<slug>/exports/ while the result exists
+    download_name: Optional[str] = None    # the name the browser saves it under
+    result_bytes: Optional[int] = None
+    created_by: Optional[int] = Field(default=None, foreign_key="user.id")
+    created_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
+    started_at: Optional[datetime] = Field(default=None, sa_type=DateTime(timezone=True))
+    finished_at: Optional[datetime] = Field(default=None, sa_type=DateTime(timezone=True))
+    expires_at: Optional[datetime] = Field(default=None, sa_type=DateTime(timezone=True))
+
+    def queue_failed(self, message: str) -> None:
+        """Called by jobs.dispatch when the job could not be queued."""
+        self.status = TaskStatus.failed
+        self.status_log = (self.status_log or "") + f"{message}\n"

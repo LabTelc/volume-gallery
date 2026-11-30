@@ -1,4 +1,4 @@
-"""Disk usage of the folders that hold the assets (volumes, meshes, point clouds).
+"""Disk usage of the folders that hold the assets (projects, volumes, meshes, point clouds).
 
 Sizes are what the files occupy on disk (allocated blocks where the file system reports them, else the
 file size), next to their plain size. Symbolic links are not followed below the asset's own folder, and a
@@ -102,7 +102,8 @@ def scan_dir(root: Path, classify: Classifier = _one_bucket) -> Scan:
 # ------------------------------------------------------------------------------ per asset kind
 
 def kind_dir(asset_type: str) -> Path:
-    return {"volume": settings.VOLUMES_DIR, "mesh": settings.MESHES_DIR, "pointcloud": settings.POINTCLOUDS_DIR}[asset_type]
+    return {"project": settings.PROJECTS_DIR, "volume": settings.VOLUMES_DIR, "mesh": settings.MESHES_DIR,
+            "pointcloud": settings.POINTCLOUDS_DIR}[asset_type]
 
 
 def asset_root(asset_type: str, slug: str) -> Path:
@@ -115,6 +116,17 @@ def classifier_for(asset_type: str, thumbnail_name: Optional[str] = None) -> Cla
             return "thumbnail", "Thumbnail"
         return None
 
+    if asset_type == "project":
+        def classify(rel: str):
+            hit = common(rel)
+            if hit:
+                return hit
+            if rel.startswith("attachments/"):
+                return "attachments", "Attachments"
+            if rel.startswith("report/"):
+                return "report", "Report text and images"
+            return "other", "Other files"
+        return classify
     if asset_type == "volume":
         def classify(rel: str):
             hit = common(rel)
@@ -127,6 +139,8 @@ def classifier_for(asset_type: str, thumbnail_name: Optional[str] = None) -> Cla
                 return "indexes", "Brick indexes"
             if rel in _VOLUME_META:
                 return "metadata", "Metadata and histogram"
+            if rel.startswith("exports/"):
+                return "exports", "TIFF stacks and other results"
             return "other", "Other files"
         return classify
     if asset_type == "mesh":

@@ -2,6 +2,8 @@ import os
 import tempfile
 from pathlib import Path  # noqa: E402
 
+from . import winos  # noqa: F401  (os.pread on Windows)
+
 
 class Settings:
     # --- Security ---
@@ -12,6 +14,38 @@ class Settings:
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.environ.get("VG_ACCESS_TOKEN_MINUTES", "480"))
     # Short-lived token used to authorize a single volume-data / mesh download
     FILE_TOKEN_EXPIRE_MINUTES: int = int(os.environ.get("VG_FILE_TOKEN_MINUTES", "30"))
+    # --- Browser sessions (cookie; see sessions.py and docs/auth.md) ---
+    # Set to 0 ONLY for local development over plain http: the cookie then has no Secure flag and is called
+    # "vg_session" instead of "__Host-vg_session" (the __Host- prefix requires Secure).
+    COOKIE_SECURE: bool = os.environ.get("VG_COOKIE_SECURE", "1").lower() not in ("0", "false", "no", "off")
+    # A session ends after this long without a request ...
+    SESSION_IDLE_MINUTES: int = int(os.environ.get("VG_SESSION_IDLE_MINUTES", "480"))
+    # ... and in any case this long after sign-in.
+    SESSION_ABSOLUTE_HOURS: int = int(os.environ.get("VG_SESSION_ABSOLUTE_HOURS", "24"))
+    # "Keep me signed in": the cookie gets a Max-Age of REMEMBER_DAYS (also the absolute limit); idle limit in days.
+    REMEMBER_DAYS: int = int(os.environ.get("VG_REMEMBER_DAYS", "30"))
+    REMEMBER_IDLE_DAYS: int = int(os.environ.get("VG_REMEMBER_IDLE_DAYS", "7"))
+    # Bearer tokens for normal users: when on, POST /api/auth/login also returns "access_token" and
+    # `Authorization: Bearer <access token>` works (API/CLI clients; or a frontend that is not migrated yet).
+    # Off by default: the browser frontend uses the session cookie only. Share-link (guest) tokens are always
+    # accepted. See docs/auth.md.
+    ALLOW_BEARER_AUTH: bool = os.environ.get("VG_ALLOW_BEARER_AUTH", "0").lower() in ("1", "true", "yes", "on")
+    # Failed sign-ins (from the audit log) in the last LOGIN_WINDOW_MINUTES that lock further attempts out: for one
+    # account from one address, from one address in all, and for one account from anywhere.
+    LOGIN_WINDOW_MINUTES: int = int(os.environ.get("VG_LOGIN_WINDOW_MINUTES", "15"))
+    LOGIN_MAX_FAILURES: int = int(os.environ.get("VG_LOGIN_MAX_FAILURES", "5"))
+    LOGIN_MAX_FAILURES_PER_IP: int = int(os.environ.get("VG_LOGIN_MAX_FAILURES_PER_IP", "30"))
+    LOGIN_MAX_FAILURES_PER_USER: int = int(os.environ.get("VG_LOGIN_MAX_FAILURES_PER_USER", "50"))
+    # Extra origins (comma separated, e.g. https://gallery.example.org) from which state-changing requests are
+    # accepted besides the one the request itself was made to. Normally empty.
+    ALLOWED_ORIGINS: str = os.environ.get("VG_ALLOWED_ORIGINS", "")
+    # Content-Security-Policy: "enforce" (default), "report-only" (the browser only reports violations in its console)
+    # or "off".
+    CSP_MODE: str = os.environ.get("VG_CSP", "enforce").lower()
+    # Strict-Transport-Security max-age in seconds, sent on https requests; 0 = not sent. Leave it at 0 while the
+    # site uses a self-signed certificate: browsers do not let a user click through a certificate error on an HSTS host.
+    HSTS_MAX_AGE: int = int(os.environ.get("VG_HSTS_MAX_AGE", "0"))
+
     # Shortest password accepted when a password is set or changed
     MIN_PASSWORD_LENGTH: int = int(os.environ.get("VG_MIN_PASSWORD_LENGTH", "8"))
     # How long the link an admin generates (to set a new user's password or to reset one) works, in hours.
@@ -25,6 +59,7 @@ class Settings:
 
     # --- Storage ---
     DATA_DIR: Path = Path(os.environ.get("VG_DATA_DIR", "/data"))
+    PROJECTS_DIR: Path = DATA_DIR / "projects"
     VOLUMES_DIR: Path = DATA_DIR / "volumes"
     MESHES_DIR: Path = DATA_DIR / "meshes"
     POINTCLOUDS_DIR: Path = DATA_DIR / "pointclouds"
@@ -35,6 +70,8 @@ class Settings:
         "1", "true", "yes", "on"
     )
     SHARD_ACCEL_PREFIX: str = os.environ.get("VG_SHARD_ACCEL_PREFIX", "/_internal_volumes")
+    # Same for the files of a project (attachments): the internal nginx location that aliases <data>/projects/.
+    PROJECT_ACCEL_PREFIX: str = os.environ.get("VG_PROJECT_ACCEL_PREFIX", "/_internal_projects")
     FILE_META_CACHE_TTL_SECONDS: int = int(os.environ.get("VG_FILE_META_CACHE_TTL_SECONDS", "60"))
 
     # Largest accepted thumbnail upload (png / jpeg / webp)
@@ -74,6 +111,21 @@ class Settings:
     SLICE_BUILD_THREADS: int = int(os.environ.get("VG_SLICE_BUILD_THREADS", "2"))
     # zstd level for planes sent to browsers that accept it (1 = fastest)
     SLICE_ZSTD_LEVEL: int = int(os.environ.get("VG_SLICE_ZSTD_LEVEL", "1"))
+
+    # --- Processing tasks (TIFF stacks, see processing.py) ---
+    # How long a finished result (the ZIP of a TIFF stack) is kept for download before it is deleted, in hours.
+    EXPORT_RETENTION_HOURS: float = float(os.environ.get("VG_EXPORT_RETENTION_HOURS") or "24")
+    # Largest TIFF stack that may be requested, in GB of voxel data (0 = no limit). The coarser levels of a
+    # volume stay available when the finest is over the limit.
+    EXPORT_MAX_GB: float = float(os.environ.get("VG_EXPORT_MAX_GB") or "0")
+    # Threads that decode bricks while a TIFF stack is prepared (empty = the smaller of 4 and the CPU count).
+    EXPORT_THREADS: int = int(os.environ.get("VG_EXPORT_THREADS") or min(4, os.cpu_count() or 2))
+    # Tasks one reader may have queued or running at the same time (editors and admins are not limited; 0 = no limit).
+    TASK_MAX_ACTIVE_PER_USER: int = int(os.environ.get("VG_TASK_MAX_ACTIVE_PER_USER") or "3")
+
+    # --- Dataset reports ---
+    # Largest image that may be added to a report, in MB.
+    REPORT_IMAGE_MAX_MB: int = int(os.environ.get("VG_REPORT_IMAGE_MAX_MB") or "20")
 
     # --- External processing tools ---
     # These binaries are NOT bundled with this app — see README's "Meshes and
@@ -124,6 +176,7 @@ def check_secret_key() -> None:
             'Generate one with: python -c "import secrets; print(secrets.token_hex(32))" '
             "(changing it signs everyone out)."
         )
+settings.PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
 settings.VOLUMES_DIR.mkdir(parents=True, exist_ok=True)
 settings.MESHES_DIR.mkdir(parents=True, exist_ok=True)
 settings.POINTCLOUDS_DIR.mkdir(parents=True, exist_ok=True)

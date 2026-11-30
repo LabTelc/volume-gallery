@@ -1,4 +1,4 @@
-"""Tags, folders and asset editing rules (app/organize.py), plus the folders API."""
+"""Tags, folders and asset editing rules (app/organize.py), plus the personal folders API."""
 import pytest
 from fastapi import HTTPException
 
@@ -101,19 +101,28 @@ class TestFolderTree:
 # --------------------------------------------------------------------------- folders API
 
 class TestFoldersApi:
+    """Folders are personal: each user has their own, nobody sees another's, and they never grant access."""
+
     def make(self, client, headers, name, parent_id=None, expect=200):
         response = client.post("/api/folders", json={"name": name, "parent_id": parent_id}, headers=headers)
         assert response.status_code == expect, response.text
         return response.json()
 
-    def test_editor_can_create_and_list(self, client, editor, auth):
-        a = self.make(client, auth(editor), "Skulls")
-        assert a["name"] == "Skulls" and a["parent_id"] is None
-        listed = client.get("/api/folders", headers=auth(editor)).json()
-        assert [f["name"] for f in listed] == ["Skulls"]
+    def test_every_signed_in_role_can_create_and_list_their_own(self, client, editor, reader, auth):
+        for user in (editor, reader):
+            self.make(client, auth(user), "Skulls")
+            assert [f["name"] for f in client.get("/api/folders", headers=auth(user)).json()] == ["Skulls"]
 
-    def test_reader_cannot_create(self, client, reader, auth):
-        assert client.post("/api/folders", json={"name": "x"}, headers=auth(reader)).status_code == 403
+    def test_nobody_sees_or_changes_anothers_folders(self, client, editor, reader, auth):
+        mine = self.make(client, auth(editor), "Mine")
+        assert client.get("/api/folders", headers=auth(reader)).json() == []
+        assert client.patch(f"/api/folders/{mine['id']}", json={"name": "x"}, headers=auth(reader)).status_code == 404
+        assert client.delete(f"/api/folders/{mine['id']}", headers=auth(reader)).status_code == 404
+        self.make(client, auth(reader), "Sub", mine["id"], expect=404)  # not even as a parent
+
+    def test_the_same_name_is_fine_for_two_users(self, client, editor, reader, auth):
+        self.make(client, auth(editor), "Bones")
+        self.make(client, auth(reader), "Bones")
 
     def test_sibling_names_are_unique_case_insensitively(self, client, editor, auth):
         self.make(client, auth(editor), "Bones")
@@ -126,56 +135,93 @@ class TestFoldersApi:
         self.make(client, auth(editor), "Inner", b["id"])
 
     def test_unknown_parent(self, client, editor, auth):
-        self.make(client, auth(editor), "x", parent_id=999, expect=404)
+        self.make(client, auth(editor), "X", 999, expect=404)
 
     def test_nesting_depth_limit(self, client, editor, auth):
         parent = None
-        for level in range(MAX_FOLDER_DEPTH):
-            parent = self.make(client, auth(editor), f"level{level}", parent)["id"]
-        self.make(client, auth(editor), "one-too-deep", parent, expect=400)
+        for i in range(MAX_FOLDER_DEPTH):
+            parent = self.make(client, auth(editor), f"f{i}", parent)["id"]
+        self.make(client, auth(editor), "too deep", parent, expect=400)
 
     def test_cannot_move_a_folder_into_itself_or_a_descendant(self, client, editor, auth):
         a = self.make(client, auth(editor), "A")
         b = self.make(client, auth(editor), "B", a["id"])
-        for target in (a["id"], b["id"]):
-            response = client.patch(f"/api/folders/{a['id']}", json={"parent_id": target}, headers=auth(editor))
-            assert response.status_code == 400, response.text
+        assert client.patch(f"/api/folders/{a['id']}", json={"parent_id": a["id"]}, headers=auth(editor)).status_code == 400
+        assert client.patch(f"/api/folders/{a['id']}", json={"parent_id": b["id"]}, headers=auth(editor)).status_code == 400
 
-    def test_move_to_top_level(self, client, editor, auth):
+    def test_move_to_top_level_and_rename(self, client, editor, auth):
         a = self.make(client, auth(editor), "A")
         b = self.make(client, auth(editor), "B", a["id"])
-        response = client.patch(f"/api/folders/{b['id']}", json={"parent_id": None}, headers=auth(editor))
-        assert response.status_code == 200 and response.json()["parent_id"] is None
+        moved = client.patch(f"/api/folders/{b['id']}", json={"parent_id": None, "name": "B2"}, headers=auth(editor)).json()
+        assert moved["parent_id"] is None and moved["name"] == "B2"
 
     def test_rename_collision(self, client, editor, auth):
         self.make(client, auth(editor), "A")
         b = self.make(client, auth(editor), "B")
         assert client.patch(f"/api/folders/{b['id']}", json={"name": "a"}, headers=auth(editor)).status_code == 409
 
-    def test_deleting_a_folder_moves_its_contents_up(self, client, editor, auth, make_volume, db):
+    def test_filing_projects_and_datasets_and_taking_them_out(self, client, reader, auth, make_project, make_volume, db):
+        from app.models import ProjectAccess, VolumeAccess
+        project = make_project()
+        vol = make_volume("vol-x")  # not in the project
+        db.add_all([ProjectAccess(project_id=project.id, user_id=reader.id), VolumeAccess(volume_id=vol.id, user_id=reader.id)])
+        db.commit()
+        folder = self.make(client, auth(reader), "Mine")
+        for kind, item in (("project", project), ("volume", vol)):
+            put = client.put("/api/folders/items", json={"item_type": kind, "item_id": item.id, "folder_id": folder["id"]},
+                             headers=auth(reader))
+            assert put.status_code == 200, put.text
+        items = client.get("/api/folders/items", headers=auth(reader)).json()
+        assert sorted((i["item_type"], i["folder_id"]) for i in items) == [("project", folder["id"]), ("volume", folder["id"])]
+        client.put("/api/folders/items", json={"item_type": "volume", "item_id": vol.id, "folder_id": None}, headers=auth(reader))
+        assert [i["item_type"] for i in client.get("/api/folders/items", headers=auth(reader)).json()] == ["project"]
+
+    def test_an_item_one_cannot_see_cannot_be_filed(self, client, reader, auth, make_project, make_volume):
+        project, vol = make_project(), make_volume()
+        folder = self.make(client, auth(reader), "Mine")
+        for kind, item in (("project", project), ("volume", vol)):
+            put = client.put("/api/folders/items", json={"item_type": kind, "item_id": item.id, "folder_id": folder["id"]},
+                             headers=auth(reader))
+            assert put.status_code == 404  # same answer as for an id that does not exist: nothing to probe
+        assert client.get("/api/folders/items", headers=auth(reader)).json() == []
+
+    def test_an_item_cannot_go_into_another_users_folder(self, client, editor, reader, auth, make_project, db):
+        from app.models import ProjectAccess
+        project = make_project()
+        db.add(ProjectAccess(project_id=project.id, user_id=reader.id))
+        db.commit()
+        theirs = self.make(client, auth(editor), "Theirs")
+        move = {"item_type": "project", "item_id": project.id, "folder_id": theirs["id"]}
+        assert client.put("/api/folders/items", json=move, headers=auth(editor)).status_code == 200
+        assert client.put("/api/folders/items", json=move, headers=auth(reader)).status_code == 404  # not the reader's folder
+
+    def test_deleting_a_folder_moves_its_contents_up(self, client, editor, auth, make_project):
+        project = make_project()
         a = self.make(client, auth(editor), "A")
         b = self.make(client, auth(editor), "B", a["id"])
-        vol = make_volume("vol-in-b", folder_id=b["id"])
+        c = self.make(client, auth(editor), "C", b["id"])
+        client.put("/api/folders/items", json={"item_type": "project", "item_id": project.id, "folder_id": b["id"]}, headers=auth(editor))
         assert client.delete(f"/api/folders/{b['id']}", headers=auth(editor)).status_code == 200
-        db.refresh(vol)
-        assert vol.folder_id == a["id"]
+        items = client.get("/api/folders/items", headers=auth(editor)).json()
+        assert items == [{"item_type": "project", "item_id": project.id, "folder_id": a["id"]}]
+        parents = {f["name"]: f["parent_id"] for f in client.get("/api/folders", headers=auth(editor)).json()}
+        assert parents == {"A": None, "C": a["id"]}
+        # ... and a top-level folder's items go back to the top level
+        assert client.delete(f"/api/folders/{a['id']}", headers=auth(editor)).status_code == 200
+        assert client.get("/api/folders/items", headers=auth(editor)).json() == []
 
-    def test_readers_only_see_folders_that_hold_something_they_may_view(self, client, editor, reader, auth, make_volume, db):
-        from app.models import VolumeAccess
-        outer = self.make(client, auth(editor), "Outer")
-        inner = self.make(client, auth(editor), "Inner", outer["id"])
-        self.make(client, auth(editor), "Secret")
-        vol = make_volume("vol-in-inner", folder_id=inner["id"])
-        assert client.get("/api/folders", headers=auth(reader)).json() == []
-        db.add(VolumeAccess(user_id=reader.id, volume_id=vol.id))
-        db.commit()
-        names = sorted(f["name"] for f in client.get("/api/folders", headers=auth(reader)).json())
-        assert names == ["Inner", "Outer"]  # the folder above is shown too; "Secret" stays hidden
+    def test_deleting_a_project_takes_it_out_of_every_folder(self, client, editor, auth, make_project, db):
+        from app.models import FolderItem
+        project = make_project()
+        folder = self.make(client, auth(editor), "A")
+        client.put("/api/folders/items", json={"item_type": "project", "item_id": project.id, "folder_id": folder["id"]}, headers=auth(editor))
+        assert client.delete(f"/api/projects/{project.id}", headers=auth(editor)).status_code == 200
+        assert db.query(FolderItem).count() == 0
 
-    def test_guests_see_no_folders(self, client, editor, auth, make_volume, create_share, open_share):
-        vol = make_volume()
-        share = create_share(vol.id)
-        assert client.get("/api/folders", headers=open_share(share["code"])).json() == []
+    def test_guests_have_no_folders(self, client, editor, auth, make_project, create_share, open_share):
+        project = make_project()
+        guest = open_share(create_share(project.id, asset_type="project")["code"])
+        assert client.get("/api/folders", headers=guest).status_code == 403
 
 
 # --------------------------------------------------------------------------- asset details
@@ -206,16 +252,6 @@ class TestAssetUpdate:
         response = self.patch(client, auth(editor), vol.id, tags=["Bone, bone", " skull "])
         assert response.status_code == 200
         assert response.json()["tags"] == ["Bone", "skull"]
-
-    def test_unknown_folder(self, client, editor, auth, make_volume):
-        vol = make_volume()
-        assert self.patch(client, auth(editor), vol.id, folder_id=999).status_code == 404
-
-    def test_file_in_folder_and_back_to_top_level(self, client, editor, auth, make_volume):
-        vol = make_volume()
-        folder = client.post("/api/folders", json={"name": "F"}, headers=auth(editor)).json()
-        assert self.patch(client, auth(editor), vol.id, folder_id=folder["id"]).json()["folder_id"] == folder["id"]
-        assert self.patch(client, auth(editor), vol.id, folder_id=None).json()["folder_id"] is None
 
     def test_reader_cannot_edit(self, client, reader, auth, make_volume):
         vol = make_volume()

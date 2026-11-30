@@ -2,7 +2,7 @@
 import {api, requireLogin, getRole, getUsername, renderShell, wireLogout} from "../js/api.js";
 import { pageHint } from "../js/help.js";
 
-requireLogin();
+await requireLogin();
 const role = getRole();
 if (role !== "editor" && role !== "admin") {
     window.location.href = "/index.html";
@@ -21,6 +21,17 @@ function escapeHtml(str) {
     }[m]));
 }
 
+// A dataset always belongs to a project: pick one of the existing projects (upload.html?project=<id> preselects it),
+// or start a new one together with the dataset.
+let projects = [];
+try {
+    projects = await api.listProjects();
+} catch (_) {
+}
+projects.sort((a, b) => a.title.localeCompare(b.title, undefined, {numeric: true, sensitivity: "base"}));
+const preselected = Number(new URLSearchParams(window.location.search).get("project")) || null;
+let createdProjectId = null; // a project made by a failed attempt: the retry puts the dataset into it
+
 function formatBytes(bytes) {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -32,7 +43,7 @@ document.getElementById("shell").innerHTML = `
   <main>
     <h1>Upload asset</h1>
     <p class="subtitle">
-      Provide TIFF stack either in zip or as individual files. A mesh file is optional.
+      Add a dataset to a project. Provide TIFF stack either in zip or as individual files. A mesh file is optional.
     </p>
     ${pageHint("upload", role)}
     <div id="error" style="display:none" class="error-box"></div>
@@ -44,6 +55,18 @@ document.getElementById("shell").innerHTML = `
     </div>
 
     <form id="form">
+      <div class="field">
+        <label for="project">Project</label>
+        <select id="project">
+          <option value="new"${preselected && projects.some((p) => p.id === preselected) ? "" : " selected"}>New project\u2026</option>
+          ${projects.map((p) => `<option value="${p.id}"${p.id === preselected ? " selected" : ""}>${escapeHtml(p.title)}</option>`).join("")}
+        </select>
+        <div class="field-hint">The project holds the report and its attachments; the dataset is one of its volumes, meshes or point clouds.</div>
+      </div>
+      <div class="field" id="new-project-field">
+        <label for="project_title">New project title</label>
+        <input id="project_title" maxlength="200" placeholder="Leave empty to use the dataset\u2019s title" />
+      </div>
       <div class="field">
         <label for="slug">Slug (used in URLs, lowercase, no spaces)</label>
         <input id="slug" required placeholder="femur-scan-01" />
@@ -145,6 +168,13 @@ document.getElementById("shell").innerHTML = `
   </main>
 `;
 wireLogout();
+
+const projectSelect = document.getElementById("project");
+const syncProjectField = () => {
+    document.getElementById("new-project-field").style.display = projectSelect.value === "new" ? "" : "none";
+};
+projectSelect.addEventListener("change", syncProjectField);
+syncProjectField();
 
 let source = "tiff";
 let tiffMode = "zip"; // "zip" | "stack"
@@ -414,6 +444,7 @@ form.addEventListener("submit", async (e) => {
 
     const fd = new FormData();
     fd.append("slug", slug);
+    fd.append("project_id", "0"); // replaced below, once the project exists
     fd.append("title", document.getElementById("title").value.trim());
     fd.append("description", document.getElementById("description").value.trim());
 
@@ -467,6 +498,17 @@ form.addEventListener("submit", async (e) => {
     setProgress(0);
 
     try {
+        let projectId = createdProjectId;
+        if (projectId == null) {
+            const chosen = document.getElementById("project").value;
+            if (chosen === "new") {
+                const title = document.getElementById("project_title").value.trim() || document.getElementById("title").value.trim();
+                projectId = createdProjectId = (await api.createProject({title, description: document.getElementById("description").value.trim()})).id;
+            } else {
+                projectId = Number(chosen);
+            }
+        }
+        fd.set("project_id", String(projectId));
         let asset;
         if (source === "tiff") {
             asset = await api.createVolumeWithProgress(fd, setProgress);
@@ -485,7 +527,7 @@ form.addEventListener("submit", async (e) => {
         console.log(asset);
         console.log(asset.id);
         setTimeout(() => {
-            window.location.href = `/index.html?justUploaded=${asset.id}`;
+            window.location.href = `/project.html?id=${projectId}`;
         }, 500);
     } catch (err) {
         form.style.display = "";

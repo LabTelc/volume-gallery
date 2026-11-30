@@ -72,7 +72,7 @@ services:
       - >
         set -eu
 
-        mkdir -p /data/volumes /data/meshes /data/pointclouds /data/.uploads
+        mkdir -p /data/projects /data/volumes /data/meshes /data/pointclouds /data/.uploads
         /processing/.uploads /processing/.nginx_client_body /processing/.nginx_proxy
 
         find /data /processing \( ! -user 568 -o ! -group 568 \) -exec chown 568:568 {} +
