@@ -6,18 +6,21 @@
 // Raw HTML is NOT taken: markdown-it is run with html: false, so a tag in the text is shown as text. Together with
 // the checks below that is what keeps a report from running anything in the page of whoever reads it:
 //   - links: only http(s), mailto, #anchors and paths of this site; they open in a new tab without a referrer
-//   - images: only the uploaded ones (img:<id>); the browser fetches them with the reader's own sign-in (hydrate in
+//   - images: only the uploaded ones (img:<id>, or the file name one was uploaded with when renderMarkdown() is
+//     given the report's images: ![kaptorga](kaptorga.jpg), as pages written for Grav refer to them); the browser fetches them with the reader's own sign-in (hydrate in
 //     pages/report.js), an image from another site is shown as a link instead, so a report cannot make a reader's
 //     browser contact a third party just by being opened
 //   - footnotes: [^1] in the text, [^1]: the note, on a line of its own (js/report-footnotes.js)
 //   - formulas: KaTeX, whose output is made of plain elements; `trust` stays off (no \href, \includegraphics, ...)
 import MarkdownIt from "markdown-it";
 import katex from "katex";
-import { shortcodePlugin } from "./report-shortcodes.js";
+import { shortcodePlugin, imageNameMap, imageIdByName } from "./report-shortcodes.js";
 import { footnotePlugin } from "./report-footnotes.js";
 
 const SAFE_LINK = /^(https?:\/\/|mailto:|#|\/(?!\/))/i;
 const REPORT_IMAGE = /^img:(\d+)$/;
+// the file name of an image (or a path ending in one, not an address): an uploaded image may be given by its name
+const IMAGE_FILE = /^(?![a-z][a-z0-9+.-]*:)(?!\/\/)[^\s<>"'`]*\.(?:png|jpe?g|gif|webp)$/i;
 
 function renderMath(tex, displayMode) {
   try {
@@ -113,7 +116,7 @@ function mathPlugin(md) {
 
 function build() {
   const md = new MarkdownIt({ html: false, linkify: false, typographer: false, breaks: false });
-  md.validateLink = (url) => SAFE_LINK.test(url.trim()) || REPORT_IMAGE.test(url.trim());
+  md.validateLink = (url) => SAFE_LINK.test(url.trim()) || REPORT_IMAGE.test(url.trim()) || IMAGE_FILE.test(url.trim());
   md.use(mathPlugin);
   md.use(footnotePlugin);
   md.use(shortcodePlugin);
@@ -130,8 +133,8 @@ function build() {
   const defaultLinkOpen = md.renderer.rules.link_open || ((tokens, i, options, _env, self) => self.renderToken(tokens, i, options));
   md.renderer.rules.link_open = (tokens, i, options, env, self) => {
     const href = tokens[i].attrGet("href") || "";
-    if (REPORT_IMAGE.test(href)) {
-      tokens[i].attrs = tokens[i].attrs.filter(([name]) => name !== "href"); // img:<id> is for images only
+    if (REPORT_IMAGE.test(href) || (IMAGE_FILE.test(href) && !SAFE_LINK.test(href))) {
+      tokens[i].attrs = tokens[i].attrs.filter(([name]) => name !== "href"); // img:<id> and file names are for images only
     } else if (/^\/(?!\/)/.test(href)) {
       // a page of this app (e.g. a bookmark of the viewer): a new tab (the sign-in is a cookie, so it is signed in)
       tokens[i].attrSet("target", "_blank");
@@ -148,10 +151,11 @@ function build() {
     const src = token.attrGet("src") || "";
     const alt = self.renderInlineAsText(token.children, options, env);
     const m = REPORT_IMAGE.exec(src);
-    if (m) {
+    const imageId = m ? m[1] : imageIdByName(src, env);
+    if (imageId) {
       // no src yet: pages/report.js fetches the image with the reader's sign-in and sets it
       const title = token.attrGet("title");
-      return `<img data-report-image="${m[1]}" alt="${escapeHtml(alt)}"${title ? ` title="${escapeHtml(title)}"` : ""} loading="lazy">`;
+      return `<img data-report-image="${imageId}" alt="${escapeHtml(alt)}"${title ? ` title="${escapeHtml(title)}"` : ""} loading="lazy">`;
     }
     // an image from elsewhere is not loaded: it would tell that site who reads the report
     const label = escapeHtml(alt || src);
@@ -166,9 +170,10 @@ let md = null;
 
 // The HTML for `source` (a markdown string). Safe to put into the page with innerHTML.
 // With { sourceLines: true } the blocks carry data-line (see build()); the editor's preview uses it.
-export function renderMarkdown(source, { sourceLines = false } = {}) {
+// `images` are the report's uploaded images ({ id, filename }): with them an image may be given by its file name.
+export function renderMarkdown(source, { sourceLines = false, images = null } = {}) {
   md = md || build();
-  return md.render(String(source || ""), { sourceLines });
+  return md.render(String(source || ""), { sourceLines, reportImageNames: imageNameMap(images) });
 }
 
 // The ids of the uploaded images a text refers to (img:12, or src="img:12" in a [doc-img] shortcode), in order,

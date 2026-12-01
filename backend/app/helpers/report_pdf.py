@@ -8,11 +8,16 @@ The text is read with the same dialect as the report page (frontend/js/report-ma
   - the usual markdown (headings, lists, tables, code, quotes, links); raw HTML is NOT taken, it is printed as text
   - formulas written $x^2$ and $$ ... $$. They are not typeset: the TeX is turned into readable text (Greek letters,
     operators, superscripts and subscripts, fractions as a/b). Anything it does not know is printed as written.
-  - images uploaded to the report, ![caption](img:12); the caption is printed under the picture. An image from another
+  - images uploaded to the report, ![caption](img:12), or by the file name one was uploaded with (![caption](name.jpg),
+    as pages written for Grav refer to them); the caption is printed under the picture. An image from another
     site is never fetched (as on the report page): it is printed as "[image: ...]".
   - the doc-* shortcodes (docs/report_shortcodes.md): tabs, accordions, steps and details become a bold title above
-    their text, badges and keys become plain text, a file tree is a code block. A shortcode that is not closed is left
-    as text, like the page does.
+    their text, badges and keys become plain text, a file tree is a code block, the images of an image
+    grid are printed side by side. A shortcode with content may be written on one line
+    ([doc-img-grid] ![a](img:1) [/doc-img-grid]). A shortcode that is not closed is left as text, like the page does.
+  - figure references: @fig-1 is a link to the [doc-img] or [doc-img-grid] with id=fig-1 (see _figures).
+Body text is justified. The headings are the PDF's outline, shown in the viewer's side panel when it opens. Each
+attachment links to its file by name, so the links work when the PDF is kept in the folder of the attachments.
 Links are kept for http(s) and mailto addresses only. Nothing in the text can make this code read a file or open a
 connection: every piece of text is escaped before it goes into a paragraph, and the only files read are the images the
 caller's function returns.
@@ -26,16 +31,18 @@ import io
 import os
 import re
 import threading
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from urllib.parse import quote, unquote
 from xml.sax.saxutils import escape as _xml_escape
 
 from markdown_it import MarkdownIt
 from PIL import Image as PILImage
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
@@ -84,6 +91,31 @@ class ReportDocument:
     updated_by: Optional[str] = None
     generated_at: Optional[datetime] = None
     image_loader: ImageLoader = field(default=lambda _id: None)
+    # the file names of the uploaded images -> their ids: the text may give an image by its file name
+    image_names: Mapping[str, int] = field(default_factory=dict)
+
+
+def _name_key(name: str) -> str:
+    return unicodedata.normalize("NFC", name).lower()
+
+
+def _image_name_map(names: Mapping[str, int]) -> Dict[str, int]:
+    """file name -> id, keyed like the page does it (js/report-shortcodes.js): the newest upload of a name wins."""
+    out: Dict[str, int] = {}
+    for name, image_id in sorted(names.items(), key=lambda kv: kv[1]):
+        if name:
+            out[_name_key(name)] = image_id
+    return out
+
+
+def _image_id_by_name(src: str, names: Mapping[str, int]) -> Optional[int]:
+    """The id of the uploaded image a src that is a file name (or a path ending in one) refers to. An address
+    (https:, data:, //host) is never a file name."""
+    src = (src or "").strip()
+    if not names or not src or re.match(r"^[a-z][a-z0-9+.-]*:", src, re.I) or src.startswith("//"):
+        return None
+    name = unquote(re.split(r"[?#]", src)[0].split("/")[-1])
+    return names.get(_name_key(name)) if name else None
 
 
 def download_name(slug: str) -> str:
@@ -268,6 +300,18 @@ _CODE_SPAN = re.compile(r"(`+[^`\n]*?`+)")
 _CONTAINERS = {"doc-accordion", "doc-accordion-item", "doc-tabs", "doc-tab", "doc-steps", "doc-step", "doc-details",
                "doc-img-grid", "doc-file-tree"}
 _IMG_SRC = re.compile(r"^(?:img:)?(\d+)$")
+_DOC_IMG = re.compile(rf"""\[(doc-image|doc-img)((?:\s+{_ATTR})*)\s*/?\]""")
+_MD_IMAGE = re.compile(r"""!\[((?:\\.|[^\]\\])*)\]\(\s*(<[^>\n]*>|[^\s)]+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)""")
+_ONE_LINE = re.compile(rf"""^([ \t]*)(\[([a-z][a-z0-9-]*)(?:\s+{_ATTR})*\s*\])(.*)(\[/\3[ \t]*\])[ \t]*$""")
+# marks a paragraph the builder treats specially (see _Builder.paragraph): the images of an image grid, the caption
+# of a grid, the anchor a figure reference jumps to. These characters are taken out of the text first.
+_GRID_MARK, _GRID_END = "\ue000", "\ue001"
+_GRID_RE = re.compile(f"^{_GRID_MARK}grid:(\\d+):([0-9.]+(?:%|px))?{_GRID_END}\\s*")
+_CAPTION_RE = re.compile(f"^{_GRID_MARK}caption{_GRID_END}\\s*")
+_ANCHOR_RE = re.compile(f"^{_GRID_MARK}anchor:(sc-[A-Za-z0-9_-]{{1,60}}){_GRID_END}\\s*$")
+_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,60}$")
+_FIG_REF = re.compile(r"(?<![\w@\[])@([A-Za-z0-9_-]{1,60})")   # not in an address, not as the words of a link
+_CAPTION_LABEL = re.compile(r"^\s*\*\*(.+?)\*\*")
 
 
 def _attrs(raw: str) -> Dict[str, object]:
@@ -297,10 +341,8 @@ def _code_span(text: str) -> str:
     return f"{ticks} {text} {ticks}"
 
 
-def expand_shortcodes(source: str) -> str:
-    """The report text with its doc-* shortcodes turned into plain markdown (see the module docstring)."""
-    lines = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    # which lines are inside a fenced code block (they are left alone)
+def _fences(lines: List[str]) -> List[bool]:
+    """Which lines are inside a fenced code block (they are left alone)."""
     in_fence, fence = [], None
     for line in lines:
         m = _FENCE.match(line)
@@ -312,6 +354,127 @@ def expand_shortcodes(source: str) -> str:
             in_fence.append(True)
             if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and line.strip() == m.group(1):
                 fence = None
+    return in_fence
+
+
+def _balanced(text: str, name: str) -> bool:
+    """`text` closes every [name ...] it opens, and closes nothing it did not open."""
+    depth = 0
+    for m in re.finditer(rf"\[(/?){re.escape(name)}(?=[\s\]/])", text):
+        depth += -1 if m.group(1) else 1
+        if depth < 0:
+            return False
+    return depth == 0
+
+
+def _split_one_line(line: str) -> List[str]:
+    """A shortcode with content written on one line, `[name ...] content [/name]`, as the three lines it stands for."""
+    m = _ONE_LINE.match(line)
+    if not m or m.group(3) not in _CONTAINERS or m.group(3) == "doc-file-tree" or not _balanced(m.group(4), m.group(3)):
+        return [line]
+    indent = m.group(1)
+    return [indent + m.group(2)] + _split_one_line(indent + m.group(4).strip()) + [indent + m.group(5)]
+
+
+def _image_src(src: str) -> Optional[str]:
+    """A markdown image destination for the src of a [doc-img]: img:12, or a file name that is looked up later."""
+    src = src.strip()
+    im = _IMG_SRC.match(src)
+    if im:
+        return f"img:{im.group(1)}"
+    if src and not re.search(r"[<>\n\\]", src):
+        return f"<{src}>"
+    return None
+
+
+def _doc_img_markdown(raw_attrs: str) -> str:
+    a = _attrs(raw_attrs)
+    src = _s(a.get("src")).strip()
+    alt = _s(a.get("caption")) or _s(a.get("alt"))
+    dest = _image_src(src)
+    return f"![{_alt(alt)}]({dest})" if dest else f"[image: {_alt(alt or src)}]"
+
+
+def _figure_label(caption: str, number: int) -> str:
+    """What a reference to a figure reads: the bold label its caption starts with (**Obr. 1:** -> "Obr. 1"), or its
+    number. The same rule as the page (js/report-shortcodes.js)."""
+    m = _CAPTION_LABEL.match(caption or "")
+    label = re.sub(r"[\s:.]+$", "", m.group(1)).strip() if m else ""
+    return label or str(number)
+
+
+def _figures(lines: List[str], in_fence: List[bool], paired: Dict[int, int]) -> Dict[str, Tuple[str, str]]:
+    """The figures a reference can point to: id -> (anchor name, label). A figure is a [doc-img] on a line of its own
+    or a [doc-img-grid]; all are counted for the numbers, those with an id can be referred to."""
+    out: Dict[str, Tuple[str, str]] = {}
+    number = 0
+    for i, line in enumerate(lines):
+        m = None if in_fence[i] else _TAG_LINE.match(line)
+        if not m or m.group(1) or m.group(2) not in ("doc-img", "doc-image", "doc-img-grid"):
+            continue
+        if m.group(2) == "doc-img-grid" and i not in paired:
+            continue
+        number += 1
+        a = _attrs(m.group(3))
+        fid = _s(a.get("id")).strip()
+        if _ID_RE.match(fid) and fid not in out:
+            out[fid] = (f"sc-{fid}", _figure_label(_s(a.get("caption")), number))
+    return out
+
+
+def _anchor_line(attrs: Dict[str, object], figures: Dict[str, Tuple[str, str]]) -> List[str]:
+    fid = _s(attrs.get("id")).strip()
+    return [f"{_GRID_MARK}anchor:{figures[fid][0]}{_GRID_END}", ""] if fid in figures else []
+
+
+def _grid_height(value: object) -> str:
+    """The height of the images of a grid, as on the page: a % of the width or pixels; "" when none is given."""
+    m = re.match(r"^(\d+(?:\.\d+)?)(%|px)?$", _s(value).strip())
+    return f"{m.group(1)}{m.group(2) or 'px'}" if m else ""
+
+
+def _grid_lines(attrs: Dict[str, object], body: List[str], figures: Dict[str, Tuple[str, str]]) -> List[str]:
+    """The images of a [doc-img-grid] as one paragraph, marked so the builder prints them side by side; any other
+    text in it below them."""
+    images: List[str] = []
+    rest: List[str] = []
+    for line in body:
+        found = []
+        for m in sorted(list(_MD_IMAGE.finditer(line)) + list(_DOC_IMG.finditer(line)), key=lambda m: m.start()):
+            if found and m.start() < found[-1].end():
+                continue
+            found.append(m)
+        for m in found:
+            images.append(_doc_img_markdown(m.group(2)) if m.re is _DOC_IMG else m.group(0))
+        left = line
+        for m in reversed(found):
+            left = left[:m.start()] + left[m.end():]
+        rest.append(_inline_shortcodes(left, figures) if left.strip() else "")
+    try:
+        cols = max(0, min(12, int(_s(attrs.get("columns")).strip())))
+    except ValueError:
+        cols = 0
+    out = [""]
+    if images:
+        out += [f"{_GRID_MARK}grid:{cols}:{_grid_height(attrs.get('height'))}{_GRID_END} " + " ".join(images), ""]
+    if any(r.strip() for r in rest):
+        out += rest + [""]
+    return out
+
+
+def expand_shortcodes(source: str) -> str:
+    """The report text with its doc-* shortcodes turned into plain markdown (see the module docstring)."""
+    return _expand(source)[0]
+
+
+def _expand(source: str) -> Tuple[str, Dict[str, str]]:
+    """expand_shortcodes(), and the anchors of the figures that can be referred to (name -> label)."""
+    source = source.replace(_GRID_MARK, "").replace(_GRID_END, "")
+    raw = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    lines: List[str] = []
+    for line, fenced in zip(raw, _fences(raw)):
+        lines += [line] if fenced else _split_one_line(line)
+    in_fence = _fences(lines)
 
     # pair the opening and closing tags of the block shortcodes: an unmatched tag stays text
     stack: List[Tuple[str, int]] = []
@@ -341,10 +504,10 @@ def expand_shortcodes(source: str) -> str:
                 stack.append((name, i))
         i += 1
 
+    figures = _figures(lines, in_fence, paired)
     out: List[str] = []
     counters: List[int] = []   # per open tabs / accordion / steps: how many children so far
     owners: List[str] = []
-    captions: Dict[int, str] = {}
     i = 0
     while i < len(lines):
         line = lines[i]
@@ -358,18 +521,11 @@ def expand_shortcodes(source: str) -> str:
             if owners and owners[-1] == name:
                 owners.pop()
                 counters.pop()
-            if captions.get(i):
-                out += ["", f"*{captions[i]}*", ""]
-            else:
-                out.append("")
+            out.append("")
             i += 1
             continue
         if m and not m.group(1) and (m.group(2) in ("doc-img", "doc-image")):
-            a = _attrs(m.group(3))
-            src = _s(a.get("src")).strip()
-            alt = _s(a.get("caption")) or _s(a.get("alt"))
-            im = _IMG_SRC.match(src)
-            out += ["", f"![{_alt(alt)}](img:{im.group(1)})" if im else f"[image: {_alt(alt or src)}]", ""]
+            out += [""] + _anchor_line(_attrs(m.group(3)), figures) + [_doc_img_markdown(m.group(3)), ""]
             i += 1
             continue
         if m and not m.group(1) and i in paired:
@@ -396,24 +552,26 @@ def expand_shortcodes(source: str) -> str:
             elif name == "doc-details":
                 out += ["", f"**{_alt(_s(a.get('title')).strip() or 'Details')}**", ""]
             elif name == "doc-img-grid":
-                captions[end] = _s(a.get("caption")).strip()
-                owners.append(name)
-                counters.append(0)
-                out.append("")
+                out += [""] + _anchor_line(a, figures)
+                out += _grid_lines(a, [lines[j] for j in range(i + 1, end)], figures)
+                caption = re.sub(r"\s+", " ", _s(a.get("caption"))).strip()
+                out += ["", f"{_GRID_MARK}caption{_GRID_END} {caption}", ""] if caption else [""]
+                i = end + 1
+                continue
             i += 1
             continue
-        out.append(_inline_shortcodes(line))
+        out.append(_inline_shortcodes(line, figures))
         i += 1
-    return "\n".join(out)
+    return "\n".join(out), {anchor: label for anchor, label in figures.values()}
 
 
-def _inline_shortcodes(line: str) -> str:
-    if "[" not in line:
+def _inline_shortcodes(line: str, figures: Optional[Dict[str, Tuple[str, str]]] = None) -> str:
+    if "[" not in line and "@" not in line:
         return line
     parts = _CODE_SPAN.split(line)
     for k in range(0, len(parts), 2):   # the even parts are outside code spans
         part = parts[k]
-        if "[" not in part:
+        if "[" not in part and "@" not in part:
             continue
         part = _TOOLTIP.sub(lambda m: f"{m.group(2)} ({_alt(_s(_attrs(m.group(1)).get('tip')))})"
                             if _s(_attrs(m.group(1)).get("tip")) else m.group(2), part)
@@ -430,7 +588,12 @@ def _inline_shortcodes(line: str) -> str:
                 return _code_span(_s(a.get("text"))[:2000])
             return _code_span(_s(a.get("path"))[:2000])   # copy-link
 
-        parts[k] = _INLINE_TAG.sub(single, part)
+        part = _INLINE_TAG.sub(single, part)
+        part = _DOC_IMG.sub(lambda m: _doc_img_markdown(m.group(2)), part)
+        if figures and "@" in part:   # @fig-1 -> a link to the figure (a name no figure has stays as it is)
+            part = _FIG_REF.sub(lambda m: f"[{_alt(figures[m.group(1)][1])}](#{figures[m.group(1)][0]})"
+                                if m.group(1) in figures else m.group(0), part)
+        parts[k] = part
     return "".join(parts)
 
 
@@ -747,9 +910,9 @@ def _prepare_image(data: bytes) -> Optional[Tuple[bytes, int, int]]:
 # ------------------------------------------------------------------------------------------------ the styles
 
 def _styles(f: _Fonts) -> Dict[str, ParagraphStyle]:
-    base = ParagraphStyle("body", fontName=f.sans, fontSize=10, leading=14.5, textColor=_INK, spaceAfter=6)
+    base = ParagraphStyle("base", fontName=f.sans, fontSize=10, leading=14.5, textColor=_INK, spaceAfter=6)
     s = {
-        "body": base,
+        "body": ParagraphStyle("body", parent=base, alignment=TA_JUSTIFY),   # text in blocks, as in a printed report
         "title": ParagraphStyle("title", parent=base, fontName=f.bold, fontSize=22, leading=27, spaceAfter=4),
         "desc": ParagraphStyle("desc", parent=base, fontSize=11, leading=15.5, textColor=_MUTED, spaceAfter=4),
         "meta": ParagraphStyle("meta", parent=base, fontSize=8.5, leading=12, textColor=_MUTED, spaceAfter=2),
@@ -762,6 +925,8 @@ def _styles(f: _Fonts) -> Dict[str, ParagraphStyle]:
         "cell": ParagraphStyle("cell", parent=base, fontSize=9, leading=12, spaceAfter=0),
         "cellhead": ParagraphStyle("cellhead", parent=base, fontName=f.bold, fontSize=9, leading=12, spaceAfter=0),
         "missing": ParagraphStyle("missing", parent=base, textColor=_MUTED, alignment=TA_CENTER, fontSize=9),
+        "gridcaption": ParagraphStyle("gridcaption", parent=base, fontSize=9, leading=12.5, textColor=_MUTED,
+                                      alignment=TA_CENTER, spaceBefore=2, spaceAfter=10),
         "note": ParagraphStyle("note", parent=base, fontSize=8.5, leading=11.5, textColor=_MUTED, spaceAfter=2),
         "foot": ParagraphStyle("foot", parent=base, fontSize=8, textColor=_MUTED),
     }
@@ -780,6 +945,28 @@ class _Heading(Paragraph):
     outline_text = ""
 
 
+class _Caption(Paragraph):
+    """The caption of an image grid: kept on the page of its pictures."""
+
+
+class _Grid(KeepTogether):
+    """The pictures of an image grid."""
+
+
+class _Anchor(Flowable):
+    """Where a figure reference (@fig-1) jumps to: takes no room, kept with the figure after it."""
+
+    def __init__(self, name: str):
+        super().__init__()
+        self.name = name
+
+    def wrap(self, avail_width, avail_height):
+        return 0, 0
+
+    def draw(self):
+        self.canv.bookmarkHorizontal(self.name, 0, 0)
+
+
 class _NumberedCanvas(rl_canvas.Canvas):
     """Draws "page n of N" in the footer: N is only known once every page has been laid out."""
     footer_title = ""
@@ -788,13 +975,18 @@ class _NumberedCanvas(rl_canvas.Canvas):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._saved: List[dict] = []
+        self._first_page = self._doc.pageCounter
 
     def showPage(self):
         self._saved.append(dict(self.__dict__))
+        # the page is written only in save(), but bookmarks and links name the page they are on now ("Page<n>"):
+        # count it, or they would all point to the first page
+        self._doc.pageCounter += 1
         self._startPage()
 
     def save(self):
         total = len(self._saved)
+        self._doc.pageCounter = self._first_page   # the pages get those names as they are written
         for state in self._saved:
             self.__dict__.update(state)
             self._footer(total)
@@ -822,6 +1014,9 @@ class _Doc(BaseDocTemplate):
         super().__init__(*args, **kwargs)
         self._outline_last = -1
         self._outline_n = 0
+
+    def beforeDocument(self):
+        self.canv.showOutline()   # the viewer opens with the outline (the chapters) in its side panel
 
     def afterFlowable(self, flowable):
         if isinstance(flowable, _Heading) and flowable.outline_text:
@@ -851,10 +1046,13 @@ def _plain(children) -> str:
 
 
 class _Builder:
-    def __init__(self, fonts: _Fonts, styles: Dict[str, ParagraphStyle], loader: ImageLoader):
+    def __init__(self, fonts: _Fonts, styles: Dict[str, ParagraphStyle], loader: ImageLoader,
+                 names: Optional[Mapping[str, int]] = None):
         self.f = fonts
         self.st = styles
         self.loader = loader
+        self.names = _image_name_map(names or {})
+        self.anchors: Dict[str, str] = {}   # the figures a reference may jump to (set by render_report_pdf)
         self._images: Dict[int, Optional[Tuple[bytes, int, int]]] = {}
         self.body_style: Optional[ParagraphStyle] = None    # set while the notes at the end are converted
 
@@ -915,6 +1113,9 @@ class _Builder:
                 if re.match(r"^(https?://|mailto:)", href, re.I):
                     buf.append(f'<a href="{_xml_escape(href, {chr(34): "&quot;"})}" color="{_LINK}"><u>')
                     closers.append("</u></a>")
+                elif href.startswith("#") and href[1:] in self.anchors:   # a figure reference
+                    buf.append(f'<a href="{href}" color="{_LINK}">')
+                    closers.append("</a>")
                 else:
                     closers.append("")   # a page of the app, an anchor, img:<id>: just the words
             elif kind == "link_close":
@@ -923,9 +1124,12 @@ class _Builder:
                 src = (t.attrGet("src") or "").strip()
                 alt = _plain(t.children)
                 m = re.match(r"^img:(\d+)$", src)
-                if m and images:
+                image_id = int(m.group(1)) if m else _image_id_by_name(src, self.names)
+                if image_id is not None and images:
                     flush()
-                    parts.append(("image", int(m.group(1)), alt, t.attrGet("title") or ""))
+                    # the caption keeps its formatting and formulas
+                    caption = "".join(p[1] for p in self.inline(t.children, images=False))
+                    parts.append(("image", image_id, caption, t.attrGet("title") or ""))
                 elif re.match(r"^https?://", src, re.I):
                     # never fetched (a report must not make the server contact another site): shown as a link
                     buf.append(f'<a href="{_xml_escape(src, {chr(34): "&quot;"})}" color="{_LINK}">'
@@ -938,7 +1142,7 @@ class _Builder:
         return parts
 
     # ---- pictures
-    def image(self, image_id: int, alt: str, title: str) -> Flowable:
+    def _picture(self, image_id: int) -> Optional[Tuple[bytes, int, int]]:
         if image_id not in self._images:
             data = None
             try:
@@ -946,17 +1150,21 @@ class _Builder:
             except Exception:  # noqa: BLE001 - an unreadable file is a missing picture, not a failed report
                 data = None
             self._images[image_id] = _prepare_image(data) if data else None
-        prepared = self._images[image_id]
+        return self._images[image_id]
+
+    def image(self, image_id: int, alt: str, title: str) -> Flowable:
+        """`alt`: the caption as markup."""
+        prepared = self._picture(image_id)
         if prepared is None:
-            return self.para(f"[image not available{': ' + self.esc(alt) if alt else ''}]", self.st["missing"])
+            return self.para(f"[image not available{': ' + alt if alt.strip() else ''}]", self.st["missing"])
         data, w_px, h_px = prepared
         width, height = w_px * 0.75, h_px * 0.75          # 96 dpi
         scale = min(1.0, _CONTENT_W / width, (_CONTENT_H * 0.7) / height)
         img = Image(io.BytesIO(data), width=width * scale, height=height * scale)
         img.hAlign = "CENTER"
-        caption = alt or title
+        caption = alt if alt.strip() else self.esc(title)
         items: List[Flowable] = [Spacer(1, 3), img]
-        items.append(self.para(self.esc(caption), self.st["caption"]) if caption else Spacer(1, 8))
+        items.append(self.para(caption, self.st["caption"]) if caption.strip() else Spacer(1, 8))
         return KeepTogether(items)
 
     # ---- blocks
@@ -972,6 +1180,18 @@ class _Builder:
             done += 1
             if progress:
                 progress(min(done, total), total + 2)
+        # a grid's caption stays with its pictures, the anchor of a figure with the figure
+        for k in range(len(story) - 2, -1, -1):
+            if isinstance(story[k], _Grid) and isinstance(story[k + 1], _Caption):
+                story[k:k + 2] = [KeepTogether([story[k], story[k + 1]])]
+        for k in range(len(story) - 2, -1, -1):
+            if isinstance(story[k], _Anchor):
+                nxt = story[k + 1]
+                if isinstance(nxt, KeepTogether):   # into it: one more level of KeepTogether splits from a heading
+                    nxt._content.insert(0, story[k])
+                    del story[k]
+                else:
+                    story[k:k + 2] = [KeepTogether([story[k], nxt])]
         # a heading must not be left at the bottom of a page with its picture on the next
         for k in range(len(story) - 2, -1, -1):
             if isinstance(story[k], _Heading) and isinstance(story[k + 1], KeepTogether):
@@ -1040,8 +1260,93 @@ class _Builder:
             out += flows
         return out
 
+    def grid(self, images: List[tuple], cols: int, height: str) -> List[Flowable]:
+        """The images of an image grid side by side, like the page: `cols` to a row, each as wide as its column, or
+        (cols 0) all of one height (`height`: a % of the width or pixels), as many to a row as fit."""
+        gap = 6.0
+        max_h = _CONTENT_H * 0.45
+        cells = []   # (prepared or None, alt)
+        for _kind, image_id, alt, _title in images:
+            cells.append((self._picture(image_id), alt))
+
+        def picture(prepared, alt, w, h) -> Flowable:
+            if prepared is None:
+                return self.para(f"[image not available{': ' + alt if alt.strip() else ''}]", self.st["missing"])
+            return Image(io.BytesIO(prepared[0]), width=w, height=h)
+
+        def to_points(h: str) -> float:   # a % of the width, or pixels at 96 dpi
+            return _CONTENT_W * float(h[:-1]) / 100 if h.endswith("%") else float(h[:-2]) * 0.75
+
+        rows: List[List[Tuple[Flowable, float]]] = []
+        if cols:
+            cw = (_CONTENT_W - gap * (cols - 1)) / cols
+            cap_h = min(max_h, to_points(height)) if height else max_h
+            for k in range(0, len(cells), cols):
+                row = []
+                for prepared, alt in cells[k:k + cols]:
+                    if prepared is None:
+                        row.append((picture(None, alt, 0, 0), cw))
+                        continue
+                    _data, w_px, h_px = prepared
+                    scale = min(cw / w_px, cap_h / h_px)
+                    row.append((picture(prepared, alt, w_px * scale, h_px * scale), cw))
+                rows.append(row)
+        else:
+            target = max(12.0, min(to_points(height or "25%"), max_h))
+            row, used = [], 0.0
+            for prepared, alt in cells:
+                if prepared is None:
+                    w, flow = _CONTENT_W / 4, picture(None, alt, 0, 0)
+                else:
+                    _data, w_px, h_px = prepared
+                    h = target
+                    w = h * w_px / h_px
+                    if w > _CONTENT_W:   # wider than the page at that height: as wide as the page
+                        w, h = _CONTENT_W, _CONTENT_W * h_px / w_px
+                    flow = picture(prepared, alt, w, h)
+                if row and used + gap + w > _CONTENT_W:
+                    rows.append(row)
+                    row, used = [], 0.0
+                used += (gap if row else 0) + w
+                row.append((flow, w))
+            if row:
+                rows.append(row)
+
+        out: List[Flowable] = [Spacer(1, 3)]
+        for row in rows:
+            table = Table([[f for f, _w in row]], colWidths=[w + gap for _f, w in row])
+            table.setStyle(TableStyle([
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("LEFTPADDING", (0, 0), (-1, -1), gap / 2), ("RIGHTPADDING", (0, 0), (-1, -1), gap / 2),
+                ("TOPPADDING", (0, 0), (-1, -1), gap / 2), ("BOTTOMPADDING", (0, 0), (-1, -1), gap / 2),
+            ]))
+            table.hAlign = "CENTER"
+            out.append(table)
+        out.append(Spacer(1, 4))
+        return [_Grid(out)]
+
     def paragraph(self, children, style: ParagraphStyle) -> List[Flowable]:
         out: List[Flowable] = []
+        first = children[0] if children else None
+        text = first.content if first is not None and first.type == "text" else ""
+        if text.startswith(_GRID_MARK):
+            anchor = _ANCHOR_RE.match(text)
+            if anchor and len(children) == 1:
+                return [_Anchor(anchor.group(1))]
+            cap = _CAPTION_RE.match(text)
+            if cap:   # the caption of an image grid
+                first.content = text[cap.end():]
+                markup = "".join(p[1] for p in self.inline(children, images=False))
+                return [self.para(markup, self.st["gridcaption"], cls=_Caption)] if markup.strip() else []
+        grid = _GRID_RE.match(text) if text else None
+        if grid:   # the images of an image grid (expand_shortcodes)
+            first.content = first.content[grid.end():]
+            parts = self.inline(children)
+            images = [p for p in parts if p[0] == "image"]
+            if images:
+                out += self.grid(images, int(grid.group(1)), grid.group(2) or "")
+            out += [self.para(p[1], style) for p in parts if p[0] == "text" and p[1].strip()]
+            return out
         for part in self.inline(children):
             if part[0] == "text":
                 if part[1].strip():
@@ -1184,7 +1489,7 @@ def render_report_pdf(
     left behind and the exception goes on."""
     fonts = _load_fonts(font_dir, family)
     styles = _styles(fonts)
-    builder = _Builder(fonts, styles, doc.image_loader)
+    builder = _Builder(fonts, styles, doc.image_loader, doc.image_names)
     title = fonts.clean(doc.title or "Report").strip() or "Report"
 
     story: List[Flowable] = []
@@ -1205,7 +1510,7 @@ def render_report_pdf(
         story.append(builder.para(line, styles["meta"]))
     story.append(HRFlowable(width="100%", thickness=0.8, color=_RULE, spaceBefore=8, spaceAfter=10))
 
-    source = expand_shortcodes(doc.markdown or "")
+    source, builder.anchors = _expand(doc.markdown or "")
     tokens = _md().parse(source)
     if progress:
         progress(0, sum(1 for t in tokens if t.level == 0 and t.nesting >= 0) + 2)
@@ -1214,10 +1519,13 @@ def render_report_pdf(
 
     if doc.attachments:
         story.append(builder.para("Attachments", styles["h2"], cls=_Heading))
-        story[-1].outline_level, story[-1].outline_text = 1, "Attachments"
+        story[-1].outline_level, story[-1].outline_text = 0, "Attachments"
         items = []
         for att in doc.attachments:
-            text = f"<b>{_xml_escape(fonts.clean(att.filename))}</b> ({_fmt_size(att.size)})"
+            # a link to the file by its name: it opens when the PDF sits in the folder of the attachments
+            href = _xml_escape(quote(att.filename, safe=""), {'"': "&quot;"})
+            text = (f'<a href="{href}" color="{_LINK}"><b>{_xml_escape(fonts.clean(att.filename))}</b></a>'
+                    f" ({_fmt_size(att.size)})")
             if att.description:
                 text += " \u2013 " + _xml_escape(fonts.clean(att.description))
             items.append(ListItem(builder.para(text, styles["body"]), spaceAfter=2))

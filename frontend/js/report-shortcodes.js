@@ -19,12 +19,49 @@
 // Block shortcodes with content (parent -> children):
 //   doc-tabs -> doc-tab, doc-accordion -> doc-accordion-item, doc-steps -> doc-step,
 //   doc-details, doc-img-grid, doc-file-tree (its content is an indented list, not markdown)
-// Block shortcode without content: doc-img (= doc-image)
+// A block shortcode with content may also be written on one line, as the Grav pages did:
+//   [doc-img-grid caption="..."] ![a](img:1) ![b](img:2) [/doc-img-grid]
+// Block shortcode without content: doc-img (= doc-image); inside a line of text it is an inline picture
 // Inline: doc-badge, doc-kbd, doc-copy, copy-link, doc-tooltip
+// Figure references: @fig-1 is a link to the [doc-img] / [doc-img-grid] with id=fig-1; it reads as the bold label its
+// caption starts with (**Obr. 1:** -> "Obr. 1"), or else the figure's number. A name no figure has stays text.
+//
+// An image is one uploaded to the report: img:12 (or 12), or the file name it was uploaded with (kaptorga.jpg, also
+// written as a path ending in it, as in the Grav pages), when renderMarkdown() was given the report's images.
 
 export const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const REPORT_IMAGE_ID = /^(?:img:)?(\d+)$/;
+
+// The key an uploaded image is found by from its file name (see imageNameMap)
+const nameKey = (name) => String(name).normalize("NFC").toLowerCase();
+
+// file name -> image id, for env.reportImageNames, from the report's images ({ id, filename }); the newest upload of
+// a name wins
+export function imageNameMap(images) {
+  const map = new Map();
+  for (const im of [...(images || [])].sort((a, b) => a.id - b.id)) {
+    if (im && Number.isInteger(im.id) && typeof im.filename === "string" && im.filename) map.set(nameKey(im.filename), String(im.id));
+  }
+  return map;
+}
+
+// The id of the uploaded image a src that is a file name (or a path ending in one) refers to, or "". An address
+// (https:, data:, //host) is never a file name.
+export function imageIdByName(src, env) {
+  const names = env && env.reportImageNames;
+  const s = str(src).trim();
+  if (!names || !names.size || !s || /^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith("//")) return "";
+  let name = s.split(/[?#]/)[0].split("/").pop();
+  try { name = decodeURIComponent(name); } catch { /* not percent-encoded: as written */ }
+  return name ? names.get(nameKey(name)) || "" : "";
+}
+
+// img:12, 12 or the file name of an uploaded image -> its id, or ""
+const reportImageId = (src, env) => {
+  const m = REPORT_IMAGE_ID.exec(str(src).trim());
+  return m ? m[1] : imageIdByName(src, env);
+};
 
 // ------------------------------------------------------------------------------------------------ values
 
@@ -131,8 +168,8 @@ const DEFS = {
   "doc-details": { kind: "container" },
   "doc-img-grid": { kind: "container" },
   "doc-file-tree": { kind: "raw" },
-  "doc-img": { kind: "leaf" },
-  "doc-image": { kind: "leaf" },
+  "doc-img": { kind: "leaf", inline: true }, // alone on its line a figure, in a line of text an inline picture
+  "doc-image": { kind: "leaf", inline: true },
   "doc-badge": { kind: "inline" },
   "doc-kbd": { kind: "inline" },
   "doc-copy": { kind: "inline" },
@@ -140,6 +177,51 @@ const DEFS = {
   "doc-tooltip": { kind: "inline-container" },
 };
 const hasDef = (name) => Object.prototype.hasOwnProperty.call(DEFS, name);
+
+// ------------------------------------------------------------------------------------- figure references
+
+const CAPTION_LABEL = /^\s*\*\*(.+?)\*\*/;
+const FIG_ID = /[A-Za-z0-9_-]{1,60}/y;
+
+// What a reference to a figure reads (the same rule as the PDF, backend/app/helpers/report_pdf.py)
+export function figureLabel(caption, number) {
+  const m = CAPTION_LABEL.exec(str(caption));
+  const label = m ? m[1].replace(/[\s:.]+$/, "").trim() : "";
+  return label || String(number);
+}
+
+// After the blocks are parsed, before their text: the figures a reference can point to (env.figures: id -> label).
+// A figure is a [doc-img] on a line of its own or a [doc-img-grid]; all count for the numbers.
+function collectFigures(state) {
+  const figures = new Map();
+  let number = 0;
+  for (const t of state.tokens) {
+    const isFigure = (t.type === "shortcode_leaf" && (t.meta.name === "doc-img" || t.meta.name === "doc-image"))
+      || (t.type === "shortcode_open" && t.meta.name === "doc-img-grid");
+    if (!isFigure) continue;
+    number++;
+    const anchor = anchorId(t.meta.attrs.id);
+    const id = anchor.slice(3);
+    if (anchor && !figures.has(id)) figures.set(id, { anchor, label: figureLabel(t.meta.attrs.caption, number) });
+  }
+  state.env.figures = figures;
+}
+
+function figureRef(state, silent) {
+  const src = state.src;
+  const pos = state.pos;
+  if (src.charCodeAt(pos) !== 0x40 /* @ */) return false;
+  if (pos > 0 && /[\w@]/.test(src[pos - 1])) return false; // a@fig-1 (an address) is not a reference
+  if (state.linkLevel > 0) return false; // the words of a link: no link inside it
+  const figures = state.env && state.env.figures;
+  if (!figures || !figures.size) return false;
+  FIG_ID.lastIndex = pos + 1;
+  const m = FIG_ID.exec(src);
+  if (!m || !figures.has(m[0])) return false;
+  if (!silent) state.push("figure_ref", "a", 0).meta = figures.get(m[0]);
+  state.pos = pos + 1 + m[0].length;
+  return true;
+}
 
 // ------------------------------------------------------------------------------------------ block rule
 
@@ -156,10 +238,36 @@ function shortcodeBlock(state, startLine, endLine, silent) {
   const stack = env.__scStack || (env.__scStack = []);
   if (def.parent && stack[stack.length - 1] !== def.parent) return false;
 
-  // the opening tag may run over several lines; nothing but spaces may follow it on its last line
+  // the opening tag may run over several lines; nothing but spaces may follow it on its last line, unless the
+  // shortcode is written on one line: [name ...] content [/name]
   let openEnd = startLine;
   while (openEnd < endLine - 1 && state.eMarks[openEnd] < tag.end) openEnd++;
-  if (state.src.slice(tag.end, state.eMarks[openEnd]).trim() !== "") return false;
+  const rest = state.src.slice(tag.end, state.eMarks[openEnd]);
+  if (rest.trim() !== "") {
+    if (def.kind !== "container") return false;
+    const content = oneLineContent(rest, tag.name);
+    if (content == null) return false;
+    if (silent) return true;
+    const meta = { name: tag.name, attrs: tag.attrs, id: `sc-${(env.__scN = (env.__scN || 0) + 1)}` };
+    const open = state.push("shortcode_open", "div", 1);
+    open.block = true;
+    open.map = [startLine, openEnd + 1];
+    open.meta = meta;
+    const openIndex = state.tokens.length - 1;
+    // the content is parsed as markdown of its own, its blocks placed inside this one
+    const inner = [];
+    stack.push(tag.name);
+    state.md.block.parse(content.trim(), state.md, env, inner);
+    stack.pop();
+    for (const t of inner) {
+      t.level += state.level;
+      if (t.map) t.map = [startLine, openEnd + 1];
+    }
+    state.tokens.push(...inner);
+    finishContainer(state, open, openIndex, meta, tag.name);
+    state.line = openEnd + 1;
+    return true;
+  }
 
   if (def.kind === "leaf") {
     if (silent) return true;
@@ -217,22 +325,40 @@ function shortcodeBlock(state, startLine, endLine, silent) {
   state.parentType = oldParent;
   state.lineMax = oldMax;
 
-  // the children (tabs of a tab group, ...) know their place and their parent's attributes
+  finishContainer(state, open, openIndex, meta, tag.name);
+  state.line = closeLine + 1;
+  return true;
+}
+
+// The children (tabs of a tab group, ...) get their place and their parent's attributes; then the closing token.
+function finishContainer(state, open, openIndex, meta, name) {
   meta.kids = [];
   for (let i = openIndex + 1; i < state.tokens.length; i++) {
     const t = state.tokens[i];
-    if (t.type === "shortcode_open" && t.level === open.level + 1 && DEFS[t.meta.name].parent === tag.name) {
+    if (t.type === "shortcode_open" && t.level === open.level + 1 && DEFS[t.meta.name].parent === name) {
       t.meta.index = meta.kids.length;
       t.meta.parent = meta;
       meta.kids.push(t.meta);
     }
   }
-
   const close = state.push("shortcode_close", "div", -1);
   close.block = true;
   close.meta = meta;
-  state.line = closeLine + 1;
-  return true;
+}
+
+// What is between `[name ...]` and its `[/name]` when the shortcode is written on one line (`rest`: the line after
+// the opening tag), or null when the line does not end with the tag that closes it (tags of the same name inside
+// are counted).
+function oneLineContent(rest, name) {
+  let depth = 1;
+  for (let i = rest.indexOf("["); i !== -1; i = rest.indexOf("[", i + 1)) {
+    const t = parseTag(rest, i, rest.length);
+    if (!t || t.name !== name) continue;
+    if (!t.closing) { depth++; i = t.end - 1; continue; }
+    if (--depth === 0) return rest.slice(t.end).trim() === "" ? rest.slice(0, i) : null;
+    i = t.end - 1;
+  }
+  return null;
 }
 
 // ----------------------------------------------------------------------------------------- inline rule
@@ -244,11 +370,11 @@ function shortcodeInline(state, silent) {
   const tag = parseTag(src, pos, state.posMax);
   if (!tag || tag.closing || !hasDef(tag.name)) return false;
   const def = DEFS[tag.name];
-  if (def.kind !== "inline" && def.kind !== "inline-container") return false;
+  if (def.kind !== "inline" && def.kind !== "inline-container" && !def.inline) return false;
   const env = state.env;
   const meta = { name: tag.name, attrs: tag.attrs, id: `sc-${(env.__scN = (env.__scN || 0) + 1)}` };
 
-  if (def.kind === "inline") {
+  if (def.kind !== "inline-container") {
     if (!silent) state.push("shortcode_inline", "span", 0).meta = meta;
     state.pos = tag.end;
     return true;
@@ -277,24 +403,28 @@ const lineAttr = (token) => {
   return line == null ? "" : ` data-line="${escapeHtml(line)}"`;
 };
 
+// [doc-img]: a <figure> when it is a block, a <span> when it sits in a line of text (`token` is null then)
 function imageHtml(attrs, md, env, token) {
+  const inline = !token;
   const src = str(attrs.src).trim();
   const caption = str(attrs.caption);
   const alt = str(attrs.alt) || caption;
-  const m = REPORT_IMAGE_ID.exec(src);
+  const imageId = reportImageId(src, env);
   const id = anchorId(attrs.id);
-  const classes = ["doc-image", classList(attrs.classes)].filter(Boolean).join(" ");
+  const classes = ["doc-image", inline ? "doc-image-inline" : "", classList(attrs.classes)].filter(Boolean).join(" ");
   const idAttr = id ? ` id="${id}"` : "";
-  if (!m) {
+  const [tagName, capTag, end] = inline ? ["span", "span", ""] : ["figure", "figcaption", "\n"];
+  const open = `<${tagName}${idAttr} class="${classes}"${inline ? "" : lineAttr(token)}>`;
+  if (!imageId) {
     // only the images uploaded to the report are shown: an address would make the reader's browser contact that site
-    return `<figure${idAttr} class="${classes}"${lineAttr(token)}><span class="doc-image-missing" title="Only images uploaded to the report are shown">[image: ${escapeHtml(alt || src)}]</span></figure>\n`;
+    return `${open}<span class="doc-image-missing" title="Only images uploaded to the report are shown">[image: ${escapeHtml(alt || src)}]</span></${tagName}>${end}`;
   }
   const imgClasses = ["doc-image-img", flag(attrs.border) ? "doc-image-border" : "", flag(attrs.shadow) ? "doc-image-shadow" : ""].filter(Boolean).join(" ");
   const width = cssLength(attrs.width);
-  const img = `<img data-report-image="${m[1]}" alt="${escapeHtml(alt)}" class="${imgClasses}"${width ? ` style="max-width: ${width}"` : ""} loading="lazy">`;
+  const img = `<img data-report-image="${imageId}" alt="${escapeHtml(alt)}" class="${imgClasses}"${width ? ` style="max-width: ${width}"` : ""} loading="lazy">`;
   const body = flag(attrs.lightbox) ? `<span class="doc-image-lightbox" data-sc-lightbox role="button" tabindex="0" aria-label="Enlarge image">${img}</span>` : img;
-  const cap = caption ? `<figcaption class="doc-caption">${md.renderInline(caption, env)}</figcaption>` : "";
-  return `<figure${idAttr} class="${classes}"${lineAttr(token)}>${body}${cap}</figure>\n`;
+  const cap = caption ? `<${capTag} class="doc-caption">${md.renderInline(caption, env)}</${capTag}>` : "";
+  return `${open}${body}${cap}</${tagName}>${end}`;
 }
 
 function parseFileTree(text) {
@@ -334,9 +464,12 @@ function fileTreeItem(item) {
     + "</li>";
 }
 
-function inlineHtml(meta) {
+function inlineHtml(meta, md, env) {
   const a = meta.attrs;
   switch (meta.name) {
+    case "doc-img":
+    case "doc-image":
+      return imageHtml(a, md, env, null);
     case "doc-badge": {
       const color = word(a.color, "default");
       const cls = ["doc-badge", str(a.style) === "outline" ? "doc-badge-outline" : "", color !== "default" ? `doc-badge-${color}` : "", str(a.size) === "sm" ? "doc-badge-sm" : "", classList(a.classes)].filter(Boolean).join(" ");
@@ -409,7 +542,10 @@ function openHtml(token, md, env) {
       const h = str(a.height, "25%").trim();
       const height = /^\d+(\.\d+)?%$/.test(h) ? `${h.slice(0, -1)}cqw` : /^\d+(\.\d+)?$/.test(h) ? `${h}px` : cssLength(h) || "25cqw";
       const gid = anchorId(a.id);
-      return `<figure class="doc-img-grid"${gid ? ` id="${gid}"` : ""} style="--sc-h: ${height}"${line}><div class="doc-flex-container">\n`;
+      // columns=N: N images in a row, each as wide as its column (height only when one is given)
+      const cols = intIn(a.columns, 1, 12, 0);
+      const style = cols ? `--sc-cols: ${cols}${a.height !== undefined ? `; --sc-h: ${height}; --sc-w: auto` : ""}` : `--sc-h: ${height}`;
+      return `<figure class="doc-img-grid"${gid ? ` id="${gid}"` : ""} style="${style}"${line}><div class="doc-flex-container${cols ? " doc-grid-cols" : ""}">\n`;
     }
     default:
       return "";
@@ -437,6 +573,8 @@ function closeHtml(token, md, env) {
 export function shortcodePlugin(md) {
   md.block.ruler.before("fence", "shortcode", shortcodeBlock, { alt: ["paragraph", "reference", "blockquote", "list"] });
   md.inline.ruler.before("link", "shortcode_inline", shortcodeInline);
+  md.inline.ruler.before("link", "figure_ref", figureRef);
+  md.core.ruler.before("inline", "figures", collectFigures);
 
   const r = md.renderer.rules;
   r.shortcode_open = (tokens, i, _o, env) => openHtml(tokens[i], md, env);
@@ -446,7 +584,11 @@ export function shortcodePlugin(md) {
     const token = tokens[i];
     return `<div class="doc-file-tree"${lineAttr(token)}><ul class="doc-file-tree-list" role="tree">${parseFileTree(token.content).map(fileTreeItem).join("")}</ul></div>\n`;
   };
-  r.shortcode_inline = (tokens, i) => inlineHtml(tokens[i].meta);
+  r.shortcode_inline = (tokens, i, _o, env) => inlineHtml(tokens[i].meta, md, env);
+  r.figure_ref = (tokens, i) => {
+    const { anchor, label } = tokens[i].meta;
+    return `<a href="#${anchor}" class="fig-ref" data-target="${anchor}">${escapeHtml(label)}</a>`;
+  };
   r.shortcode_inline_open = (tokens, i) => {
     const { attrs: a } = tokens[i].meta;
     const cls = ["doc-tooltip", `doc-tooltip-${word(a.style, "underline")}`, classList(a.classes)].filter(Boolean).join(" ");

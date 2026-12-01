@@ -175,6 +175,56 @@ test("the editor's source lines are kept on shortcode blocks", () => {
   assert.doesNotMatch(renderMarkdown('[doc-details title="D"]\nx\n[/doc-details]'), /data-line/);
 });
 
+test("a shortcode with content on one line (as the Grav pages wrote it)", () => {
+  const html = renderMarkdown('[doc-img-grid columns=2 caption="**Obr. 1:** Vzorky."] ![a](img:1) ![b](img:2) [/doc-img-grid]', { sourceLines: true });
+  assert.match(html, /^<figure class="doc-img-grid" style="--sc-cols: 2" data-line="0"><div class="doc-flex-container doc-grid-cols">/);
+  assert.match(html, /<p data-line="0"><img data-report-image="1" alt="a" loading="lazy"> <img data-report-image="2"/);
+  assert.match(html, /<figcaption class="doc-caption"><strong>Obr. 1:<\/strong> Vzorky.<\/figcaption><\/figure>/);
+  assert.match(renderMarkdown('[doc-details title="D"] **x** [/doc-details]'), /<details class="doc-details">.*<p><strong>x<\/strong><\/p>\n<\/div><\/details>/s);
+  assert.equal((renderMarkdown('[doc-img-grid] [doc-img-grid] ![a](img:1) [/doc-img-grid] [/doc-img-grid]').match(/<figure class="doc-img-grid"/g) || []).length, 2);
+  // not closed at the end of the line: plain text
+  for (const text of ['[doc-details] a [/doc-details] b', '[doc-details] a [/doc-details] [doc-details] b [/doc-details]', '[doc-details] a']) {
+    assert.doesNotMatch(renderMarkdown(text), /<details/, text);
+  }
+  assert.match(renderMarkdown('[doc-img-grid height=30%] ![a](img:1) [/doc-img-grid]'), /style="--sc-h: 30cqw"/);
+  assert.match(renderMarkdown('[doc-img-grid columns=3 height=100]\n![a](img:1)\n[/doc-img-grid]'), /style="--sc-cols: 3; --sc-h: 100px; --sc-w: auto"/);
+});
+
+test("the notes are listed once, at the end, not under the captions of images", () => {
+  const html = renderMarkdown('Text[^1].\n\n[doc-img-grid caption="Grid[^1]"] ![a](img:1) [/doc-img-grid]\n\n[doc-img src="img:2" caption="Fig"]\n\nLine [doc-img src="img:3" caption="in line"] end.\n\n[^1]: one\n');
+  assert.equal((html.match(/<section class="footnotes">/g) || []).length, 1);
+  assert.match(html, /<figcaption class="doc-caption">Grid<sup class="footnote-ref"><a href="#fn1"[^>]*>\[1\]<\/a><\/sup><\/figcaption><\/figure>/);
+  assert.match(html, /<section class="footnotes">[\s\S]*<li id="fn1" class="footnote-item"><p>one /);
+  assert.match(html, /<\/section>\n$/);
+});
+
+test("figure references: @id links to the figure, read as its caption's label or its number", () => {
+  const html = renderMarkdown('See @fig-1, @two, @none, a@fig-1, `@fig-1`, [@fig-1](https://x.cz).\n\n[doc-img-grid id=fig-1 caption="**Obr. 1:** Grid"] ![a](img:1) [/doc-img-grid]\n\n[doc-img src=2 id=two]\n\n[doc-img src=3 id=three caption="**Fig. 3.**"]\n\nBack to @fig-1 and @three.');
+  assert.match(html, /^<p>See <a href="#sc-fig-1" class="fig-ref" data-target="sc-fig-1">Obr. 1<\/a>, <a href="#sc-two" class="fig-ref" data-target="sc-two">2<\/a>, @none, a@fig-1, <code>@fig-1<\/code>, <a href="https:\/\/x.cz"[^>]*>@fig-1<\/a>.<\/p>/);
+  assert.match(html, /Back to <a href="#sc-fig-1"[^>]*>Obr. 1<\/a> and <a href="#sc-three"[^>]*>Fig. 3<\/a>/);
+  assert.match(html, /<figure class="doc-img-grid" id="sc-fig-1"/);
+  assert.equal(renderMarkdown("@fig-1 alone"), "<p>@fig-1 alone</p>\n");
+});
+
+test("an uploaded image may be given by its file name", () => {
+  const images = [{ id: 4, filename: "kaptorga_vzorek.jpg" }, { id: 5, filename: "Řetízek.JPG" }, { id: 9, filename: "KAPTORGA_vzorek.jpg" }];
+  const html = renderMarkdown('![k](kaptorga_vzorek.jpg) ![r](/user/pages/03.v3/řetízek.jpg) ![n](nothing.png) ![x](https://e.example/Řetízek.JPG)\n\n[doc-image src="./řetízek.jpg"]\n', { images });
+  assert.match(html, /<img data-report-image="9" alt="k"/); // the newest upload of a name
+  assert.match(html, /<img data-report-image="5" alt="r"/);
+  assert.match(html, /\[image: n\]/);
+  assert.match(html, /<a href="https:\/\/e\.example[^>]*>\[image: x\]/);
+  assert.match(html, /<figure class="doc-image"><img data-report-image="5"/);
+  // without the list of images (or for a link) a file name is nothing
+  assert.match(renderMarkdown("![k](kaptorga_vzorek.jpg)"), /\[image: k\]/);
+  assert.equal(renderMarkdown("[k](kaptorga_vzorek.jpg)", { images }), "<p><a>k</a></p>\n");
+});
+
+test("doc-img in a line of text is an inline picture", () => {
+  const html = renderMarkdown('Text [doc-image src="img:3" caption="*c*" lightbox] and [doc-img src="x.png"] more');
+  assert.match(html, /^<p>Text <span class="doc-image doc-image-inline"><span class="doc-image-lightbox"[^>]*><img data-report-image="3" alt="\*c\*" class="doc-image-img" loading="lazy"><\/span><span class="doc-caption"><em>c<\/em><\/span><\/span> and /);
+  assert.match(html, /<span class="doc-image doc-image-inline"><span class="doc-image-missing"[^>]*>\[image: x.png\]<\/span><\/span> more<\/p>/);
+});
+
 test("a tag over several lines, and values with a ] in them", () => {
   const html = renderMarkdown('[doc-details\n  title="A [b] c"\n  open]\nbody\n[/doc-details]\n');
   assert.match(html, /<span>A \[b\] c<\/span>/);

@@ -656,6 +656,8 @@ class ReportRead(BaseModel):
     updated_at: Optional[str] = None
     updated_by_name: Optional[str] = None
     attachments: List[AttachmentRead] = []
+    # the images uploaded for the text: the page finds an image the text gives by its file name among them
+    images: List[ReportImageRead] = []
     # False for a share link that does not allow downloads (the list is shown, the files cannot be taken)
     can_download: bool = True
 

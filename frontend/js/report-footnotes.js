@@ -128,6 +128,9 @@ function footnoteInline(state, silent) {
 
 // After the text is parsed: take the definitions out of the flow of the text and put the list of the notes at its end.
 function footnoteTail(state) {
+  // md.renderInline() (the caption of a [doc-img] or [doc-img-grid]) shares the text's env: the list belongs at the
+  // end of the text, not under every caption
+  if (state.inlineMode) return;
   const env = state.env;
   if (!env.footnotes || !env.footnotes.list || !env.footnotes.list.length) {
     // definitions nothing refers to are not shown

@@ -21,6 +21,7 @@ def png(size=(40, 30), colour=(30, 120, 200)) -> bytes:
 
 
 def render(tmp_path, markdown, images=None, **fields):
+    fields.setdefault("image_names", {})
     doc = report_pdf.ReportDocument(
         title=fields.pop("title", "Scan"), markdown=markdown, image_loader=lambda i: (images or {}).get(i), **fields)
     out = tmp_path / "r.pdf"
@@ -70,6 +71,79 @@ class TestRenderer:
                               images={1: png(), 3: b"not used"})
         assert "Blue" in text and "[image not available: gone]" in text and "[image: out]" in text
         assert sum(len(p.images) for p in reader.pages) == 1
+
+    def test_an_image_by_its_file_name(self, tmp_path):
+        names = {"kaptorga_vzorek.jpg": 1, "Řetízek.PNG": 2, "old.png": 3, "new.png": 4}
+        md = ("![a](kaptorga_vzorek.jpg)\n\n![b](/user/pages/03.v3/%C5%99et%C3%ADzek.png)\n\n"
+              "[doc-img src=\"kaptorga_vzorek.jpg\" caption=\"Fig\"]\n\n![c](nothing.png) ![d](https://x.example/old.png)\n")
+        reader, text = render(tmp_path, md, images={1: png(), 2: png(colour=(200, 0, 0))}, image_names=names)
+        assert sum(len(p.images) for p in reader.pages) == 2    # (the same picture twice is embedded once)
+        assert "[image: c]" in text and "[image: d]" in text and "Fig" in text
+        assert report_pdf._image_id_by_name("NEW.png", report_pdf._image_name_map({"new.png": 4, "New.png": 9})) == 9
+
+    def test_one_line_shortcodes_and_image_grids(self):
+        md = ('[doc-img-grid columns=2 caption="**Obr. 1:** Vzorky."] ![k](k.jpg) [doc-img src=7] [/doc-img-grid]\n\n'
+              '[doc-details title="D"] inside [/doc-details]\n\n'
+              '[doc-details] a [/doc-details] [doc-details] b [/doc-details]\n\n'
+              '```\n[doc-details title="code"] x [/doc-details]\n```\n'
+              '[doc-img-grid height=120]\n![a](img:1)\nwords\n[/doc-img-grid]\n')
+        out = report_pdf.expand_shortcodes(md + "\ue000grid:3:1%\ue001 smuggled")
+        assert "\ue000grid:2:\ue001 ![k](k.jpg) ![](img:7)" in out and "\ue000caption\ue001 **Obr. 1:** Vzorky." in out
+        assert "**D**" in out and "\ninside\n" in out
+        assert "[doc-details] a [/doc-details] [doc-details] b [/doc-details]" in out   # not one shortcode: text
+        assert '[doc-details title="code"] x [/doc-details]' in out                   # in a code block: untouched
+        assert "\ue000grid:0:120px\ue001 ![a](img:1)" in out and "\nwords\n" in out
+        assert "\ue000grid:3" not in out and "grid:3:1% smuggled" in out   # a mark in the text is taken out
+
+    def test_the_images_of_a_grid_are_side_by_side(self, tmp_path):
+        md = '[doc-img-grid columns=2 caption="Both"] ![a](img:1) ![b](img:2) [/doc-img-grid]\n'
+        reader, text = render(tmp_path, md, images={1: png((400, 300)), 2: png((200, 400), (200, 0, 0))})
+        assert sum(len(p.images) for p in reader.pages) == 2 and "Both" in text
+        assert "a\n" not in text and "[doc-img-grid" not in text    # no caption under each picture, no tag left
+
+    def test_body_text_is_justified_and_captions_keep_formulas(self, tmp_path):
+        styles = report_pdf._styles(report_pdf._load_fonts(None))
+        assert styles["body"].alignment == report_pdf.TA_JUSTIFY and styles["cell"].alignment != report_pdf.TA_JUSTIFY
+        assert styles["gridcaption"].alignment == report_pdf.TA_CENTER
+        md = ('![Řez 5 $\\mu$m](img:1)\n\n[doc-img src=2 caption="Pór **5 $\\mu$m**"]\n\n'
+              '[doc-img-grid caption="**Obr. 1:** 5 $\\mu$m"]\n![a](img:1)\n[/doc-img-grid]\n')
+        _, text = render(tmp_path, md, images={1: png(), 2: png(colour=(200, 0, 0))})
+        assert "Řez 5 μm" in text and "Pór 5 μm" in text and "Obr. 1: 5 μm" in text and "\\mu" not in text
+
+    def test_a_grid_and_its_caption_stay_on_one_page(self, tmp_path):
+        filler = "\n\n".join(["Lorem ipsum dolor sit amet, consectetur adipiscing elit. " * 12] * 8)
+        md = filler + '\n\n[doc-img-grid caption="The caption"]\n![a](img:1)\n[/doc-img-grid]\n'
+        reader, _ = render(tmp_path, md, images={1: png((800, 600))})
+        page = next(p for p in reader.pages if p.images)
+        assert "The caption" in page.extract_text()
+
+    def test_figure_references_link_to_their_figure(self, tmp_path):
+        filler = "\n\n".join(["Lorem ipsum dolor sit amet, consectetur adipiscing elit. " * 12] * 9)
+        md = ("See @fig-1 and @two, not @none nor a@fig-1 or `@fig-1`.\n\n" + filler +
+              '\n\n[doc-img-grid id=fig-1 caption="**Obr. 1:** Grid"]\n![a](img:1)\n[/doc-img-grid]\n\n'
+              '[doc-img src=2 id=two]\n')
+        out = report_pdf.expand_shortcodes(md)
+        assert "See [Obr. 1](#sc-fig-1) and [2](#sc-two), not @none nor a@fig-1 or `@fig-1`." in out
+        reader, text = render(tmp_path, md, images={1: png(), 2: png(colour=(200, 0, 0))})
+        assert "See Obr. 1 and 2, not @none" in text
+        pages = {p.indirect_reference.idnum: n for n, p in enumerate(reader.pages)}
+        targets = [pages[a.get_object()["/Dest"][0].idnum] for a in reader.pages[0].get("/Annots", [])
+                   if "/Dest" in a.get_object()]
+        figure_page = next(n for n, p in enumerate(reader.pages) if p.images)
+        assert targets and targets[0] == figure_page > 0
+
+    def test_the_outline_opens_and_points_to_the_pages_of_the_headings(self, tmp_path):
+        md = "# One\n\n" + "text\n\n" * 80 + "# Two\n\n" + "text\n\n" * 80 + "# Three\n"
+        reader, _ = render(tmp_path, md, attachments=[report_pdf.Attachment("a.zip", 10)])
+        assert reader.trailer["/Root"]["/PageMode"] == "/UseOutlines"
+        pages = [reader.get_destination_page_number(o) for o in reader.outline]
+        assert [o.title for o in reader.outline] == ["Scan", "One", "Two", "Three", "Attachments"]
+        assert pages[0] == pages[1] == 0 and pages[1] < pages[2] < pages[3] <= pages[4]   # (before the fix: all 0)
+
+    def test_attachments_link_to_their_files(self, tmp_path):
+        reader, _ = render(tmp_path, "x", attachments=[report_pdf.Attachment("řez 1#a.zip", 10), report_pdf.Attachment("b.pdf", 5)])
+        uris = [a.get_object()["/A"]["/URI"] for p in reader.pages for a in p.get("/Annots", []) if "/A" in a.get_object()]
+        assert uris == ["%C5%99ez%201%23a.zip", "b.pdf"]
 
     def test_a_file_that_is_not_an_image_is_a_missing_image(self, tmp_path):
         _, text = render(tmp_path, "![x](img:1)", images={1: b"GIF89a but not really"})
