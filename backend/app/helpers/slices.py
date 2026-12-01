@@ -189,6 +189,38 @@ def _decompress_raw_deflate_prefix(data: bytes | memoryview, max_length: int) ->
     return dobj.decompress(data, max_length)
 
 
+# ----------------------------------------------------------------------- plans
+
+
+def _aligned_axes(du: np.ndarray, dv: np.ndarray) -> Optional[Tuple[int, int, int]]:
+    """(axis of the columns, axis of the rows, the third axis) for a plane whose columns and rows each step along one
+    axis of the volume (an axis-aligned plane, at any zoom or flip), else None."""
+    ku = [k for k in range(3) if du[k] != 0]
+    kv = [k for k in range(3) if dv[k] != 0]
+    if len(ku) != 1 or len(kv) != 1 or ku[0] == kv[0]:
+        return None
+    return ku[0], kv[0], 3 - ku[0] - kv[0]
+
+
+def _axis_blocks(base: float, step: float, n: int, dim: int, bs: int, exact: bool) -> Tuple[np.ndarray, np.ndarray]:
+    """Along one axis of an axis-aligned plane, positions base + t * step (t < n): the block indices they read
+    from and, for each, how many positions read from it, as plan_plane counts it per pixel (the same tolerances)."""
+    p = base + np.arange(n, dtype=np.float64) * step
+    p = p[(p >= -0.5 - 1e-6) & (p < dim - 0.5 + 1e-6)]
+    if not len(p):
+        return np.zeros(0, np.int64), np.zeros(0, np.int64)
+    if exact:
+        lo = np.clip(np.floor(p), 0, dim - 1).astype(np.int64) // bs
+        hi = lo
+    else:
+        lo = np.clip(np.floor(p - 1e-4), 0, dim - 1).astype(np.int64) // bs
+        hi = np.clip(np.floor(p + 1e-4) + 1, 0, dim - 1).astype(np.int64) // bs
+    size = int(max(lo.max(), hi.max())) + 1
+    counts = np.bincount(lo, minlength=size) + np.bincount(hi[hi != lo], minlength=size)
+    blocks = np.nonzero(counts)[0]
+    return blocks.astype(np.int64), counts[blocks].astype(np.int64)
+
+
 # ----------------------------------------------------------------------- the store
 
 
@@ -961,11 +993,29 @@ class VolumeSlicesKiln:
         bs = self.block_size
         nbx, nby, nbz = (self.block_grid[a] for a in "xyz")
 
-        cols = np.arange(width, dtype=np.float64)[None, :]
-        rows_per_band = max(1, 1_000_000 // width)
+        # An axis the plane does not move along (an axis-aligned plane's normal) at an exact voxel position reads
+        # that one voxel layer: the tolerance below would add the block layer before it at a block boundary
+        # (1 slice in 16 read twice the blocks).
+        exact = [k for k in range(3) if du[k] == 0 and dv[k] == 0 and p0[k] == np.round(p0[k])]
+        aligned = _aligned_axes(du, dv)
         key_parts: List[np.ndarray] = []
         count_parts: List[np.ndarray] = []
-        for r0 in range(0, height, rows_per_band):
+        if aligned is not None:
+            # every pixel's blocks are the product of what its column, its row and the third axis read: worked out
+            # per axis, not per pixel (the same list as the general case below, in a fraction of the time)
+            ku, kv, kn = aligned
+            per_axis = [None, None, None]
+            per_axis[ku] = _axis_blocks(p0[ku], du[ku], width, dims[ku], bs, False)
+            per_axis[kv] = _axis_blocks(p0[kv], dv[kv], height, dims[kv], bs, False)
+            per_axis[kn] = _axis_blocks(p0[kn], 0.0, 1, dims[kn], bs, kn in exact)
+            if all(len(b) for b, _c in per_axis):
+                (bx, cx), (by, cy), (bz, cz) = per_axis
+                gz, gy, gx = np.meshgrid(bz, by, bx, indexing="ij")
+                key_parts.append(((gz * nby + gy) * nbx + gx).ravel())
+                count_parts.append((cz[:, None, None] * cy[None, :, None] * cx[None, None, :]).ravel())
+        cols = np.arange(width, dtype=np.float64)[None, :]
+        rows_per_band = max(1, 1_000_000 // width)
+        for r0 in (range(0, height, rows_per_band) if aligned is None else ()):
             r = np.arange(r0, min(height, r0 + rows_per_band), dtype=np.float64)[:, None]
             pos = [(p0[k] + r * dv[k]) + cols * du[k] for k in range(3)]
             # a superset of what the browser treats as inside (it tests without the tolerance)
@@ -980,6 +1030,10 @@ class VolumeSlicesKiln:
                 p = pos[k][inside]
                 # the voxels a trilinear sample reads are floor(p) and floor(p) + 1 (clamped to the volume);
                 # the tolerance keeps float rounding at an exact integer from losing a block
+                if k in exact:
+                    lo.append(np.clip(np.floor(p), 0, dims[k] - 1).astype(np.int64) // bs)
+                    hi.append(lo[-1])
+                    continue
                 lo.append(np.clip(np.floor(p - 1e-4), 0, dims[k] - 1).astype(np.int64) // bs)
                 hi.append(np.clip(np.floor(p + 1e-4) + 1, 0, dims[k] - 1).astype(np.int64) // bs)
             differs = [hi[k] != lo[k] for k in range(3)]

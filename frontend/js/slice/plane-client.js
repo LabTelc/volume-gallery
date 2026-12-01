@@ -9,17 +9,25 @@
 //
 // Blocks are kept in a byte-budgeted LRU, so a plane that overlaps one already seen (scrolling, a crosshair that
 // moves, a plane that turns a little) is mostly assembled at once from the cache and only the rest is fetched.
-// On a slow link (measured from the block streams, or reported by the browser) the blocks are asked for with the
+// Blocks come as they are on a fast link: deflating them costs the server and the browser more time than the bytes
+// it saves (CT data is noisy: it packs to about 85%; locally a cold view loaded twice as fast without it).
+// On a slow link (measured from the block streams, or reported by the browser) they are deflated and asked for with the
 // plane they are for, and the server sends only the voxels that plane reads (the rest of a block is zero, which
 // deflates to nothing): about the plane's own size instead of 10-20 times it. Such blocks are good for that image
 // only, so they are not cached, and nothing is prefetched.
 //
 // A load nobody waits for any more is aborted ("latest wins" while dragging); foreground loads run before
 // prefetches, at most `maxInflight` at a time.
+//
+// A thick slice (`slab`: the mean, median or maximum of several parallel planes, see slab.js) is one load: its
+// planes are loaded like single ones and combined into one image as they fill in.
 
 import { PlaneAssembler, BlockStreamParser, unpackBlock, canUnpack } from "./plane-assembler.js";
 import { PrivateBlockCache } from "./block-cache.js";
 import { textureFormatFor } from "./geometry.js";
+import { SlabAssembler, slabOffsets, slabOn } from "./slab.js";
+
+const SLAB_PARALLEL = 4; // planes of a slab loaded at the same time
 
 /** The browser's own idea of the connection, as a starting point before any stream has been timed. */
 function guessSlow() {
@@ -51,7 +59,8 @@ export class PlaneClient {
    *   `refused` is the baseUrl that was refused
    * @param {object} [o.cache]  where the blocks are kept (block-cache.js): a PrivateBlockCache of `maxCacheBytes`
    *   by default; the pane workers pass the SharedBlockCache they share
-   * @param {boolean} [o.compress]  ask for deflated blocks (default: when the browser can unpack them)
+   * @param {boolean} [o.compress]  may ask for deflated blocks (default: when the browser can unpack them); they are
+   *   asked for only while the link is slow
    * @param {"auto"|"slow"|"fast"} [o.link]  "auto" judges the link (bytes per second of the streams; navigator.connection
    *   at the start); "slow" / "fast" force it. A slow link gets blocks cropped to the plane.
    */
@@ -92,13 +101,15 @@ export class PlaneClient {
    * { plan, assembler } when the image is complete (assembler is null for a prefetch, which only fills the cache).
    * Aborting `signal` stops it.
    * @param {object} spec
-   * @param {{channel?: number, priority?: number, signal?: AbortSignal, underlay?: object, onUpdate?: Function, prefetch?: boolean}} [o]
+   * `slab` ({ mode, count, step }: step = the physical vector from one plane of the slab to the next) makes it a thick
+   * slice: the assembler is then a SlabAssembler that combines the planes.
+   * @param {{channel?: number, priority?: number, signal?: AbortSignal, underlay?: object, onUpdate?: Function, prefetch?: boolean, slab?: object}} [o]
    */
-  loadPlane(spec, { channel = 0, priority = 1, signal, underlay = null, onUpdate = null, prefetch = false } = {}) {
+  loadPlane(spec, { channel = 0, priority = 1, signal, underlay = null, onUpdate = null, prefetch = false, slab = null } = {}) {
     return new Promise((resolve, reject) => {
       if (this._disposed || signal?.aborted) { reject(abortError()); return; }
       if (prefetch && this.cropping) { resolve({ plan: null, assembler: null }); return; } // what a slow link fetches is for the image on screen only
-      const job = { spec, channel, priority: prefetch ? 0 : priority, underlay, onUpdate, prefetch, seq: this._seq++, controller: new AbortController(), resolve, reject, started: false };
+      const job = { spec, channel, priority: prefetch ? 0 : priority, underlay, onUpdate, prefetch, slab: !prefetch && slabOn(slab) ? slab : null, seq: this._seq++, controller: new AbortController(), resolve, reject, started: false };
       signal?.addEventListener("abort", () => {
         if (job.started) job.controller.abort();
         else {
@@ -202,10 +213,43 @@ export class PlaneClient {
   async _run(job) {
     const pins = []; // the blocks of a shared cache that this image reads from: not replaced until it is done
     try {
-      return await this._load(job, pins);
+      return await (job.slab ? this._loadSlab(job, pins) : this._load(job, pins));
     } finally {
       this.cache.release(pins);
     }
+  }
+
+  /** A thick slice: its planes loaded (a few at a time) and combined as they come in. */
+  async _loadSlab(job, pins) {
+    const { spec, slab } = job;
+    const offsets = slabOffsets(slab.count);
+    const out = new SlabAssembler({ mode: slab.mode, count: offsets.length, width: spec.width, height: spec.height });
+    const update = () => { out.refresh(); if (out.ready) job.onUpdate?.(out); };
+    const parts = offsets.map((k, i) => ({
+      spec: { ...spec, origin: spec.origin.map((o, j) => o + k * slab.step[j]) },
+      channel: job.channel,
+      prefetch: false,
+      underlay: job.underlay, // (the image shown before fills the picture until the planes' blocks are in)
+      controller: job.controller,
+      onUpdate: (asm) => {
+        if (!asm) return;
+        if (!out.has(i)) out.attach(i, asm);
+        update();
+      },
+    }));
+    let next = 0, plan = null;
+    const run = async () => {
+      while (next < parts.length) {
+        const i = next++;
+        const res = await this._load(parts[i], pins);
+        if (!out.has(i)) out.attach(i, res.assembler);
+        if (offsets[i] === 0 || !plan) plan = res.plan;
+        update();
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(SLAB_PARALLEL, parts.length) }, run));
+    out.refresh();
+    return { plan, assembler: out };
   }
 
   async _load(job, pins) {
@@ -248,8 +292,9 @@ export class PlaneClient {
       let got = 0;
       for (let from = 0; from < missing.length; from += perRequest) {
         signal.throwIfAborted();
+        const packed = this.compress && this.slow; // (judged per request: the link can change during a load)
         const crop = !prefetch && this.cropping;
-        const res = await this._request("blocks", { signal, json: { blocks: missing.slice(from, from + perRequest), prefetch, enc: this.compress ? "deflate" : "identity", ...(crop ? { plane: spec } : {}) } });
+        const res = await this._request("blocks", { signal, json: { blocks: missing.slice(from, from + perRequest), prefetch, enc: packed ? "deflate" : "identity", ...(crop ? { plane: spec } : {}) } });
         const partial = crop && res.headers?.get?.("X-Block-Crop") === "1"; // blocks that hold only what this plane reads
         if (partial) this.counters.cropped++;
         let tFirst = 0, bytesFirst = 0, bytesAll = 0;
@@ -264,8 +309,8 @@ export class PlaneClient {
         const parser = new BlockStreamParser({
           Array: fmt.array,
           blockBytes: plan.blockSize ** 3 * fmt.array.BYTES_PER_ELEMENT,
-          packed: this.compress,
-          onBlock: this.compress
+          packed,
+          onBlock: packed
             ? (gx, gy, gz, data) => {
                 if (data === null) { arrive(gx, gy, gz, null); return; }
                 unpacking.push(unpackBlock(data, fmt.array, count).then((v) => { arrive(gx, gy, gz, v); job.onUpdate?.(asm); }));

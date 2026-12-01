@@ -1,6 +1,10 @@
 """The mesh reader must not be led out of the staging folder by the file names a mesh contains (helpers/mesh_refs.py)."""
 import json
+import os
+import shutil
 import struct
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -28,15 +32,33 @@ def test_local_name(ref, name):
     assert local_name(ref) == name
 
 
+def _can_symlink() -> bool:
+    """Whether this machine lets the tests make symlinks (Windows refuses them without Developer Mode or admin rights;
+    stage_sources then copies the files, see mesh._put)."""
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            os.symlink(Path(d) / "a", Path(d) / "b")
+            return True
+        except (OSError, NotImplementedError):
+            return False
+
+
+SYMLINKS = _can_symlink()
+
+
 def _stage(tmp_path, files):
-    """An upload folder with `files` (name -> bytes) and a staging folder of symlinks to them, as stage_sources makes."""
+    """An upload folder with `files` (name -> bytes) and a staging folder of symlinks to them, as stage_sources makes
+    (copies where symlinks cannot be made, as stage_sources does then)."""
     originals = tmp_path / "upload"
     originals.mkdir()
     stage = tmp_path / "stage"
     stage.mkdir()
     for name, data in files.items():
         (originals / name).write_bytes(data)
-        (stage / name).symlink_to(originals / name)
+        if SYMLINKS:
+            (stage / name).symlink_to(originals / name)
+        else:
+            shutil.copyfile(originals / name, stage / name)
     return originals, stage
 
 
@@ -53,14 +75,17 @@ def test_mtl_texture_paths_are_cut_to_file_names_and_the_upload_is_untouched(tmp
 
 
 def test_files_without_bad_names_stay_links(tmp_path):
-    _, stage = _stage(tmp_path, {
+    originals, stage = _stage(tmp_path, {
         "_upload.obj": b"mtllib m.mtl\nv 0 0 0\n",
         "m.mtl": b"newmtl a\nmap_Kd tex/a.png\n",
         "_upload.ply": b"ply\nformat ascii 1.0\ncomment TextureFile a.png\nend_header\n",
     })
     logs = []
     sanitize_stage(stage, logs.append)
-    assert all((stage / n).is_symlink() for n in ("_upload.obj", "m.mtl", "_upload.ply"))
+    if SYMLINKS:
+        assert all((stage / n).is_symlink() for n in ("_upload.obj", "m.mtl", "_upload.ply"))
+    else:  # copies: nothing was rewritten
+        assert all((stage / n).read_bytes() == (originals / n).read_bytes() for n in ("_upload.obj", "m.mtl", "_upload.ply"))
     assert logs == []
 
 

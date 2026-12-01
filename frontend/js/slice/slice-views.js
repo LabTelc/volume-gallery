@@ -16,6 +16,8 @@ import { SliceRenderer, requestSliceDevice } from "./slice-renderer.js";
 import { SliceState } from "./cursor.js";
 import { bindTouchGestures } from "./touch-gestures.js";
 import { lutFor, needsLut } from "./transfer-function.js";
+import { SLAB_LABELS, slabOn } from "./slab.js";
+import { wheelSteps } from "./wheel.js";
 import { Overlay3D } from "./overlay-3d.js";
 import { hitHandle, paneMeasureSvg, pointFromPane, roundPoint } from "./measure.js";
 import { Measure3D } from "./measure-3d.js";
@@ -200,7 +202,7 @@ export class Pane {
 
   keyFor(geom) {
     const st = this.state;
-    return `${this.views.sliceInfo(this.axis).index}/${st.channel}/${geom.key}`;
+    return `${this.views.sliceInfo(this.axis).index}/${st.channel}/${geom.key}/${st.slabKey}`;
   }
 
   /** Whether the pane's plane is the slice stack of its own axis (so scrolling, playing and saving by slice index make sense). */
@@ -226,7 +228,7 @@ export class Pane {
     // while scrolling, the slice that was shown fills the picture until the blocks of the new one arrive
     const underlay = this.shown && sameFrame(this.shown.geom, geom) ? this.shown.plane : null;
     this.views.client
-      .loadPlane(geom.spec(), { axis: this.axis, channel: st.channel, priority: 2, signal: ac.signal, underlay, onUpdate: (asm) => this.onLoadUpdate(load, asm) })
+      .loadPlane(geom.spec(), { axis: this.axis, channel: st.channel, priority: 2, signal: ac.signal, underlay, slab: st.slabFor(geom), onUpdate: (asm) => this.onLoadUpdate(load, asm) })
       .then(({ assembler }) => this.onLoadDone(load, assembler))
       .catch((err) => {
         if (err?.name === "AbortError" || this.load !== load) return;
@@ -430,7 +432,9 @@ export class Pane {
   }
 
   updateHud(text = "") {
-    this.hudEl.textContent = this.error ?? text;
+    const slab = this.state.slab;
+    const thick = slabOn(slab) ? `${SLAB_LABELS[slab.mode]} of ${slab.count} slices` : ""; // (the picture is not one plane)
+    this.hudEl.textContent = this.error ?? [text, thick].filter(Boolean).join("  \u00b7  ");
     this.hudEl.classList.toggle("error", !!this.error);
   }
 
@@ -594,11 +598,10 @@ export class Pane {
         this.zoomBy(factor, x, y);
         return;
       }
-      // one step per mouse-wheel notch / ~40 px of trackpad scroll
-      this.wheelAcc += e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
-      const steps = Math.trunc(this.wheelAcc / 40);
+      // one slice per mouse-wheel notch, one per ~40 px of trackpad scroll (see wheel.js)
+      const { steps, acc } = wheelSteps(this.wheelAcc, e);
+      this.wheelAcc = acc;
       if (!steps) return;
-      this.wheelAcc -= steps * 40;
       const dir = steps > 0 ? 1 : -1;
       this.lastDir = dir;
       s.beginInteraction(180);
@@ -913,6 +916,7 @@ export class SliceViews {
         this.requestSync();
       }),
       state.on("orientation", () => this.requestSync()),
+      state.on("slab", () => { for (const p of Object.values(this.panes)) p.updateHud(); this.requestSync(); }), // a thick slice (or back to the plane): new images
       state.on("channel", () => { for (const p of Object.values(this.panes)) p.shown = null; this.requestSync(); }),
       state.on("layout", () => this.applyLayout()),
       state.on("view", () => this.requestRender()),
@@ -1030,13 +1034,16 @@ export class SliceViews {
 
   /** The slice panes on screen now: [{ axis, label, name, index, count, normal }] (a tilted pane has its stack of slices along its normal). */
   visibleSlices() {
+    const slab = this.state.slab;
+    const thick = slabOn(slab);
     return AXES.filter((a) => this.panes[a].visible).map((axis) => {
       const info = AXIS_INFO[axis];
       const { index, count, own } = this.sliceInfo(axis);
       return {
         axis, index, count, normal: info.normal,
-        label: own ? `${info.label} slice (${info.normal.toUpperCase()} = ${index})` : `${info.label} slice (tilted, ${index + 1} of ${count})`,
-        name: `${info.label}-${own ? info.normal : "tilted"}${index}`,
+        label: (own ? `${info.label} slice (${info.normal.toUpperCase()} = ${index})` : `${info.label} slice (tilted, ${index + 1} of ${count})`)
+          + (thick ? `, ${SLAB_LABELS[slab.mode].toLowerCase()} of ${slab.count}` : ""),
+        name: `${info.label}-${own ? info.normal : "tilted"}${index}${thick ? `-${slab.mode}${slab.count}` : ""}`,
       };
     });
   }
@@ -1081,7 +1088,7 @@ export class SliceViews {
     const geom = st.paneGeomAt(axis, pos, Math.min(this.device.limits.maxTextureDimension2D, 16384));
     const k = shownGeom.pixel / geom.pixel; // (the pane's image can be coarser than the full-resolution one)
     const full = { u0: Math.round(region.u0 * k), v0: Math.round(region.v0 * k), width: Math.min(geom.width, Math.round(region.width * k)), height: Math.min(geom.height, Math.round(region.height * k)) };
-    const { assembler } = await this.client.loadPlane(geom.spec(), { axis, channel: st.channel, priority: 2 });
+    const { assembler } = await this.client.loadPlane(geom.spec(), { axis, channel: st.channel, priority: 2, slab: st.slabFor(geom) }); // (a thick slice is saved as shown)
     const plane = assembler.plane;
     const { width, height } = full;
     const flip = st.flips[axis];

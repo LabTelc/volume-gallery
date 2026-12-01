@@ -591,7 +591,8 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
         if (b.slices || slices.views) {
           const layout = b.slices?.layout || "3d";
           await slices.requestLayout(layout);
-          if (slices.views && b.slices) slices.views.state.applyParams({ ...b.slices, layout });
+          // the whole slice view: what the bookmark leaves out is the default, not what is on screen now
+          if (slices.views && b.slices) slices.views.state.applyParams({ ...b.slices, layout }, { complete: true });
         }
         const viewer = currentViewer;
         if (!viewer) return;

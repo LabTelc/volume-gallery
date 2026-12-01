@@ -173,18 +173,33 @@ class _Fonts:
 
 
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u2028\u2029\ufeff]")
+def _user_font_dirs() -> Tuple[str, ...]:
+    """The folders fonts installed for one user go to (on a development machine: Windows 10+ puts a font installed by
+    double-clicking it here, not in C:/Windows/Fonts)."""
+    out = []
+    if os.environ.get("LOCALAPPDATA"):
+        out.append(os.path.join(os.environ["LOCALAPPDATA"], "Microsoft", "Windows", "Fonts"))
+    try:
+        home = Path.home()
+        out += [str(home / "Library" / "Fonts"), str(home / ".local" / "share" / "fonts"), str(home / ".fonts")]
+    except RuntimeError:  # no home folder
+        pass
+    return tuple(out)
+
+
+_USER_FONT_DIRS = _user_font_dirs()
 _FONT_DIRS = (
     "/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/dejavu", "/usr/share/fonts/TTF",
     "/usr/share/fonts/dejavu-sans-fonts", "/Library/Fonts", "C:/Windows/Fonts",
-)
+) + _USER_FONT_DIRS
 _LIBERATION_DIRS = (
     "/usr/share/fonts/truetype/liberation2", "/usr/share/fonts/truetype/liberation", "/usr/share/fonts/liberation",
     "/usr/share/fonts/liberation-fonts", "/usr/share/fonts/TTF", "/Library/Fonts", "C:/Windows/Fonts",
-)
+) + _USER_FONT_DIRS
 _NOTO_DIRS = (
     "/usr/share/fonts/truetype/noto", "/usr/share/fonts/noto", "/usr/share/fonts/google-noto",
     "/usr/share/fonts/google-noto-vf", "/Library/Fonts",
-)
+) + _USER_FONT_DIRS
 DEFAULT_FAMILY = "dejavu-sans"
 # id -> (name shown to the person, folders searched, (regular, bold, italic, bold italic)). The id is stored in the
 # task, so ids are never renamed. A folder given by VG_PDF_FONT_DIR is searched first for every family.

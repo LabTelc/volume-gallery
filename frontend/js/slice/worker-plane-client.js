@@ -86,19 +86,19 @@ export class WorkerPlaneClient {
     return this.meta.info();
   }
 
-  loadPlane(spec, { axis = "xy", channel = 0, priority = 1, signal, underlay = null, onUpdate = null, prefetch = false } = {}) {
-    if (this._fallback) return this.meta.loadPlane(spec, { channel, priority, signal, underlay, onUpdate, prefetch });
+  loadPlane(spec, { axis = "xy", channel = 0, priority = 1, signal, underlay = null, onUpdate = null, prefetch = false, slab = null } = {}) {
+    if (this._fallback) return this.meta.loadPlane(spec, { channel, priority, signal, underlay, onUpdate, prefetch, slab });
     return new Promise((resolve, reject) => {
       if (this._disposed || signal?.aborted) { reject(abortError()); return; }
       const id = ++this._seq;
       const worker = this._worker(axis);
-      this._jobs.set(id, { asm: null, onUpdate, resolve, reject, prefetch, axis, redo: () => this.meta.loadPlane(spec, { channel, priority, signal, underlay, onUpdate, prefetch }) });
+      this._jobs.set(id, { asm: null, onUpdate, resolve, reject, prefetch, axis, redo: () => this.meta.loadPlane(spec, { channel, priority, signal, underlay, onUpdate, prefetch, slab }) });
       signal?.addEventListener("abort", () => {
         if (!this._jobs.delete(id)) return;
         worker.postMessage({ type: "abort", id });
         reject(abortError());
       }, { once: true });
-      worker.postMessage({ type: "load", id, spec, channel, priority, prefetch, underlayId: underlay?.srcId ?? null });
+      worker.postMessage({ type: "load", id, spec, channel, priority, prefetch, slab, underlayId: underlay?.srcId ?? null });
     });
   }
 

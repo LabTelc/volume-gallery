@@ -7,6 +7,7 @@ import { TF_LABELS, TF_PRESET_NAMES, insertStop } from "./transfer-function.js";
 import { mountCurveEditor } from "./opacity-curve.js";
 import { resampleHistogram } from "../histogram.js";
 import { History, bindUndoKeys } from "../tf-history.js";
+import { SLAB_LABELS, SLAB_MAX, SLAB_MODES } from "./slab.js";
 
 // only3d: the row is about the 3D view, so it is hidden while only slices are on screen
 const toggle = (role, label, checked, title = "", only3d = false) => `
@@ -126,6 +127,14 @@ export function mountSliceControls(panelBody, views, { getHistogram } = {}) {
         <input type="number" class="ctl-select-input slice-num" data-role="gamma" value="${+st.gamma.toFixed(2)}" min="${GAMMA_MIN}" max="${GAMMA_MAX}" step="0.05" aria-label="Gamma">
       </div>
 
+      <div class="ctl-eyebrow ctl-subhead">Thick slices</div>
+      <label class="ctl-select-row" title="Show in each slice pane the mean, median or maximum of several parallel slices around the cursor's, one voxel apart across the pane (the slices of the stack, for a pane along its own axis)">
+        <span class="ctl-row-label ctl-select-label">Projection</span>
+        <select class="ctl-select-input" data-role="slab-mode">${["off", ...SLAB_MODES].map((m) =>
+          `<option value="${m}"${st.slab.mode === m ? " selected" : ""}>${SLAB_LABELS[m]}</option>`).join("")}</select>
+      </label>
+      ${numberRow("slab-count", "Slices", st.slab.count, 2, SLAB_MAX, 1, `How many slices are combined, centred on the cursor's (2 to ${SLAB_MAX})`)}
+
       <div class="ctl-eyebrow ctl-subhead">Cursor and planes</div>
       ${toggle("crosshair", "Crosshairs in slices", st.showCrosshair, "Show where the other two panes cut through each slice pane")}
       ${toggle("scalebar", "Scale bar in slices", st.showScaleBar !== false, "Length reference in each slice pane, assuming the voxel spacing in volume.json is in micrometres")}
@@ -161,6 +170,18 @@ export function mountSliceControls(panelBody, views, { getHistogram } = {}) {
   q("planes3d").addEventListener("change", (e) => st.setOption("show3dPlanes", e.target.checked));
   q("linkzoom").addEventListener("change", (e) => st.setOption("linkZoom", e.target.checked));
   q("channel")?.addEventListener("change", (e) => st.setChannel(parseInt(e.target.value, 10)));
+  q("slab-mode").addEventListener("change", (e) => st.setSlab({ mode: e.target.value }));
+  q("slab-count").addEventListener("change", (e) => {
+    const v = parseInt(e.target.value, 10);
+    if (Number.isFinite(v)) st.setSlab({ count: v });
+    e.target.value = st.slab.count; // (brought into range)
+  });
+  const syncSlab = () => {
+    q("slab-mode").value = st.slab.mode;
+    if (document.activeElement !== q("slab-count")) q("slab-count").value = st.slab.count;
+    q("slab-count").disabled = st.slab.mode === "off";
+  };
+  syncSlab();
   for (const a of ["x", "y", "z"]) num(`cur-${a}`, (v) => st.setCursor({ [a]: v - 1 }, "controls"));
 
   // ----------------------------------------------------------- plane angles
@@ -475,6 +496,6 @@ export function mountSliceControls(panelBody, views, { getHistogram } = {}) {
       q(`fill-${key}`).style.width = `${((e[key] + lim) / (2 * lim)) * 100}%`;
     }
   };
-  const offs = [st.on("window", refresh), st.on("cursor", refresh), st.on("option", refresh), st.on("orientation", refresh), st.on("tf", () => { syncEditor(); scheduleCurve(); }), st.on("window", scheduleCurve)];
+  const offs = [st.on("slab", syncSlab), st.on("window", refresh), st.on("cursor", refresh), st.on("option", refresh), st.on("orientation", refresh), st.on("tf", () => { syncEditor(); scheduleCurve(); }), st.on("window", scheduleCurve)];
   return () => { offs.forEach((off) => off()); unbindKeys(); cancelAnimationFrame(curveFrame); curve.destroy(); section.remove(); };
 }

@@ -20,23 +20,34 @@ def png(size=(40, 30), colour=(30, 120, 200)) -> bytes:
     return buf.getvalue()
 
 
+# Czech letters, Greek and math symbols need DejaVu Sans (the Docker image has it); without it the built-in Helvetica
+# prints them as "?". A development machine without it (Windows, macOS) skips the tests that read them back: install
+# DejaVu (https://dejavu-fonts.github.io) or point VG_PDF_FONT_DIR at a folder with its .ttf files to run them.
+FONT_DIR = settings.PDF_FONT_DIR or None
+needs_dejavu = pytest.mark.skipif(
+    report_pdf._find_family(report_pdf.DEFAULT_FAMILY, FONT_DIR) is None,
+    reason="DejaVu fonts are not installed (Czech letters and symbols print as ?): install them or set VG_PDF_FONT_DIR")
+
+
 def render(tmp_path, markdown, images=None, **fields):
     fields.setdefault("image_names", {})
     doc = report_pdf.ReportDocument(
         title=fields.pop("title", "Scan"), markdown=markdown, image_loader=lambda i: (images or {}).get(i), **fields)
     out = tmp_path / "r.pdf"
-    size = report_pdf.render_report_pdf(doc, out)
+    size = report_pdf.render_report_pdf(doc, out, font_dir=FONT_DIR)
     assert size == out.stat().st_size and not list(tmp_path.glob("*.partial"))
     reader = PdfReader(str(out))
     return reader, "\n".join(page.extract_text() for page in reader.pages)
 
 
 class TestRenderer:
+    @needs_dejavu
     def test_text_with_diacritics_and_structure(self, tmp_path):
         reader, text = render(tmp_path, "# Zaostření\n\nPříliš **žluťoučký** kůň.\n\n- a\n- b\n\n1. x\n2. y\n", title="Měření")
         assert "Příliš žluťoučký kůň." in text and "Měření" in text and "Zaostření" in text
         assert [o.title for o in reader.outline] == ["Měření", "Zaostření"] or len(reader.outline) >= 1
 
+    @needs_dejavu
     def test_footnotes(self, tmp_path):
         md = ("Text[^a] and more[^b] again[^a], inline^[an inline note] and a stray[^zz].\n\n"
               "[^a]: First *note*.\n[^b]: Second\n    continues.\n\n    Own paragraph.\n[^unused]: Never used.\n")
@@ -58,6 +69,7 @@ class TestRenderer:
         _, text = render(tmp_path, "<b>x</b> <script>alert(1)</script> & <")
         assert "<b>x</b>" in text and "<script>alert(1)</script>" in text
 
+    @needs_dejavu
     def test_formulas_become_readable_text(self, tmp_path):
         _, text = render(tmp_path, "Inline $\\alpha^2 + \\frac{a+b}{c}$, costs $5 and $6.\n\n$$\n\\sum_{i=1}^{n} x_i \\leq y\n$$\n")
         assert "α" in text and "(a+b)/c" in text and "∑" in text and "≤" in text and "costs $5 and $6" in text
@@ -101,6 +113,7 @@ class TestRenderer:
         assert sum(len(p.images) for p in reader.pages) == 2 and "Both" in text
         assert "a\n" not in text and "[doc-img-grid" not in text    # no caption under each picture, no tag left
 
+    @needs_dejavu
     def test_body_text_is_justified_and_captions_keep_formulas(self, tmp_path):
         styles = report_pdf._styles(report_pdf._load_fonts(None))
         assert styles["body"].alignment == report_pdf.TA_JUSTIFY and styles["cell"].alignment != report_pdf.TA_JUSTIFY
@@ -220,7 +233,9 @@ class TestReportPdfTask:
         assert got.status_code == 200 and got.content.startswith(b"%PDF")
         assert f"{project.slug}_report.pdf" in got.headers["content-disposition"]
         text = "\n".join(p.extract_text() for p in PdfReader(io.BytesIO(got.content)).pages)
-        assert "Zaostření" in text and "Výsledky" in text and "Obrázek" in text and "raw.zip" in text
+        assert "Výsledky" in text and "Obrázek" in text and "raw.zip" in text
+        if not needs_dejavu.args[0]:   # (ř needs DejaVu, see needs_dejavu)
+            assert "Zaostření" in text
 
     def test_a_task_in_progress_is_returned_instead_of_a_second_one(self, client, make_project, editor, auth, db):
         project = make_project()
@@ -340,19 +355,21 @@ class TestFonts:
     def made_in(self, tmp_path, family):
         doc = report_pdf.ReportDocument(title="Měření", markdown=self.TEXT, image_loader=lambda i: None)
         out = tmp_path / f"{family}.pdf"
-        report_pdf.render_report_pdf(doc, out, family=family)
+        report_pdf.render_report_pdf(doc, out, family=family, font_dir=FONT_DIR)
         return "\n".join(p.extract_text() for p in PdfReader(str(out)).pages)
 
     def test_the_installed_families_are_listed_with_dejavu_sans_first(self):
         fonts = report_pdf.available_families()
         assert fonts[0]["id"] == report_pdf.DEFAULT_FAMILY and all(f["label"] for f in fonts)
 
+    @needs_dejavu
     def test_every_installed_family_prints_czech_and_math_symbols(self, tmp_path):
         # (a symbol the family lacks, such as the contour integral in Liberation, comes from DejaVu Sans)
         for font in report_pdf.available_families():
             text = self.made_in(tmp_path, font["id"])
             assert "Příliš žluťoučký kůň" in text and "∫" in text and "∮" in text and "?" not in text, font["id"]
 
+    @needs_dejavu
     def test_an_unknown_family_gives_the_default_one(self, tmp_path):
         assert "Příliš žluťoučký kůň" in self.made_in(tmp_path, "no-such-family")
 
