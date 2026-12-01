@@ -123,7 +123,7 @@ export class Measure3D {
     const hit = pickVolume(this.coarse, ray, size, st.dims, {
       mode: v.mode === "mip" || v.mode === "iso" ? v.mode : "dvr",
       isoValue: v.isoValue,
-      tf: { windowCenter: v.windowCenter, windowWidth: v.windowWidth, points: v.transferFunction?.getOpacityPoints?.(), densityScale: r?.densityScale ?? 1 },
+      tf: { windowCenter: v.windowCenter, windowWidth: v.windowWidth, points: v.transferFunction?.getOpacityPoints?.(), densityScale: r?.densityScale ?? 1, gradientOpacity: r?.gradientOpacity ?? 0 },
       clip: r?.clipMin ? { min: Array.from(r.clipMin), max: Array.from(r.clipMax) } : null,
       removed: typeof r?.isCropRemoved === "function" ? (p) => r.isCropRemoved(p) : null, // crop shapes (kiln-render patch 0007)
       trace,
@@ -137,6 +137,7 @@ export class Measure3D {
         tfPoints: v.transferFunction?.getOpacityPoints?.(), clip: r?.clipMin ? [Array.from(r.clipMin), Array.from(r.clipMax)] : null,
         size: Array.from(size), ray, coarse: { dims: this.coarse.dims, lod: this.coarse.lod, min, max, mean: sum / Math.ceil(d.length / 7), nonzeroFraction: nonzero / Math.ceil(d.length / 7) },
         hit: hit && { point: hit.point, value: hit.value, t: hit.t },
+        onBoxFace: !!hit && Math.abs(hit.t - trace.t0) < 1e-9, // the ray's first sample already counted as "the surface": the face of the box
       });
     }
     return hit ? { point: hit.point, acc: hit.accuracy } : null;
@@ -233,7 +234,11 @@ export class Measure3D {
       this._setStatus(this.coarse || st.measure3dMode === "planes" ? "Nothing there: click on the volume (or on a slice plane in Slice planes mode)" : this.status);
       return;
     }
-    if (/^Nothing there/.test(this.status)) this._setStatus(this.readyText ?? ""); // the hint has done its job
+    if (trace.onBoxFace) {
+      // For diagnosis: what the coarse volume holds where the ray enters, and the settings that decide what counts as visible
+      console.warn("[measure] the pick landed on the face of the volume's box, not on a structure:", JSON.parse(JSON.stringify(trace)));
+      this._setStatus(`The point is on the box face: the data there (${+trace.startValue.toPrecision(3)}) already counts as visible with the current settings. Details are in the browser console ([measure])`);
+    } else if (/^Nothing there/.test(this.status)) this._setStatus(this.readyText ?? ""); // the hint has done its job
     if (st.pending) {
       if (st.addMeasure(st.pending, hit.point, st.pendingAcc, hit.acc) === null) this._setStatus("At most 50 measurements: delete one first");
       this.views.overlay3d?.setRubber(null);

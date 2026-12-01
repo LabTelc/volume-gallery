@@ -429,18 +429,30 @@ const interp = (points, x) => {
 
 /** The opacity (0..1) the renderer gives a value: window, then the opacity curve, scaled by the density. */
 export function opacityOf(value, { windowCenter = 0.5, windowWidth = 1, points, densityScale = 1 }) {
-  const x = clamp((value - (windowCenter - windowWidth / 2)) / Math.max(windowWidth, 1e-6), 0, 1);
-  const o = points?.length ? interp([...points].sort((a, b) => a.x - b.x), x) : x;
-  return clamp(o * densityScale, 0, 1);
+  return clamp(opacityCurve(value, { windowCenter, windowWidth, points }) * densityScale, 0, 1);
 }
 
-export const DVR_THRESHOLD = 0.15; // the opacity at which a ray counts as having reached a structure
+/** The opacity curve alone (window, then the ramp), 0..1, before the density scale. */
+export function opacityCurve(value, { windowCenter = 0.5, windowWidth = 1, points }) {
+  const x = clamp((value - (windowCenter - windowWidth / 2)) / Math.max(windowWidth, 1e-6), 0, 1);
+  return points?.length ? interp([...points].sort((a, b) => a.x - b.x), x) : x;
+}
+
+// Volume rendering as kiln-render does it (src/shaders/dvr.wgsl, rayMarchDVR): front to back, every sample adds
+//   alpha = 1 - exp(-opacity * densityScale * maxDim / 2 * step)      (step in world units, maxDim = the longest side of the
+// finest level in voxels) to what the ray has so far, where opacity is the transfer function's at the windowed value (0 at
+// or below 0.01), lowered by the boundary emphasis when that is on: opacity *= mix(1, edge, gradientOpacity),
+// edge = 1 - 2^(-|slope| * 6 / windowWidth), the slope in density per finest voxel. A ray is taken to have reached what the
+// view shows where the accumulated alpha gets to DVR_ACCUMULATED: half of the pixel's colour is made of what lies in front.
+// (Looking at single samples instead always found the face of the box when every voxel is above the opacity ramp.)
+export const DVR_ACCUMULATED = 0.5;
+export const EDGE_GAIN = 6; // as in dvr.wgsl
 
 /**
  * Where a ray first meets what the 3D view shows, using the coarse volume. `mode` is the render mode:
  *  - "iso": the first crossing of `isoValue` (a surface),
  *  - "mip": the brightest point along the ray,
- *  - anything else (volume rendering): the first sample whose opacity reaches DVR_THRESHOLD.
+ *  - anything else (volume rendering): where the alpha composited along the ray reaches DVR_ACCUMULATED (see above).
  * The ray is in world space; `size` are the box extents, `clip` the clipping box ({min, max}, fractions 0..1)
  * outside which nothing is shown; `removed(worldPoint)` tells whether a crop shape removes a position (it counts as
  * empty). Returns { point (voxel coordinates in `dims`), value, accuracy (voxels) } or null.
@@ -460,12 +472,18 @@ export function pickVolume(vol, ray, size, dims, { mode = "dvr", isoValue = 0.5,
   const dn = [ray.dir[0] / size[0], ray.dir[1] / size[1], ray.dir[2] / size[2]];
   const dt = 0.5 / Math.max(Math.abs(dn[0]) * vol.dims.x, Math.abs(dn[1]) * vol.dims.y, Math.abs(dn[2]) * vol.dims.z, 1e-9);
   const at = (t) => [0, 1, 2].map((i) => (ray.origin[i] + ray.dir[i] * t) / size[i] + 0.5);
+  const world = (t) => [0, 1, 2].map((i) => ray.origin[i] + ray.dir[i] * t);
+  const isRemoved = (t) => !!removed && removed(world(t));
+  // (a texture holds its edge value out to the border of the box; the zero beyond the data must not halve it there)
+  const edge = [0, 1, 2].map((i) => 0.5 / [vol.dims.x, vol.dims.y, vol.dims.z][i]);
+  const clampN = (n) => n.map((c, i) => clamp(c, edge[i], 1 - edge[i]));
   const val = (t) => {
-    if (removed && removed([0, 1, 2].map((i) => ray.origin[i] + ray.dir[i] * t))) return 0;
-    const n = at(t);
+    if (isRemoved(t)) return 0;
+    const n = clampN(at(t));
     return vol.sample(n[0], n[1], n[2]);
   };
-  const op = (v) => opacityOf(v, tf);
+  // The window, as the shaders apply it (applyWindow): the value of the data as shown, 0..1
+  const win = (v) => clamp((v - ((tf.windowCenter ?? 0.5) - (tf.windowWidth ?? 1) / 2)) / Math.max(tf.windowWidth ?? 1, 1e-6), 0, 1);
   const result = (t, value) => {
     const n = at(t);
     return { point: roundPoint({ x: n[0] * dims.x, y: n[1] * dims.y, z: n[2] * dims.z }), value, accuracy: vol.accuracy, t };
@@ -475,26 +493,72 @@ export function pickVolume(vol, ray, size, dims, { mode = "dvr", isoValue = 0.5,
   if (mode === "mip") {
     let bestT = t0, bestV = prevV;
     for (let t = t0 + dt; t <= t1; t += dt) { const v = val(t); if (v > bestV) { bestV = v; bestT = t; } }
-    return bestV > 0.02 ? result(bestT, bestV) : null;
+    // (mip.wgsl: the brightest sample of the ray, shown in the colour of its windowed value; below the window there is nothing to show)
+    return win(bestV) > 0.01 ? result(bestT, bestV) : null;
   }
-  // The renderer compares the iso value with the windowed density (see applyWindow in its shader), as it does the opacity curve
-  const win = (v) => clamp((v - ((tf.windowCenter ?? 0.5) - (tf.windowWidth ?? 1) / 2)) / Math.max(tf.windowWidth ?? 1, 1e-6), 0, 1);
-  const f = mode === "iso" ? (v) => win(v) - isoValue : (v) => op(v) - DVR_THRESHOLD; // crosses zero at the surface
+  if (mode !== "iso") {
+    const perLength = Math.max(tf.densityScale ?? 1, 0) * Math.max(dims.x, dims.y, dims.z) / 2; // 1 / (world length that lets 1/e through)
+    const gradOpacity = tf.gradientOpacity ?? 0;
+    const edgeGain = EDGE_GAIN / Math.max(tf.windowWidth ?? 1, 0.001);
+    const opacityAt = (t, v) => {
+      if ((v - ((tf.windowCenter ?? 0.5) - (tf.windowWidth ?? 1) / 2)) / Math.max(tf.windowWidth ?? 1, 1e-6) <= 0.01) return 0; // dvr.wgsl: windowed > 0.01
+      let o = opacityCurve(v, tf);
+      if (gradOpacity > 0 && o > 0) {
+        // (central differences, the edge voxels held at the border: the box face is not an edge of the data)
+        const n = at(t), e = [1 / vol.dims.x, 1 / vol.dims.y, 1 / vol.dims.z], f = vol.factor;
+        const c = (k, d) => clamp(n[k] + d * e[k], 0.5 * e[k], 1 - 0.5 * e[k]);
+        const g = Math.hypot(
+          (vol.sample(c(0, 1), n[1], n[2]) - vol.sample(c(0, -1), n[1], n[2])) / 2 / f.x,
+          (vol.sample(n[0], c(1, 1), n[2]) - vol.sample(n[0], c(1, -1), n[2])) / 2 / f.y,
+          (vol.sample(n[0], n[1], c(2, 1)) - vol.sample(n[0], n[1], c(2, -1))) / 2 / f.z);
+        o *= 1 - gradOpacity + gradOpacity * (1 - Math.pow(2, -g * edgeGain));
+      }
+      return o;
+    };
+    let acc = 0, lastT = t0;
+    for (let t = t0; t <= t1 + dt; t += dt) {
+      const tt = Math.min(t, t1);
+      const v = tt === t0 ? prevV : val(tt);
+      acc += (1 - acc) * (1 - Math.exp(-opacityAt(tt, v) * perLength * (tt - lastT)));
+      lastT = tt;
+      if (acc >= DVR_ACCUMULATED) {
+        // the camera inside the volume: the "hit" would be right at the camera, a point on the viewport plane
+        if (t0 === 0 && tt - t0 < 2 * dt + 1e-12) { if (trace) trace.insideAtCamera = true; return null; }
+        return result(tt, v);
+      }
+      if (tt >= t1) break;
+    }
+    return null;
+  }
+  // iso.wgsl: the renderer compares the iso value with the windowed density; a crossing (from below the level to above it)
+  // is a surface only where the gradient is not flat (|gradient| >= 0.001 of the range per voxel: a volume of one value has
+  // no surface), except where a crop shape cuts the material, which shows its cut face as the surface.
+  const f = (v) => win(v) - isoValue; // crosses zero at the surface
+  const strongGradient = (t) => {
+    const n = clampN(at(t)), e = [1 / vol.dims.x, 1 / vol.dims.y, 1 / vol.dims.z];
+    const c = (k, d) => clamp(n[k] + d * e[k], edge[k], 1 - edge[k]);
+    return Math.hypot(
+      (vol.sample(c(0, 1), n[1], n[2]) - vol.sample(c(0, -1), n[1], n[2])) / 2,
+      (vol.sample(n[0], c(1, 1), n[2]) - vol.sample(n[0], c(1, -1), n[2])) / 2,
+      (vol.sample(n[0], n[1], c(2, 1)) - vol.sample(n[0], n[1], c(2, -1))) / 2) >= 0.001;
+  };
   if (f(prevV) >= 0) {
     // Already above the surface level at the start. Entering through a face of the box, that face is what the view shows:
     // a hit. With the camera inside the volume (t0 = 0) the "hit" would be the camera itself, a point on the viewport plane.
-    if (t0 > 0) return result(t0, prevV);
-    if (trace) trace.insideAtCamera = true;
-    return null;
+    if (t0 > 0 && (isRemoved(t0) || strongGradient(t0))) return result(t0, prevV);
+    if (t0 === 0) {
+      if (trace) trace.insideAtCamera = true;
+      return null;
+    }
   }
   for (let t = t0 + dt; t <= t1 + dt; t += dt) {
     const tt = Math.min(t, t1);
     const v = val(tt);
-    if (f(v) >= 0) {
+    if (f(prevV) < 0 && f(v) >= 0) {
       const f0 = f(prevV), f1 = f(v);
       const s = f1 === f0 ? 1 : clamp(-f0 / (f1 - f0), 0, 1);
       const th = prevT + (tt - prevT) * s;
-      return result(th, val(th));
+      if (isRemoved(prevT) || strongGradient(th)) return result(th, val(th));
     }
     prevT = tt;
     prevV = v;
