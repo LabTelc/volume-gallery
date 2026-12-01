@@ -127,7 +127,9 @@ class Settings:
     # Threads that decode bricks while a TIFF stack is prepared (empty = the smaller of 4 and the CPU count).
     EXPORT_THREADS: int = int(os.environ.get("VG_EXPORT_THREADS") or min(4, os.cpu_count() or 2))
     # Tasks one reader may have queued or running at the same time (editors and admins are not limited; 0 = no limit).
-    TASK_MAX_ACTIVE_PER_USER: int = int(os.environ.get("VG_TASK_MAX_ACTIVE_PER_USER") or "3")
+    TASK_MAX_ACTIVE_PER_USER: int = int(os.environ.get("VG_TASK_MAX_ACTIVE_PER_USER") or "1")
+    # Tasks one reader may start in any 24 hours (editors and admins are not limited; 0 = no limit).
+    TASK_MAX_PER_DAY: int = int(os.environ.get("VG_TASK_MAX_PER_DAY") or "5")
 
     # Folder with the DejaVu Sans fonts (DejaVuSans.ttf, -Bold, -Oblique, -BoldOblique, DejaVuSansMono.ttf) used for the PDF
     # of a project's report; empty = the usual system folders (the Docker image installs fonts-dejavu-core).

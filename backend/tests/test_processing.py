@@ -233,6 +233,23 @@ class TestWho:
         refused = request(client, auth(reader), volume, 1)
         assert refused.status_code == 429
 
+    def test_a_reader_may_start_only_so_many_tasks_a_day(self, client, make_real_volume, reader, editor, auth, db, monkeypatch):
+        volume = make_real_volume()
+        grant(db, volume, reader)
+        monkeypatch.setattr(settings, "TASK_MAX_ACTIVE_PER_USER", 0)
+        monkeypatch.setattr(settings, "TASK_MAX_PER_DAY", 2)
+        now = get_utc_now()
+        for level, age in ((5, timedelta(hours=30)), (6, timedelta(hours=3)), (7, timedelta(hours=1))):
+            db.add(ProcessingTask(kind=processing.KIND_TIFF, volume_id=volume.id, volume_slug=volume.slug,
+                                  params=json.dumps({"level": level}), status=TaskStatus.failed, created_by=reader.id,
+                                  created_at=now - age))
+        db.commit()   # two of the three are from the last 24 hours
+        refused = request(client, auth(reader), volume, 1)
+        assert refused.status_code == 429 and "a day" in refused.json()["detail"]
+        assert request(client, auth(editor), volume, 1).status_code == 200      # editors are not limited
+        monkeypatch.setattr(settings, "TASK_MAX_PER_DAY", 3)
+        assert request(client, auth(reader), volume, 0).status_code == 200
+
     def test_only_editors_delete(self, client, make_real_volume, editor, reader, auth, db):
         volume = make_real_volume()
         grant(db, volume, reader)
