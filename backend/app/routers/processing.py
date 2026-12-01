@@ -12,6 +12,7 @@ ask for the PDF of its report; they see the tasks of the volumes and projects th
 link has no Processing page and cannot ask for tasks.
 """
 import json
+import shutil
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
@@ -196,6 +197,36 @@ def _too_big(nbytes: int) -> Optional[str]:
     return None
 
 
+def _pending_export_bytes(session: Session) -> int:
+    """Roughly how much the TIFF stacks still waiting or being made will write (their full size: what a running one has
+    written already is counted twice, which errs on the safe side)."""
+    total = 0
+    for task in session.exec(select(ProcessingTask).where(
+            ProcessingTask.kind == processing.KIND_TIFF, ProcessingTask.status.in_(processing.ACTIVE))).all():
+        try:
+            meta = tiff_export.read_meta(_volume_dir(task.volume_slug))
+        except (SliceError, OSError, ValueError):
+            continue
+        level = processing.params_of(task).get("level")
+        total += next((int(o["bytes"]) for o in tiff_export.level_options(meta) if o["level"] == level), 0)
+    return total
+
+
+def _check_disk_room(session: Session, nbytes: int) -> None:
+    """507 when this stack, with the ones already queued, would leave less than VG_EXPORT_MIN_FREE_GB free on the data
+    disk (the results are kept there until they expire): requests for TIFF stacks must not be able to fill it."""
+    reserve = settings.EXPORT_MIN_FREE_GB * 1024 ** 3
+    if reserve <= 0:
+        return
+    free = shutil.disk_usage(settings.VOLUMES_DIR).free
+    if free - _pending_export_bytes(session) - nbytes < reserve:
+        raise HTTPException(
+            status_code=507,
+            detail="There is not enough free disk space for this TIFF stack right now. Try again after other stacks "
+                   "have been downloaded and deleted, or ask an administrator.",
+        )
+
+
 def _tasks_of(session: Session, volume_id: int) -> List[ProcessingTask]:
     return session.exec(select(ProcessingTask).where(
         ProcessingTask.kind == processing.KIND_TIFF, ProcessingTask.volume_id == volume_id,
@@ -251,6 +282,7 @@ def request_tiff_export(
             return _read(task, user, _names(session, [task]))
 
     _check_active_limit(session, user)
+    _check_disk_room(session, option["bytes"])
 
     task = ProcessingTask(
         kind=processing.KIND_TIFF, volume_id=volume.id, volume_slug=volume.slug, volume_title=volume.title,

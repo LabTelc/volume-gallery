@@ -8,6 +8,7 @@ from datetime import timedelta
 import numpy as np
 import pytest
 import tifffile
+from sqlmodel import select
 
 from app import processing
 from app.config import settings
@@ -365,3 +366,49 @@ class TestRestart:
         request(client, auth(editor), volume)
         assert client.delete(f"/api/volumes/{volume.id}", headers=auth(editor)).status_code == 200
         assert db.query(ProcessingTask).count() == 0 and not (settings.VOLUMES_DIR / "scan-a").exists()
+
+
+class TestDiskRoom:
+    """A TIFF stack is refused when it would leave less than VG_EXPORT_MIN_FREE_GB free on the data disk."""
+
+    GB = 1024 ** 3
+
+    def _free(self, monkeypatch, free_bytes):
+        from app.routers import processing as processing_router
+        usage = shutil._ntuple_diskusage(total=10 * free_bytes + 1, used=0, free=free_bytes)
+        monkeypatch.setattr(processing_router.shutil, "disk_usage", lambda _path: usage)
+
+    def test_refused_when_the_disk_would_get_too_full(self, client, make_real_volume, reader, auth, db, monkeypatch):
+        volume = make_real_volume()
+        grant(db, volume, reader)
+        monkeypatch.setattr(settings, "EXPORT_MIN_FREE_GB", 10)
+        self._free(monkeypatch, 10 * self.GB + 1000)  # the stack itself (a few MB) does not fit above the reserve
+        refused = request(client, auth(reader), volume)
+        assert refused.status_code == 507
+        assert db.exec(select(ProcessingTask)).all() == []
+
+    def test_accepted_with_room_to_spare(self, client, make_real_volume, reader, auth, db, monkeypatch):
+        volume = make_real_volume()
+        grant(db, volume, reader)
+        monkeypatch.setattr(settings, "EXPORT_MIN_FREE_GB", 10)
+        self._free(monkeypatch, 11 * self.GB)
+        assert request(client, auth(reader), volume).status_code == 200
+
+    def test_queued_stacks_count_against_the_room(self, client, make_real_volume, editor, auth, db, monkeypatch):
+        from app.helpers import tiff_export
+        from app.routers.volumes import _volume_dir
+        volume = make_real_volume()
+        sizes = {o["level"]: o["bytes"] for o in tiff_export.level_options(tiff_export.read_meta(_volume_dir(volume.slug)))}
+        monkeypatch.setattr(settings, "EXPORT_MIN_FREE_GB", 1)
+        # room for level 1 alone, but not for level 1 next to a queued level 0
+        self._free(monkeypatch, self.GB + sizes[1] + sizes[0] // 2)
+        db.add(ProcessingTask(kind=processing.KIND_TIFF, volume_id=volume.id, volume_slug=volume.slug,
+                              params='{"level": 0}', status=TaskStatus.queued, created_by=editor.id))
+        db.commit()
+        assert request(client, auth(editor), volume, 1).status_code == 507
+
+    def test_zero_turns_the_check_off(self, client, make_real_volume, editor, auth, monkeypatch):
+        volume = make_real_volume()
+        monkeypatch.setattr(settings, "EXPORT_MIN_FREE_GB", 0)
+        self._free(monkeypatch, 0)
+        assert request(client, auth(editor), volume).status_code == 200

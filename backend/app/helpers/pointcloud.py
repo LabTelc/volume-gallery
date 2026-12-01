@@ -12,6 +12,7 @@ from pathlib import Path
 import subprocess
 
 from ..config import settings
+from ..utils import tool_env
 
 
 def convert_pointcloud(source_path: Path, output_dir: Path, log=None) -> None:
@@ -27,7 +28,7 @@ def convert_pointcloud(source_path: Path, output_dir: Path, log=None) -> None:
     log("Building Potree octree from point cloud...")
     cmd = settings.POTREE_CONVERTER_BIN, str(source_path.resolve()), "-o", str(output_dir.resolve())
     try:
-        subprocess.run(cmd, check=True, timeout=settings.CONVERTER_TIMEOUT_SECONDS or None)
+        subprocess.run(cmd, check=True, timeout=settings.CONVERTER_TIMEOUT_SECONDS or None, env=tool_env())
         log(f"Successfully generated potree folder: {output_dir}")
     except subprocess.TimeoutExpired:
         shutil.rmtree(output_dir, ignore_errors=True)

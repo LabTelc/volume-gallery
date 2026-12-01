@@ -86,7 +86,7 @@ def get_current_user(
         raise _not_authenticated()
     username = payload.get("sub")
     user = session.exec(select(User).where(User.username == username)).first()
-    if not user or user.disabled:
+    if not user or user.disabled or user.pending:
         raise _not_authenticated()
     # Tokens carry a fingerprint of the password they were issued for: after a password
     # change/reset the old ones stop working. (Tokens issued before this claim existed

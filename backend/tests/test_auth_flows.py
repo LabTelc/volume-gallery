@@ -61,6 +61,30 @@ class TestLogin:
         assert login(client, user.username, "").status_code in (401, 422)
         assert login(client, user.username, "anything-1234").status_code == 401
 
+    @pytest.mark.parametrize("role", [Role.reader, Role.editor, Role.admin])
+    def test_pending_account_cannot_be_taken_over_with_the_old_dummy_password(self, client, db, make_user, role):
+        # The timing dummy used to be the hash of this fixed (public) string: typing it signed in to any pending
+        # account and set it as the account's password.
+        user = make_user(f"pending-{role.value}", role, pending=True)
+        response = login(client, user.username, "dummy_password_for_timing_mitigation")
+        assert response.status_code == 401
+        assert "set-cookie" not in response.headers
+        db.expire_all()
+        assert db.get(User, user.id).password_hash == ""  # still pending: nothing was stored
+        assert client.get("/api/users/me").status_code == 401
+
+    def test_pending_account_failure_is_audited_with_its_reason(self, client, db, make_user):
+        make_user("waiting", pending=True)
+        login(client, "waiting", "whatever-1234")
+        db.expire_all()
+        event = db.exec(select(AuditEvent).where(AuditEvent.action == "auth.login_failed")).one()
+        assert json.loads(event.detail)["reason"] == "no password set"
+
+    def test_bearer_token_of_a_pending_account_is_refused(self, client, make_user, allow_bearer):
+        user = make_user("reset-pending", pending=True)
+        token = create_access_token(subject=user.username, role=user.role.value)
+        assert client.get("/api/users/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
     def test_overlong_password_is_a_plain_401_not_an_error(self, client, reader):
         assert login(client, reader.username, "x" * 5000).status_code == 401
 

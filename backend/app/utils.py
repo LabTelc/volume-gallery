@@ -1,3 +1,4 @@
+import os
 import re
 from datetime import datetime, timezone
 
@@ -18,3 +19,16 @@ NEVER_EXPIRES_THRESHOLD = datetime(9999, 1, 1, tzinfo=timezone.utc)
 
 def _now() -> str:
     return datetime.now(timezone.utc).strftime('%H:%M:%S')
+
+
+# Secrets the external converters (MeshLab, nxsbuild, nxscompress, PotreeConverter) have no use for. They parse
+# uploaded files with a lot of native code: if one of them is ever made to misbehave, it must not find these in its
+# environment.
+_SECRET_ENV = ("VG_SECRET_KEY", "VG_ADMIN_PASSWORD", "VG_REDIS_URL")
+
+
+def tool_env(**extra: str) -> dict:
+    """The environment for an external converter: this process's, without the secrets, plus `extra`."""
+    env = {k: v for k, v in os.environ.items() if k not in _SECRET_ENV}
+    env.update(extra)
+    return env

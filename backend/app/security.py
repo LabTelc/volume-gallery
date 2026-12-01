@@ -1,6 +1,7 @@
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, VerificationError, InvalidHashError
 import hashlib
+import secrets
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -16,8 +17,10 @@ MAX_PASSWORD_LENGTH = 1024  # Protects against memory/CPU DoS on oversized paylo
 # which exceeds OWASP's minimum recommendations (m=19456 [19 MiB], t=2, p=1).
 _ph = PasswordHasher()
 
-# Pre-computed dummy hash to prevent user-enumeration timing attacks when a user is not found
-_DUMMY_HASH = _ph.hash("dummy_password_for_timing_mitigation")
+# Pre-computed dummy hash to prevent user-enumeration timing attacks when a user is not found (or has no
+# password yet). It is the hash of a random value made at start-up, so no typed password can ever match it;
+# login() also refuses a match against it outright.
+_DUMMY_HASH = _ph.hash(secrets.token_urlsafe(32))
 
 
 def hash_password(password: str) -> str:

@@ -41,7 +41,7 @@ services:
       PUID: 568
       PGID: 568
       VG_ACCESS_TOKEN_MINUTES: ${VG_ACCESS_TOKEN_MINUTES:-480}
-      VG_ADMIN_PASSWORD: your-password
+      VG_ADMIN_PASSWORD: your-password  # replace: the app refuses to start with this example value
       VG_ADMIN_USER: ${VG_ADMIN_USER:-admin}
       VG_FILE_TOKEN_MINUTES: ${VG_FILE_TOKEN_MINUTES:-30}
       VG_PROCESSING_DIR: /processing

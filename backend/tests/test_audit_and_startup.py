@@ -163,6 +163,19 @@ class TestBootstrapAdmin:
         self._run()
         assert [u.username for u in db.exec(select(User)).all()] == [admin.username]
 
+    @pytest.mark.parametrize("password", ["changeme", "your-password", "Password", "short", " admin ", "the-admin-name"])
+    def test_refuses_a_weak_or_example_password(self, db, monkeypatch, password):
+        monkeypatch.setattr(settings, "BOOTSTRAP_ADMIN_USER", "the-admin-name")
+        monkeypatch.setattr(settings, "BOOTSTRAP_ADMIN_PASSWORD", password)
+        with pytest.raises(RuntimeError, match="VG_ADMIN_PASSWORD"):
+            self._run()
+        assert db.exec(select(User)).all() == []
+
+    def test_a_weak_password_does_not_matter_once_users_exist(self, db, admin, monkeypatch):
+        monkeypatch.setattr(settings, "BOOTSTRAP_ADMIN_PASSWORD", "changeme")
+        self._run()  # nothing to create: no error
+        assert len(db.exec(select(User)).all()) == 1
+
     def test_running_twice_creates_one_admin(self, db, monkeypatch):
         monkeypatch.setattr(settings, "BOOTSTRAP_ADMIN_PASSWORD", "bootstrap-password")
         self._run()

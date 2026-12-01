@@ -3,15 +3,16 @@ services:
   # nginx share and makes them belong to VG_UID:VG_GID. Without it a bind mount that does not exist
   # yet is created by Docker as root:root, and a non-root app (or nginx, which hands uploads to
   # it as files) could not write there. It only touches files that have the wrong owner, so it is
-  # quick after the first run. With the default VG_UID=0 it just creates the directories.
+  # quick after the first run (so switching an existing root-owned install to the non-root default just
+  # works: the first start hands the files over). With VG_UID=0 it only creates the directories.
   volume-gallery-init:
     image: busybox:1.37
     container_name: volume-gallery-init
     restart: "no"
     user: "0:0"
     environment:
-      VG_UID: ${VG_UID:-0}
-      VG_GID: ${VG_GID:-0}
+      VG_UID: ${VG_UID:-1000}
+      VG_GID: ${VG_GID:-1000}
     command:
       - sh
       - -c
@@ -49,7 +50,7 @@ services:
     container_name: volume-gallery
     restart: unless-stopped
     init: true
-    user: ${VG_UID:-0}:${VG_GID:-0}
+    user: ${VG_UID:-1000}:${VG_GID:-1000}
     security_opt:
       - no-new-privileges:true
     logging:
@@ -82,6 +83,7 @@ services:
       VG_LOGIN_MAX_FAILURES: ${VG_LOGIN_MAX_FAILURES:-5}
       VG_LOGIN_MAX_FAILURES_PER_IP: ${VG_LOGIN_MAX_FAILURES_PER_IP:-30}
       VG_LOGIN_MAX_FAILURES_PER_USER: ${VG_LOGIN_MAX_FAILURES_PER_USER:-50}
+      VG_LOGIN_TRUSTED_DAYS: ${VG_LOGIN_TRUSTED_DAYS:-30}
       VG_ALLOWED_ORIGINS: ${VG_ALLOWED_ORIGINS:-}
       VG_CSP: ${VG_CSP:-enforce}
       VG_HSTS_MAX_AGE: ${VG_HSTS_MAX_AGE:-0}
@@ -104,6 +106,7 @@ services:
       VG_SLICE_ZSTD_LEVEL: ${VG_SLICE_ZSTD_LEVEL:-1}
       VG_EXPORT_RETENTION_HOURS: ${VG_EXPORT_RETENTION_HOURS:-24}
       VG_EXPORT_MAX_GB: ${VG_EXPORT_MAX_GB:-0}
+      VG_EXPORT_MIN_FREE_GB: ${VG_EXPORT_MIN_FREE_GB:-10}
       VG_EXPORT_THREADS: ${VG_EXPORT_THREADS:-}  # empty = min(4, CPU count)
       VG_TASK_MAX_ACTIVE_PER_USER: ${VG_TASK_MAX_ACTIVE_PER_USER:-3}
       VG_REPORT_IMAGE_MAX_MB: ${VG_REPORT_IMAGE_MAX_MB:-20}
@@ -121,7 +124,7 @@ services:
     restart: unless-stopped
     init: true
     stop_grace_period: 2m
-    user: ${VG_UID:-0}:${VG_GID:-0}
+    user: ${VG_UID:-1000}:${VG_GID:-1000}
     security_opt:
       - no-new-privileges:true
     logging:
@@ -177,8 +180,8 @@ services:
       VG_NGINX_REQUEST_BUFFERING: ${VG_NGINX_REQUEST_BUFFERING:-off}
       # nginx's workers run as this uid:gid (see nginx/docker-entrypoint.d): uploads reach the app
       # as files nginx wrote with mode 0600, which only the same user can read and rename.
-      VG_UID: ${VG_UID:-0}
-      VG_GID: ${VG_GID:-0}
+      VG_UID: ${VG_UID:-1000}
+      VG_GID: ${VG_GID:-1000}
     volumes:
       - ${VG_CERT_DIR:-./nginx/certs}:/etc/nginx/certs:ro
       # Same host directory as the app's /processing: nginx writes uploads there, the app renames them.
