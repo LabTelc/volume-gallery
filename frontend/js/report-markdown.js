@@ -9,10 +9,12 @@
 //   - images: only the uploaded ones (img:<id>); the browser fetches them with the reader's own sign-in (hydrate in
 //     pages/report.js), an image from another site is shown as a link instead, so a report cannot make a reader's
 //     browser contact a third party just by being opened
+//   - footnotes: [^1] in the text, [^1]: the note, on a line of its own (js/report-footnotes.js)
 //   - formulas: KaTeX, whose output is made of plain elements; `trust` stays off (no \href, \includegraphics, ...)
 import MarkdownIt from "markdown-it";
 import katex from "katex";
 import { shortcodePlugin } from "./report-shortcodes.js";
+import { footnotePlugin } from "./report-footnotes.js";
 
 const SAFE_LINK = /^(https?:\/\/|mailto:|#|\/(?!\/))/i;
 const REPORT_IMAGE = /^img:(\d+)$/;
@@ -113,6 +115,7 @@ function build() {
   const md = new MarkdownIt({ html: false, linkify: false, typographer: false, breaks: false });
   md.validateLink = (url) => SAFE_LINK.test(url.trim()) || REPORT_IMAGE.test(url.trim());
   md.use(mathPlugin);
+  md.use(footnotePlugin);
   md.use(shortcodePlugin);
 
   // With env.sourceLines the blocks are marked with the line of the text they came from (data-line, counted from 0):

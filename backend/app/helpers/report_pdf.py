@@ -48,6 +48,8 @@ from reportlab.platypus import (
     Paragraph, Preformatted, Spacer, Table, TableStyle,
 )
 
+from .report_footnotes import footnote_plugin
+
 ImageLoader = Callable[[int], Optional[bytes]]
 Progress = Callable[[int, int], None]
 
@@ -510,6 +512,7 @@ def _math_block(state, start_line, end_line, silent):
 def _make_parser() -> MarkdownIt:
     md = MarkdownIt("commonmark", {"html": False, "linkify": False, "typographer": False, "breaks": False})
     md.enable(["table", "strikethrough"])
+    md.use(footnote_plugin)
     md.inline.ruler.after("escape", "math_inline", _math_inline)
     md.block.ruler.after("blockquote", "math_block", _math_block, {"alt": ["paragraph", "reference", "blockquote", "list"]})
     return md
@@ -759,6 +762,7 @@ def _styles(f: _Fonts) -> Dict[str, ParagraphStyle]:
         "cell": ParagraphStyle("cell", parent=base, fontSize=9, leading=12, spaceAfter=0),
         "cellhead": ParagraphStyle("cellhead", parent=base, fontName=f.bold, fontSize=9, leading=12, spaceAfter=0),
         "missing": ParagraphStyle("missing", parent=base, textColor=_MUTED, alignment=TA_CENTER, fontSize=9),
+        "note": ParagraphStyle("note", parent=base, fontSize=8.5, leading=11.5, textColor=_MUTED, spaceAfter=2),
         "foot": ParagraphStyle("foot", parent=base, fontSize=8, textColor=_MUTED),
     }
     sizes = {1: (17, 22, 14, 5), 2: (14, 19, 12, 4), 3: (12, 16.5, 10, 3), 4: (10.5, 14.5, 8, 2),
@@ -852,6 +856,7 @@ class _Builder:
         self.st = styles
         self.loader = loader
         self._images: Dict[int, Optional[Tuple[bytes, int, int]]] = {}
+        self.body_style: Optional[ParagraphStyle] = None    # set while the notes at the end are converted
 
     # ---- text
     def esc(self, text: str) -> str:
@@ -898,6 +903,13 @@ class _Builder:
                 buf.append("<br/>")
             elif kind == "math_inline":
                 buf.append(self.f.clean(tex_to_markup(t.content, self.f.mono)))
+            elif kind == "footnote_ref":
+                n, sub = t.meta["id"] + 1, t.meta.get("subId", 0)
+                # a superscript number that jumps to the note (and is the target of the note's back-link)
+                buf.append(f'<a name="fnref{n}_{sub}"/><super><a href="#fn{n}" color="{_LINK}">{n}</a></super>')
+            elif kind == "footnote_anchor":
+                sub = t.meta.get("subId", 0)
+                buf.append(f' <a href="#fnref{t.meta["id"] + 1}_{sub}" color="{_LINK}">{self.esc(chr(0x21a9))}</a>')
             elif kind == "link_open":
                 href = (t.attrGet("href") or "").strip()
                 if re.match(r"^(https?://|mailto:)", href, re.I):
@@ -988,7 +1000,10 @@ class _Builder:
             return [h], i + 3
         if kind == "paragraph_open":
             inline = tokens[i + 1]
-            return self.paragraph(inline.children, self.st["body"]), i + 3
+            return self.paragraph(inline.children, self.body_style or self.st["body"]), i + 3
+        if kind == "footnote_block_open":
+            end = self._close_of(tokens, i)
+            return self.footnotes(tokens, i, end), end + 1
         if kind in ("bullet_list_open", "ordered_list_open"):
             end = self._close_of(tokens, i)
             return [self.list_(tokens, i, end)], end + 1
@@ -1034,6 +1049,33 @@ class _Builder:
             else:
                 out.append(self.image(part[1], part[2], part[3]))
         return out
+
+    def footnotes(self, tokens, start: int, end: int) -> List[Flowable]:
+        """The list of notes at the end of the text: a rule, then the notes in small type, numbered like their references."""
+        items: List[Flowable] = []
+        i = start + 1
+        self.body_style = self.st["note"]
+        try:
+            while i < end:
+                if tokens[i].type == "footnote_open":
+                    close = self._close_of(tokens, i)
+                    n = tokens[i].meta["id"] + 1
+                    flows = self.sequence(tokens, i + 1, close) or [Spacer(1, 1)]
+                    first = flows[0]
+                    if isinstance(first, Paragraph):   # the target of the references' links
+                        flows[0] = self.para(f'<a name="fn{n}"/>' + first.text, self.st["note"])
+                    else:
+                        flows.insert(0, self.para(f'<a name="fn{n}"/>&nbsp;', self.st["note"]))
+                    items.append(ListItem(flows, value=n, spaceAfter=2))
+                    i = close + 1
+                else:
+                    i += 1
+        finally:
+            self.body_style = None
+        rule = HRFlowable(width="35%", thickness=0.6, color=_RULE, spaceBefore=10, spaceAfter=6, hAlign="LEFT")
+        listing = ListFlowable(items, bulletType="1", bulletFormat="%s.", bulletFontName=self.f.sans, bulletFontSize=8.5,
+                               leftIndent=16, bulletDedent=14, spaceAfter=4)
+        return [rule, listing]
 
     def code(self, text: str) -> Flowable:
         text = self.f.clean(text.expandtabs(4)).rstrip("\n")

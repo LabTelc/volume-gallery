@@ -36,6 +36,23 @@ class TestRenderer:
         assert "Příliš žluťoučký kůň." in text and "Měření" in text and "Zaostření" in text
         assert [o.title for o in reader.outline] == ["Měření", "Zaostření"] or len(reader.outline) >= 1
 
+    def test_footnotes(self, tmp_path):
+        md = ("Text[^a] and more[^b] again[^a], inline^[an inline note] and a stray[^zz].\n\n"
+              "[^a]: First *note*.\n[^b]: Second\n    continues.\n\n    Own paragraph.\n[^unused]: Never used.\n")
+        reader, text = render(tmp_path, md)
+        assert "[^a]" not in text and "[^b]" not in text and "Never used" not in text and "stray[^zz]" in text
+        assert "First note." in text and "Second continues." in text and "Own paragraph." in text
+        assert "an inline note" in text
+        # numbered in order of first reference, listed after the text, with back-links
+        assert text.index("First note.") > text.index("stray") and text.index("First note.") < text.index("Second")
+        assert "1." in text and "2." in text and "3." in text and "\u21a9" in text
+        links = [a.get_object().get("/Dest") or a.get_object().get("/A") for page in reader.pages for a in page.get("/Annots", [])]
+        assert len(links) >= 6      # references and back-links
+
+    def test_no_footnote_block_without_notes(self, tmp_path):
+        _, text = render(tmp_path, "Just text[^x].\n")
+        assert "Just text[^x]." in text and "\u21a9" not in text
+
     def test_raw_html_is_text_not_markup(self, tmp_path):
         _, text = render(tmp_path, "<b>x</b> <script>alert(1)</script> & <")
         assert "<b>x</b>" in text and "<script>alert(1)</script>" in text

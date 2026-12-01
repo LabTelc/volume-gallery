@@ -111,3 +111,17 @@ test("blocks carry their source line only when asked", () => {
   assert.match(html, /<div class="math-block" data-line="7">/);
   assert.match(html, /<code data-line="11">/);
 });
+
+test("footnotes", () => {
+  const html = renderMarkdown("Text[^a] and more[^b] again[^a].\n\n[^a]: First *note*.\n[^b]: Second\n    continues.\n\n    Own paragraph.\n[^unused]: Never used.\n\nNo def[^zz].\n");
+  assert.match(html, /<sup class="footnote-ref"><a href="#fn1" id="fnref1">\[1\]<\/a><\/sup>/);
+  assert.match(html, /<a href="#fn1" id="fnref1:1">\[1\]<\/a>/);
+  assert.match(html, /<a href="#fn2" id="fnref2">\[2\]<\/a>/);
+  assert.match(html, /<li id="fn1" class="footnote-item"><p>First <em>note<\/em>\. <a href="#fnref1" class="footnote-backref"[^>]*>↩︎<\/a> <a href="#fnref1:1"/);
+  assert.match(html, /Second\s+continues\./);
+  assert.match(html, /<p>Own paragraph\. <a href="#fnref2"/);
+  assert.doesNotMatch(html, /Never used/);
+  assert.match(html, /No def\[\^zz\]/);
+  assert.equal(renderMarkdown("Plain text.").includes("footnotes"), false);
+  assert.match(renderMarkdown("Inline^[a note] here."), /footnote-item"><p>a note <a/);
+});
