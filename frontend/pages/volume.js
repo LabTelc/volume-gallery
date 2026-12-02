@@ -293,6 +293,7 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
               <button type="button" data-layout="xy" title="XY pane: slices along Z (drag a crosshair line to tilt the planes)">XY</button>
               <button type="button" data-layout="xz" title="XZ plane: slices along Y">XZ</button>
               <button type="button" data-layout="yz" title="YZ plane: slices along X">YZ</button>
+              <button type="button" data-layout="filter" title="Original and filtered slice side by side">Filter</button>
             </div>
             <div class="topbar-group" role="group" aria-label="Tools">
               <button id="measure-btn" class="icon-btn" aria-pressed="false" title="Measure distances: click two points in a slice pane or in the 3D view">${RULER_ICON}<span class="icon-btn-label">Measure</span></button>
@@ -726,7 +727,10 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
           targets: () => {
             const list = [];
             if (currentViewer && $("pane-3d").dataset.visible === "1") list.push({ id: "3d", kind: "3d", label: "3D render", name: "3d" });
-            for (const s of slices.views?.visibleSlices() ?? []) list.push({ id: s.axis, kind: "slice", label: s.label, name: s.name });
+            const filter = slices.views?.filter; // (the Filter layout: its slice can be saved filtered, see "Include filters")
+            for (const s of slices.views?.visibleSlices() ?? []) {
+              list.push({ id: s.axis, kind: "slice", label: s.label, name: s.name, ...(filter ? { filters: true, filtersActive: filter.isActive(), filtersSkipped: filter.exportSkipped() } : {}) });
+            }
             return list;
           },
           sizeOf: (id, area) => {
@@ -736,7 +740,7 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
           capture: (id, opts, onProgress) => {
             if (id === "3d") return capture3d(onProgress);
             onProgress("Loading the slice\u2026");
-            return slices.views.exportSlice(id, opts);
+            return slices.views.exportSlice(id, { ...opts, onProgress });
           },
           note3d: () => (activeMinLevel > 0
             ? `It uses the data up to Max detail level ${activeMinLevel}; set that to 0 under Advanced for the finest detail.`
@@ -762,6 +766,7 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
       const measureBtn = document.getElementById("measure-btn");
       measureBtn.addEventListener("click", () => slices.toggleMeasure());
       slices.onMeasuring((on) => measureBtn.setAttribute("aria-pressed", String(on)));
+      slices.onLayout((layout) => { measureBtn.hidden = layout === "filter"; }); // (the Filter layout has no ruler)
 
       // The animation timeline docks below the panes. It is made when first needed (a link can play an animation
       // before Animate is pressed) and keeps its settings and views while it is hidden.

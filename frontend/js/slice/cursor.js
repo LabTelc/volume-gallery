@@ -10,7 +10,8 @@ import { SLAB_DEFAULT_COUNT, SLAB_MAX, SLAB_MODES, slabOn, slabStep } from "./sl
 import { decodeAlpha, decodeTf, defaultAlpha, encodeAlpha, encodeTf, isGrayRamp, isOpaque, normalizeAlpha, normalizeStops, presetStops } from "./transfer-function.js";
 
 
-export const LAYOUTS = ["3d", "quad", "xy", "xz", "yz"];
+// "filter": one slice pane next to a filtered copy of it and the filter panel (filter-view.js)
+export const LAYOUTS = ["3d", "quad", "xy", "xz", "yz", "filter"];
 
 // The orientation of the three slice planes as rotations about the volume's x, y, z axes (degrees; see geometry.js)
 export const GAMMA_MIN = 0.1;
@@ -48,6 +49,12 @@ export class SliceState {
     this.gamma = 1; // display gamma of the slice views (1 = linear; > 1 brightens the mid-tones)
     this.channel = 0;
     this.layout = LAYOUTS.includes(layout) ? layout : "3d";
+    // The plane the Filter layout shows: "xy" | "xz" | "yz" (the last single pane shown, or set in its panel)
+    this.filterAxis = "xy";
+    // Display options of the Filter layout's two panes (set by its display effects; other layouts ignore them):
+    // how a magnified slice is drawn ("pixel" | "smooth" | "sharp") and the tint of values outside the window
+    this.interpolation = "smooth";
+    this.clipIndicator = false;
     this.linkZoom = false;
     this.showCrosshair = true;
     this.showScaleBar = true; // length reference in each slice pane
@@ -355,7 +362,15 @@ export class SliceState {
   setLayout(layout) {
     if (!LAYOUTS.includes(layout) || layout === this.layout) return;
     this.layout = layout;
+    if (AXES.includes(layout)) this.setFilterAxis(layout); // (the Filter layout opens on the last pane shown alone)
     this._emit("layout", { layout });
+  }
+
+  /** The plane of the Filter layout ("xy" | "xz" | "yz"); emits "filteraxis". */
+  setFilterAxis(axis) {
+    if (!AXES.includes(axis) || axis === this.filterAxis) return;
+    this.filterAxis = axis;
+    this._emit("filteraxis", { axis });
   }
   setOption(name, value) {
     this[name] = value;
@@ -455,6 +470,7 @@ export class SliceState {
     const centred = ["x", "y", "z"].every((a) => Math.abs(this.pos[a] - this.cursor[a] - 0.5) < 1e-6);
     p.cursor = centred ? `${this.cursor.x},${this.cursor.y},${this.cursor.z}` : ["x", "y", "z"].map((a) => (+this.pos[a].toFixed(3)).toString()).join(","); // whole numbers: voxel indices
     if (this.layout !== "3d") p.layout = this.layout;
+    if (this.layout === "filter") p.fax = this.filterAxis; // (the filter chain and the lock are not part of a link: see filter-chain.js)
     if (Math.abs(this.gamma - 1) > 1e-6) p.gam = String(+this.gamma.toFixed(3));
     if (this.channel) p.ch = String(this.channel);
     const e = this.euler();
@@ -518,6 +534,7 @@ export class SliceState {
       this.tf = { ...(tf ?? this.tf), alpha: alpha ?? this.tf.alpha };
       this._emit("tf");
     }
+    if (AXES.includes(get("fax"))) this.setFilterAxis(get("fax")); // (before the layout, so the Filter layout opens on it)
     const layout = get("layout");
     if (layout) this.setLayout(layout === "angled" ? "quad" : layout); // (the angled view is now any of the three panes)
     const meas = get("meas");

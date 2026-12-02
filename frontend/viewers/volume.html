@@ -87,6 +87,78 @@
   .slice-pane-3d[data-visible="0"] { display: block; visibility: hidden; position: absolute; inset: 0; }
   .slice-pane-3d > canvas { width: 100%; height: 100%; display: block; }
 
+  /* --- Filter layout (js/slice/filter-view.js): original | filter panel | filtered; stacked on narrow screens --- */
+  .slice-grid[data-layout="filter"] { grid-template: minmax(0, 1fr) / minmax(0, 1fr) var(--filter-panel-w, 320px) minmax(0, 1fr); }
+  .slice-grid[data-layout="filter"] > [data-filter-role="original"] { grid-area: 1 / 1; }
+  .slice-grid[data-layout="filter"] > .filter-panel { grid-area: 1 / 2; }
+  .slice-grid[data-layout="filter"] > [data-filter-role="filtered"] { grid-area: 1 / 3; }
+  @media (max-width: 900px) {
+    .slice-grid[data-layout="filter"] { grid-template: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) / minmax(0, 1fr); }
+    .slice-grid[data-layout="filter"] > [data-filter-role="filtered"] { grid-area: 2 / 1; }
+    .slice-grid[data-layout="filter"] > .filter-panel { grid-area: 3 / 1; }
+  }
+  /* no ruler in the Filter layout */
+  .slice-grid[data-layout="filter"] [data-act="measure"], .slice-grid[data-layout="filter"] [data-tool="measure"] { display: none; }
+  .filter-panel {
+    min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
+    padding: 10px 12px; background: var(--viewer-surface); color: var(--text); font-size: 12px;
+  }
+  .filter-panel :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .filter-sec { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--viewer-border); }
+  .filter-sec:last-child { border-bottom: 0; }
+  .filter-axes { margin: 6px 0; }
+  .filter-slice, .filter-window { font: 11px/1.4 var(--mono); color: var(--text-dim); }
+  .filter-window { margin-top: 6px; font-size: 10px; }
+  .filter-status { min-height: 1.3em; font-size: 11px; line-height: 1.4; color: var(--text-dim); }
+  .filter-status.error { color: #ff8a8a; }
+  .filter-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .filter-chain { display: flex; flex-direction: column; gap: 6px; }
+  .filter-card { border: 1px solid var(--viewer-border); border-radius: 6px; padding: 4px 6px; background: color-mix(in srgb, var(--viewer-surface) 85%, #fff 4%); }
+  .filter-card.off { opacity: 0.6; }
+  .filter-card.dragging { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); box-sizing: border-box; }
+  .filter-placeholder { border: 1px dashed var(--accent); border-radius: 6px; box-sizing: border-box; }
+  .filter-card-head { display: flex; align-items: center; gap: 3px; }
+  .filter-card-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .filter-icon, .filter-grip { width: 22px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text-dim); font-size: 13px; line-height: 1; cursor: pointer; flex-shrink: 0; }
+  .filter-grip { cursor: grab; touch-action: none; font-size: 15px; }
+  .filter-icon:hover:not(:disabled), .filter-grip:hover { border-color: var(--viewer-border); color: var(--text); }
+  .filter-icon:disabled { opacity: 0.3; cursor: default; }
+  @media (pointer: coarse) { .filter-icon, .filter-grip { width: 32px; height: 32px; } }
+  .filter-card-body { padding: 6px 2px 2px; }
+  .filter-card-foot { display: flex; align-items: center; justify-content: space-between; }
+  .filter-tier { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+  .filter-num { width: 4.8em; }
+  .filter-empty, .filter-note { margin: 4px 0 6px; font-size: 11px; line-height: 1.4; color: var(--text-dim); }
+  .filter-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+  .filter-cost { margin-left: auto; font-size: 10px; color: var(--text-dim); }
+  .filter-panel .ctl-mini-btn.on { border-color: var(--accent); color: var(--accent); }
+  .filter-scope { margin-left: 4px; font-size: 9px; opacity: 0.7; }
+  .filter-effect-body { padding-left: 6px; }
+  .filter-source, .filter-analysis { margin: 6px 0; border-style: dashed; }
+  .filter-fixed { cursor: default; display: inline-flex; align-items: center; justify-content: center; }
+  .filter-advanced { margin: 2px 0 6px; }
+  .filter-advanced > summary { cursor: pointer; font-size: 11px; color: var(--text-dim); margin-bottom: 6px; }
+  .filter-unavailable { color: #e7b35a; }
+  .filter-warning { color: #e7b35a; border-left: 2px solid #e7b35a66; padding-left: 6px; }
+  .filter-heavy { margin: 4px 0; }
+  .filter-heavy-state { font-size: 11px; }
+  .filter-heavy-state.valid { color: #7ad99a; }
+  .filter-heavy-state.stale { color: #e7b35a; }
+  .filter-edge-plot { display: block; margin: 4px 0; color: var(--text-dim); max-width: 100%; height: auto; }
+  .filter-centre { align-items: center; margin-bottom: 8px; }
+  .filter-centre .ctl-row-label { flex: 1; font-variant-numeric: tabular-nums; }
+  .filter-progress { height: 4px; margin: 4px 0; border-radius: 2px; background: var(--viewer-track); overflow: hidden; }
+  .filter-progress-bar { height: 100%; background: var(--accent); transition: width 0.2s; }
+  /* the panes' headers */
+  .filter-role { font-weight: 600; color: #fff; }
+  .filter-lock { pointer-events: auto; height: 22px; min-width: 26px; padding: 0 4px; border: 1px solid rgba(255,255,255,0.25); border-radius: 4px; background: rgba(0,0,0,0.55); color: #ddd; font-size: 12px; line-height: 1; cursor: pointer; touch-action: manipulation; }
+  .filter-lock.on { background: rgba(200,140,40,0.4); border-color: rgba(255,200,120,0.75); }
+  .filter-lock:focus-visible { outline: 2px solid var(--accent); }
+  @media (pointer: coarse) { .filter-lock { height: 32px; min-width: 36px; font-size: 16px; } }
+  .filter-badge { padding: 1px 5px; border-radius: 3px; background: rgba(120,160,255,0.25); color: #dfe6ff; font-size: 10px; }
+  .filter-count { font-size: 11px; opacity: 0.85; }
+  .slice-hud.flash { color: #ffd34d; }
+
   /* Scale bar of the 3D view (startScaleBar). Drawn over arbitrary volume data, so it carries its own outline. */
   .scale-bar {
     position: absolute; left: 14px; bottom: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px;

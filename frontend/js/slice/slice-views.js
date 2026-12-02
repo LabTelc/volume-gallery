@@ -18,10 +18,12 @@ import { bindTouchGestures } from "./touch-gestures.js";
 import { lutFor, needsLut } from "./transfer-function.js";
 import { SLAB_LABELS, slabOn } from "./slab.js";
 import { wheelSteps } from "./wheel.js";
+import { LOCK_MESSAGE, LOCK_MESSAGE_MS } from "./filter-lock.js";
 import { Overlay3D } from "./overlay-3d.js";
 import { hitHandle, paneMeasureSvg, pointFromPane, roundPoint } from "./measure.js";
 import { Measure3D } from "./measure-3d.js";
 import { ensureMeasureStyles } from "./measure-ui.js";
+import { FilterView } from "./filter-view.js";
 import { niceScaleLength } from "../scalebar.js";
 import {
   lineInBox, AXES, AXIS_INFO, AXIS_COLORS, absView, clamp, clipLineToPolygon, isAligned,
@@ -106,6 +108,8 @@ export class Pane {
     this.lastDir = 1;
     this.error = null;
     this.busyTimer = null;
+    this.flash = null;       // a short message over the HUD: { text, timer } (the Filter layout's lock)
+    this.planeListeners = new Set(); // onPlane(): told whenever the image on the texture changes
 
     const info = AXIS_INFO[axis];
     el.classList.add("slice-pane", "slice-pane-2d");
@@ -145,6 +149,7 @@ export class Pane {
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(el);
     ensureMeasureStyles();
+    this.bindEdgeHelper(); // (first, and in the capture phase: while it waits it takes the pointer from everything else)
     this.bindInput();
     this.bindTouch();
     this.showTouchTool();
@@ -154,6 +159,40 @@ export class Pane {
 
   get state() {
     return this.views.state;
+  }
+
+  /**
+   * fn(shown, rows) whenever the image on the texture changes: a new image went on it (rows null), rows
+   * {r0, r1} of it were filled in, it is complete, or it was dropped (shown null). The Filter layout's filtered
+   * pane uses this to work from the image this pane already holds instead of loading it a second time.
+   * @returns {() => void} unsubscribe
+   */
+  onPlane(fn) {
+    this.planeListeners.add(fn);
+    return () => this.planeListeners.delete(fn);
+  }
+
+  _emitPlane(rows = null) {
+    for (const fn of this.planeListeners) fn(this.shown, rows);
+  }
+
+  /** Whether the ruler acts in this pane (the Filter layout has no ruler: its clicks are for comparing). */
+  get measuringHere() {
+    return this.state.measuring && this.state.layout !== "filter";
+  }
+
+  /** Whether pane input of kind `action` may run now (see filter-lock.js); says why not in the HUD when not. */
+  allow(action) {
+    if (this.views.allowInput(action)) return true;
+    this.flashHud(LOCK_MESSAGE);
+    return false;
+  }
+
+  /** Shows `text` in the HUD for a moment (over the value read-out). */
+  flashHud(text, ms = LOCK_MESSAGE_MS) {
+    clearTimeout(this.flash?.timer);
+    this.flash = { text, timer: setTimeout(() => { this.flash = null; this.updateHud(); }, ms) };
+    this.updateHud();
   }
 
   setVisible(v) {
@@ -258,6 +297,7 @@ export class Pane {
     if (!rows) return;
     this.views.renderer.uploadRows(this.gpu, asm.plane, rows.r0, rows.r1);
     this.shown.complete = asm.complete;
+    this._emitPlane(rows);
     this.views.requestRender();
   }
 
@@ -277,6 +317,7 @@ export class Pane {
     this.error = null;
     this.shown = { geom: load.geom, key: load.key, plane: asm.plane, complete: asm.complete };
     this.views.client.setShown?.(this.axis, asm.plane); // (a worker starts the next image from this one)
+    this._emitPlane(null);
     this.views.requestRender();
   }
 
@@ -290,6 +331,7 @@ export class Pane {
       const rows = asm.takeDirty();
       if (rows) this.views.renderer.uploadRows(this.gpu, asm.plane, rows.r0, rows.r1);
       this.shown.complete = true;
+      this._emitPlane(rows);
     }
     this.error = null;
     this.views.requestRender();
@@ -348,6 +390,7 @@ export class Pane {
       invert: st.invert,
       gamma: st.gamma,
       lut: needsLut(st.tf), // the plain opaque grey ramp skips the colour table
+      ...this.views.filterDisplayOptions(), // (the Filter layout's interpolation and clipping tint; nothing elsewhere)
     });
     this.drawOverlay(ppv);
     this.updateHeader();
@@ -372,7 +415,8 @@ export class Pane {
     this.lines = [];
     const cp = geom.project(st.pos);
     const c = toPx(cp.a, cp.b);
-    if (st.showCrosshair && poly.length >= 3) {
+    const filterLayout = st.layout === "filter"; // (no crosshairs and no ruler there: the panes are for comparing)
+    if (st.showCrosshair && !filterLayout && poly.length >= 3) {
       const gap = GAP_PX / ppv.u; // in plane units
       for (const other of AXES) {
         if (other === this.axis) continue;
@@ -402,12 +446,36 @@ export class Pane {
       parts.push(`<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3" fill="none" stroke="#fff" stroke-opacity="0.9"/>`);
     }
     if (st.showScaleBar !== false) parts.push(scaleBarSvg(geom.pixel / ppv.u, width, height));
-    const meas = paneMeasureSvg({
-      geom, measures: st.measures, pending: st.pending, rubber: this.rubber,
-      selected: st.measureSel, spacing: st.spacing, unit: st.unit ?? "micrometer", width, height, view, ppv, flip,
-    });
-    this.handles = meas.handles;
-    parts.push(meas.svg);
+    if (filterLayout) {
+      this.handles = [];
+      // where the pointer is in either pane, marked in both, so the same detail can be found in the other one
+      const hp = this.views.filterHover;
+      if (hp) {
+        const m = toPx(hp.u, hp.v);
+        parts.push(`<g fill="none" stroke-width="1.5"><circle cx="${m.x.toFixed(1)}" cy="${m.y.toFixed(1)}" r="7" stroke="#000" stroke-opacity="0.7" stroke-width="3"/>` +
+          `<circle cx="${m.x.toFixed(1)}" cy="${m.y.toFixed(1)}" r="7" stroke="#ffd34d"/></g>`);
+      }
+      // the centre of ring suppression (and, while it is being picked, a hint at it)
+      for (const mk of this.views.filter?.overlayMarks() ?? []) {
+        if (mk.line) { // the line of "Measure blur from an edge", while it is drawn (original pane only)
+          if (this !== this.views.filter.source) continue;
+          const a = toPx(mk.line.u0, mk.line.v0), b = toPx(mk.line.u1, mk.line.v1);
+          const d = `M${a.x.toFixed(1)},${a.y.toFixed(1)}L${b.x.toFixed(1)},${b.y.toFixed(1)}`;
+          parts.push(`<g fill="none"><path d="${d}" stroke="#000" stroke-opacity="0.7" stroke-width="4"/><path d="${d}" stroke="#7aff9e" stroke-width="1.5"/></g>`);
+          continue;
+        }
+        const m = toPx(mk.u, mk.v), x = m.x.toFixed(1), y = m.y.toFixed(1), col = mk.picking ? "#ff7ad9" : "#7ae3ff";
+        parts.push(`<g stroke-width="1.5"><path d="M${x - 9},${y}h18M${x},${y - 9}v18" stroke="#000" stroke-opacity="0.7" stroke-width="3.5"/>` +
+          `<path d="M${x - 9},${y}h18M${x},${y - 9}v18" stroke="${col}"/><circle cx="${x}" cy="${y}" r="4" fill="none" stroke="${col}"/></g>`);
+      }
+    } else {
+      const meas = paneMeasureSvg({
+        geom, measures: st.measures, pending: st.pending, rubber: this.rubber,
+        selected: st.measureSel, spacing: st.spacing, unit: st.unit ?? "micrometer", width, height, view, ppv, flip,
+      });
+      this.handles = meas.handles;
+      parts.push(meas.svg);
+    }
     this.svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
     this.svg.innerHTML = parts.join("");
   }
@@ -434,8 +502,9 @@ export class Pane {
   updateHud(text = "") {
     const slab = this.state.slab;
     const thick = slabOn(slab) ? `${SLAB_LABELS[slab.mode]} of ${slab.count} slices` : ""; // (the picture is not one plane)
-    this.hudEl.textContent = this.error ?? [text, thick].filter(Boolean).join("  \u00b7  ");
+    this.hudEl.textContent = this.error ?? this.flash?.text ?? [text, thick].filter(Boolean).join("  \u00b7  ");
     this.hudEl.classList.toggle("error", !!this.error);
+    this.hudEl.classList.toggle("flash", !this.error && !!this.flash);
   }
 
   // ------------------------------------------------------------ input
@@ -523,6 +592,32 @@ export class Pane {
     this.views.requestRender();
   }
 
+  /**
+   * "Measure blur from an edge" (Filter layout): while it waits, a drag of any pointer (mouse, pen or one finger)
+   * in the original pane draws the line across the edge. It moves neither the slice nor the cursor, so it works
+   * while the original pane is locked; the other pane's presses are swallowed so a stray click does nothing.
+   */
+  bindEdgeHelper() {
+    const el = this.el;
+    let id = null;
+    const take = (e, phase) => {
+      const f = this.views.filter;
+      if (!f?.edge && id === null) return;
+      if (phase === "down" && (e.button !== 0 || e.target.closest(".slice-head, .slice-tools"))) return;
+      if (phase !== "down" && e.pointerId !== id) return;
+      const { x, y } = this.local(e);
+      if (!f?.edgePointer(this, phase, x, y)) { if (phase !== "down") id = null; return; }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (phase === "down") { id = e.pointerId; el.setPointerCapture(e.pointerId); }
+      if (phase === "up") id = null;
+    };
+    el.addEventListener("pointerdown", (e) => take(e, "down"), { capture: true });
+    el.addEventListener("pointermove", (e) => take(e, "move"), { capture: true });
+    el.addEventListener("pointerup", (e) => take(e, "up"), { capture: true });
+    el.addEventListener("pointercancel", (e) => { if (e.pointerId === id) { id = null; this.views.filter?.cancelEdgeDrag?.(); } }, { capture: true });
+  }
+
   bindInput() {
     const el = this.el;
     const st = () => this.state;
@@ -533,7 +628,11 @@ export class Pane {
     el.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "touch" || e.target.closest(".slice-head, .slice-tools")) return; // touch: see bindTouch()
       el.focus({ preventScroll: true });
-      if (st().measuring && e.button === 0 && !e.shiftKey && !spaceDown) { // the ruler: this press places or moves a point
+      if (e.button === 0 && this.views.filter?.picking) { // "Pick centre" of the Filter layout: this click is only that
+        const { x, y } = this.local(e);
+        if (this.views.filter.pick(this, x, y)) { e.preventDefault(); return; }
+      }
+      if (this.measuringHere && e.button === 0 && !e.shiftKey && !spaceDown) { // the ruler: this press places or moves a point
         e.preventDefault();
         el.setPointerCapture(e.pointerId);
         const { x, y } = this.local(e);
@@ -545,6 +644,7 @@ export class Pane {
       const mode = line ? "rotate" : e.button === 1 || (e.button === 0 && (e.shiftKey || spaceDown)) ? "pan" : e.button === 0 ? "cursor" : null;
       const off = mode === "cursor" ? this.grabCursor(x, y) : null; // (the cursor follows the pointer from where it was grabbed)
       if (!mode || (mode === "cursor" && !off)) return;
+      if (!this.allow(mode === "rotate" ? "rotate-drag" : mode === "cursor" ? "cursor-drag" : "pan")) { e.preventDefault(); return; }
       e.preventDefault();
       el.setPointerCapture(e.pointerId);
       this.drag = { mode, id: e.pointerId, x, y, off, rot: mode === "rotate" ? this.startRotate(x, y) : null };
@@ -562,7 +662,7 @@ export class Pane {
       if (!this.drag) {
         this.setHotLine(st().showCrosshair && !st().measuring ? this.lineAt(x, y) : null);
         this.hover(x, y);
-        if (st().measuring && st().pending) this.setRubber(this.measurePoint(x, y)); // live line to the pointer
+        if (this.measuringHere && st().pending) this.setRubber(this.measurePoint(x, y)); // live line to the pointer
         return;
       }
       const dx = x - this.drag.x, dy = y - this.drag.y;
@@ -587,7 +687,7 @@ export class Pane {
     };
     el.addEventListener("pointerup", end);
     el.addEventListener("pointercancel", end);
-    el.addEventListener("pointerleave", () => { if (!this.drag) { this.updateHud(); this.setHotLine(null); } });
+    el.addEventListener("pointerleave", () => { if (!this.drag) { this.updateHud(); this.setHotLine(null); this.views.setFilterHover(null); } });
 
     el.addEventListener("wheel", (e) => {
       e.preventDefault();
@@ -602,6 +702,7 @@ export class Pane {
       const { steps, acc } = wheelSteps(this.wheelAcc, e);
       this.wheelAcc = acc;
       if (!steps) return;
+      if (!this.allow("wheel-step")) { this.wheelAcc = 0; return; }
       const dir = steps > 0 ? 1 : -1;
       this.lastDir = dir;
       s.beginInteraction(180);
@@ -610,7 +711,8 @@ export class Pane {
 
     // a double-click maximizes this pane, or puts the quad layout back (the ruler needs its quick clicks)
     el.addEventListener("dblclick", (e) => {
-      if (e.target.closest(".slice-head, .slice-tools") || st().measuring) return;
+      if (e.target.closest(".slice-head, .slice-tools") || this.measuringHere) return;
+      if (!this.allow("maximize")) return;
       this.toggleMaximize();
     });
 
@@ -619,14 +721,16 @@ export class Pane {
       const k = e.key;
       const step = e.shiftKey ? 10 : 1;
       let handled = true;
+      const filterLayout = s.layout === "filter";
       if (k === " ") spaceDown = true;
-      else if (k === "ArrowUp" || k === "PageUp") { this.lastDir = 1; s.moveAlong(this.axis, k === "PageUp" ? 10 : step, this.axis); }
-      else if (k === "ArrowDown" || k === "PageDown") { this.lastDir = -1; s.moveAlong(this.axis, -(k === "PageDown" ? 10 : step), this.axis); }
-      else if (k === "ArrowLeft") s.moveInPlane(this.axis, -step, this.axis);
-      else if (k === "ArrowRight") s.moveInPlane(this.axis, step, this.axis);
+      else if (k === "ArrowUp" || k === "PageUp") { if (this.allow("key-step")) { this.lastDir = 1; s.moveAlong(this.axis, k === "PageUp" ? 10 : step, this.axis); } }
+      else if (k === "ArrowDown" || k === "PageDown") { if (this.allow("key-step")) { this.lastDir = -1; s.moveAlong(this.axis, -(k === "PageDown" ? 10 : step), this.axis); } }
+      else if (k === "ArrowLeft") { if (this.allow("key-move")) s.moveInPlane(this.axis, -step, this.axis); }
+      else if (k === "ArrowRight") { if (this.allow("key-move")) s.moveInPlane(this.axis, step, this.axis); }
       else if (k === "Home" || k === "r") s.resetView(this.axis);
       else if (k === "i") s.setInvert(!s.invert);
-      else if (k === "m") s.setMeasuring(!s.measuring);
+      else if ((k === "l" || k === "L") && filterLayout) this.views.toggleFilterLock();
+      else if (k === "m" && !filterLayout) s.setMeasuring(!s.measuring);
       else if (k === "Escape" && (s.pending || s.measuring)) { if (s.pending) s.setPending(null); else s.setMeasuring(false); this.rubber = null; }
       else if ((k === "Delete" || k === "Backspace") && s.measureSel !== null) s.removeMeasure(s.measureSel);
       else handled = false;
@@ -642,7 +746,7 @@ export class Pane {
     onButtonTap(el.querySelector(".slice-btns"), (btn) => {
       const act = btn.dataset.act;
       if (act === "reset") st().resetView(this.axis);
-      else if (act === "max") this.toggleMaximize();
+      else if (act === "max") { if (this.allow("maximize")) this.toggleMaximize(); }
       else if (act === "measure") st().setMeasuring(!st().measuring);
     });
   }
@@ -772,16 +876,26 @@ export class Pane {
       focus: () => this.el.focus({ preventScroll: true }),
       begin: () => { this.scrollAcc = 0; this.state.beginInteraction(); },
       end: () => { this.touchMeasureEnd(); this.trot = null; this.state.endInteraction(); },
-      tap: (x, y) => { if (this.views.touchTool === "measure") this.measureTap(x, y); else this.hover(x, y); }, // (a tap does not move the cursor)
+      tap: (x, y) => {
+        if (this.views.filter?.pick(this, x, y)) return; // ("Pick centre" of the Filter layout)
+        if (this.touchTool === "measure") this.measureTap(x, y); else this.hover(x, y); // (a tap does not move the cursor)
+      },
       // two quick taps place two points with the ruler: they are not a double tap there
-      doubleTap: (x, y) => { if (this.views.touchTool === "measure") this.measureTap(x, y); else this.toggleMaximize(); },
+      doubleTap: (x, y) => { if (this.touchTool === "measure") this.measureTap(x, y); else if (this.allow("maximize")) this.toggleMaximize(); },
       drag: (tool, x, y, dx, dy) => this.touchDrag(tool, x, y, dx, dy),
       pinch: (g) => this.touchPinch(g),
     });
   }
 
+  /** The one-finger tool in this pane: the chosen one, except that the Filter layout has no ruler (it pans there). */
+  get touchTool() {
+    const t = this.views.touchTool;
+    return t === "measure" && this.state.layout === "filter" ? "pan" : t;
+  }
+
   touchDrag(tool, x, y, dx, dy) {
     const s = this.state;
+    if (tool === "measure" && s.layout === "filter") tool = "pan";
     if (tool === "pan") {
       this.panBy(dx, dy);
     } else if (tool === "measure") {
@@ -792,11 +906,13 @@ export class Pane {
       const steps = Math.trunc(this.scrollAcc / 10);
       if (!steps) return;
       this.scrollAcc -= steps * 10;
+      if (!this.allow("touch-scroll")) { this.scrollAcc = 0; return; }
       this.lastDir = steps > 0 ? 1 : -1;
       s.moveAlong(this.axis, steps, this.axis);
     } else {
       // a finger that starts on a crosshair line turns the planes; anywhere else it moves the cursor
       if (!this.trot) {
+        if (!this.allow("touch-cursor")) { this.trot = { none: true }; return; } // (one message per drag)
         const line = s.showCrosshair ? this.lineAt(x - dx, y - dy, 16) : null;
         const off = line ? null : this.grabCursor(x - dx, y - dy, 28); // (bigger than for a mouse: a finger)
         this.trot = line ? this.startRotate(x - dx, y - dy) : off ? { cursor: true, off } : { none: true };
@@ -820,6 +936,8 @@ export class Pane {
     const geom = st.paneGeom(this.axis);
     const pt = this.planePoint(x, y);
     const q = pointFromPane(geom, pt.u, pt.v);
+    const filterLayout = st.layout === "filter";
+    if (filterLayout) this.views.setFilterHover(pt);
     if (!q || Math.hypot(geom.project(q).a - pt.u, geom.project(q).b - pt.v) > 1e-6) { // outside the cut of the volume
       this.updateHud();
       return;
@@ -831,7 +949,8 @@ export class Pane {
       const col = Math.floor(s.a), row = Math.floor(s.b);
       if (col >= 0 && row >= 0 && col < sh.plane.width && row < sh.plane.height) {
         const val = sh.plane.data[row * sh.plane.width + col];
-        value = ` = ${Number.isInteger(val) ? val : val.toPrecision(5)}`;
+        // (in the Filter layout both panes read the original image: the value is the stored one, not the filtered one)
+        value = `${filterLayout ? "  raw" : ""} = ${Number.isInteger(val) ? val : val.toPrecision(5)}`;
       }
     }
     this.updateHud(`x ${Math.floor(q.x)}  y ${Math.floor(q.y)}  z ${Math.floor(q.z)}${value}`);
@@ -839,6 +958,8 @@ export class Pane {
 
   dispose() {
     this.cancelPending();
+    clearTimeout(this.flash?.timer);
+    this.planeListeners.clear();
     this.ro.disconnect();
     this.views.renderer.destroyPane(this.gpu);
     try { this.ctx.unconfigure(); } catch { /* already gone */ }
@@ -903,6 +1024,8 @@ export class SliceViews {
 
     this.panes = {};
     for (const axis of AXES) this.panes[axis] = new Pane(this, axis, grid.querySelector(`[data-axis="${axis}"]`));
+    this.filter = null;      // the Filter layout's controller (filter-view.js), while that layout is on
+    this.filterHover = null; // the pointer in plane coordinates, marked in both panes of the Filter layout
 
     this._needSync = false;
     this._offs = [
@@ -917,8 +1040,9 @@ export class SliceViews {
       }),
       state.on("orientation", () => this.requestSync()),
       state.on("slab", () => { for (const p of Object.values(this.panes)) p.updateHud(); this.requestSync(); }), // a thick slice (or back to the plane): new images
-      state.on("channel", () => { for (const p of Object.values(this.panes)) p.shown = null; this.requestSync(); }),
+      state.on("channel", () => { for (const p of Object.values(this.panes)) { p.shown = null; p._emitPlane(null); } this.requestSync(); }),
       state.on("layout", () => this.applyLayout()),
+      state.on("filteraxis", () => { if (state.layout === "filter") this.applyLayout(); }),
       state.on("view", () => this.requestRender()),
       state.on("window", () => this.requestRender()),
       state.on("tf", () => { this.renderer.setLut(lutFor(state.tf)); this.requestRender(); }),
@@ -927,7 +1051,12 @@ export class SliceViews {
       state.on("measure", () => { if (!state.pending) for (const p of Object.values(this.panes)) p.rubber = null; this.requestRender(); }),
     ];
     for (const axis of AXES) this.panes[axis].prevIdx = state.cursor[AXIS_INFO[axis].normal];
-    device.lost.then((l) => { if (!this._disposed) this.fail(`GPU device lost: ${l.message}`); });
+    device.lost.then((l) => {
+      if (this._disposed) return;
+      this.filter?.dispose(); // (its textures went with the device)
+      this.filter = null;
+      this.fail(`GPU device lost: ${l.message}`);
+    });
     this.applyLayout();
     this._viewerLoop = this._viewerLoop.bind(this);
   }
@@ -960,10 +1089,22 @@ export class SliceViews {
   static show3d(layout) { return layout === "3d" || layout === "quad"; }
 
   applyLayout() {
-    const layout = this.state.layout;
+    const st = this.state;
+    const layout = st.layout;
     this.grid.dataset.layout = layout;
     if (this.pane3d) this.pane3d.dataset.visible = SliceViews.show3d(layout) ? "1" : "0";
-    for (const axis of AXES) this.panes[axis].setVisible(layout === "quad" || layout === axis);
+    const filterOn = layout === "filter";
+    // the Filter layout shows one pane (its plane) as the original, next to the filtered copy
+    for (const axis of AXES) this.panes[axis].setVisible(layout === "quad" || layout === axis || (filterOn && axis === st.filterAxis));
+    if (filterOn) {
+      if (st.measuring) st.setMeasuring(false); // (no ruler there)
+      if (!this.filter) this.filter = new FilterView(this, Pane); // (Pane passed in: filter-pane.js extends it without an import cycle)
+      this.filter.attach(this.panes[st.filterAxis]); // (a new plane, or the first: locked)
+    } else if (this.filter) {
+      this.filter.dispose(); // its textures and its DOM go: nothing of it stays allocated in another layout
+      this.filter = null;
+      this.filterHover = null;
+    }
     this.requestRender();
     for (const p of Object.values(this.panes)) if (p.visible) p.resize();
     this.onLayout?.(layout);
@@ -987,8 +1128,35 @@ export class SliceViews {
         for (const p of Object.values(this.panes)) p.sync();
       }
       for (const p of Object.values(this.panes)) p.draw();
+      this.filter?.draw();
       this.onRender?.();
     });
+  }
+
+  // ------------------------------------------------------------ the Filter layout
+
+  /** Whether pane input of kind `action` may run (only the Filter layout's lock refuses any; see filter-lock.js). */
+  allowInput(action) {
+    return this.state.layout !== "filter" || !this.filter || this.filter.allows(action);
+  }
+
+  toggleFilterLock() {
+    this.filter?.setLocked(!this.filter.locked);
+  }
+
+  /** The pointer over a pane of the Filter layout (plane coordinates; null when it left), marked in both. */
+  setFilterHover(pt) {
+    if (this.state.layout !== "filter") return;
+    if (!pt && !this.filterHover) return;
+    this.filterHover = pt ? { u: pt.u, v: pt.v } : null;
+    this.requestRender();
+  }
+
+  /** What the panes of the Filter layout draw differently (interpolation, clipping tint); nothing elsewhere. */
+  filterDisplayOptions() {
+    const st = this.state;
+    if (st.layout !== "filter") return {};
+    return { interpolation: { pixel: 0, smooth: 1, sharp: 2 }[st.interpolation] ?? 1, clipping: !!st.clipIndicator };
   }
 
   // ------------------------------------------------------------ saving a slice as an image
@@ -1073,19 +1241,21 @@ export class SliceViews {
    * Orientation (flips), window / level, invert and the colour table are those of the pane. A tilted plane is
    * saved as it is cut: what is outside the volume is zero.
    * @param {"xy"|"xz"|"yz"} axis
-   * @param {{area?: "whole"|"visible", raw?: boolean, index?: number}} [o]  raw: the voxel values themselves,
-   *   not the picture; index: a slice other than the cursor's (the cursor is not moved; for a pane that shows
-   *   the slices of its own axis)
+   * @param {{area?: "whole"|"visible", raw?: boolean, index?: number, filtered?: boolean, onProgress?: Function}} [o]
+   *   raw: the voxel values themselves, not the picture; index: a slice other than the cursor's (the cursor is not
+   *   moved; for a pane that shows the slices of its own axis); filtered: in the Filter layout, the picture of the
+   *   right pane (the filter chain and display effects at full resolution; never with raw)
    * @returns {Promise<{width, height, rgba, gray} | {width, height, raw}>}
    */
-  async exportSlice(axis, { area = "whole", raw = false, index } = {}) {
+  async exportSlice(axis, { area = "whole", raw = false, index, filtered = false, onProgress } = {}) {
     const st = this.state;
     const shownGeom = st.paneGeom(axis);
     const region = this.exportRegion(axis, area);
     if (region.width < 1 || region.height < 1) throw new Error("The slice is not in view");
     // the full-resolution image (the pane may be showing a coarser one: the largest the GPU takes, at most what the server makes)
     const pos = index === undefined ? st.pos : this.slicePos(axis, index);
-    const geom = st.paneGeomAt(axis, pos, Math.min(this.device.limits.maxTextureDimension2D, 16384));
+    const maxSide = Math.min(this.device.limits.maxTextureDimension2D, 16384);
+    const geom = st.paneGeomAt(axis, pos, maxSide);
     const k = shownGeom.pixel / geom.pixel; // (the pane's image can be coarser than the full-resolution one)
     const full = { u0: Math.round(region.u0 * k), v0: Math.round(region.v0 * k), width: Math.min(geom.width, Math.round(region.width * k)), height: Math.min(geom.height, Math.round(region.height * k)) };
     const { assembler } = await this.client.loadPlane(geom.spec(), { axis, channel: st.channel, priority: 2, slab: st.slabFor(geom) }); // (a thick slice is saved as shown)
@@ -1094,6 +1264,10 @@ export class SliceViews {
     const flip = st.flips[axis];
     const cu = full.u0 + width / 2;
     const cv = full.v0 + height / 2;
+
+    if (filtered && !raw && this.filter && st.layout === "filter") {
+      return this.filter.exportImage({ axis, plane, geom, full, flip, index, maxSide, onProgress });
+    }
 
     if (raw) {
       // the same orientation as the picture; value (i, j) of the output is read straight from the image
@@ -1145,6 +1319,7 @@ export class SliceViews {
       lastMs: +c.lastMs.toFixed(1), lastPlanMs: +c.lastPlanMs.toFixed(1), lastServerPlanMs: +c.lastServerPlanMs.toFixed(1),
       lastFirstMs: +c.lastFirstMs.toFixed(1), lastBlocks: c.lastBlocks,
       uploadMB: +(this.renderer.uploadBytes / 1e6).toFixed(1),
+      filter: this.filter?.stats() ?? null,
       panes: Object.fromEntries(AXES.map((a) => [a, { shown: this.panes[a].shownKey, pending: this.panes[a].pendingKey }])),
     };
   }
@@ -1161,6 +1336,8 @@ export class SliceViews {
     cancelAnimationFrame(this._raf);
     cancelAnimationFrame(this._loop);
     this._offs.forEach((off) => off());
+    this.filter?.dispose();
+    this.filter = null;
     this.measure3d?.dispose();
     this.overlay3d?.dispose();
     for (const p of Object.values(this.panes)) p.dispose();

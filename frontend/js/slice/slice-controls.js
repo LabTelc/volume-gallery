@@ -76,7 +76,7 @@ export function mountSlicePlaceholder(panelBody, onEnableCursor) {
     <button type="button" class="ctl-collapsible-header"><span class="ctl-eyebrow">Slice views</span></button>
     <div class="ctl-collapsible-body">
       <div class="ctl-row-label" style="opacity:.75;font-size:.8em;line-height:1.5;padding:2px 0 6px">
-        Pick XY, XZ, YZ, Quad or Angled above to open the slice views.</div>
+        Pick Quad, XY, XZ, YZ or Filter above to open the slice views.</div>
       ${toggle("cursor3d", "Cursor in 3D view", false, "Show the slice cursor over the 3D view (opens the slice views in the background)")}
     </div>`;
   wireCollapsible(section, panelBody);
@@ -100,6 +100,7 @@ export function mountSliceControls(panelBody, views, { getHistogram } = {}) {
     <button type="button" class="ctl-collapsible-header"><span class="ctl-eyebrow">Slice views</span></button>
     <div class="ctl-collapsible-body">
       <div class="ctl-eyebrow ctl-subhead">Transfer function</div>
+      <div class="ctl-tf-help" data-role="tf-bypassed" role="status" hidden>Orientation colouring is on: the filtered (right) pane of the Filter layout does not use this colour table; the other panes still do.</div>
       <label class="ctl-select-row" title="Colours applied to the windowed values of the slice views (independent of the 3D transfer function)">
         <span class="ctl-row-label ctl-select-label">Preset</span>
         <select class="ctl-select-input" data-role="tf-preset">${[...TF_PRESET_NAMES, "custom"].map((n) =>
@@ -496,6 +497,10 @@ export function mountSliceControls(panelBody, views, { getHistogram } = {}) {
       q(`fill-${key}`).style.width = `${((e[key] + lim) / (2 * lim)) * 100}%`;
     }
   };
-  const offs = [st.on("slab", syncSlab), st.on("window", refresh), st.on("cursor", refresh), st.on("option", refresh), st.on("orientation", refresh), st.on("tf", () => { syncEditor(); scheduleCurve(); }), st.on("window", scheduleCurve)];
+  // the Filter layout's orientation colouring draws its own colours in the right pane (filter-view.js)
+  const syncBypassed = () => { q("tf-bypassed").hidden = !st.colourTableBypassed; };
+  syncBypassed();
+  const offs = [st.on("option", ({ name } = {}) => { if (name === "colourTableBypassed") syncBypassed(); }),
+    st.on("slab", syncSlab), st.on("window", refresh), st.on("cursor", refresh), st.on("option", refresh), st.on("orientation", refresh), st.on("tf", () => { syncEditor(); scheduleCurve(); }), st.on("window", scheduleCurve)];
   return () => { offs.forEach((off) => off()); unbindKeys(); cancelAnimationFrame(curveFrame); curve.destroy(); section.remove(); };
 }

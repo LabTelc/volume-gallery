@@ -6,6 +6,7 @@ import { SliceViews } from "./slice-views.js";
 import { mountSliceControls, mountSlicePlaceholder } from "./slice-controls.js";
 import { mountMeasureControls } from "./measure-ui.js";
 import { mountDebugPanel } from "./debug-panel.js";
+import { mountFilterDebug } from "./filter-debug.js";
 
 /**
  * @param {object} o
@@ -55,7 +56,11 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
           unmountMeasure?.();
           unmountMeasure = mountMeasureControls(controlsHost, { views: v, onEnable: enableMeasure });
         }
-        if (debug) unmountDebug = mountDebugPanel(grid.parentElement ?? grid, v);
+        if (debug) {
+          const offPanel = mountDebugPanel(grid.parentElement ?? grid, v);
+          const offFilter = mountFilterDebug(grid.parentElement ?? grid, v); // (the Filter layout's stage 1 and self-test)
+          unmountDebug = () => { offPanel(); offFilter(); };
+        }
         return v;
       })
       .finally(() => { creating = null; });
@@ -128,7 +133,7 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
     /** fn(on) whenever the ruler is switched on or off; returns an unsubscribe function. */
     onMeasuring(fn) { measuringListeners.add(fn); return () => measuringListeners.delete(fn); },
     get measuring() { return !!views?.state.measuring; },
-    /** fn(layout) whenever the layout changes ("3d", "quad", "xy", "xz", "yz"); returns an unsubscribe function. */
+    /** fn(layout) whenever the layout changes ("3d", "quad", "xy", "xz", "yz", "filter"); returns an unsubscribe function. */
     onLayout(fn) { layoutListeners.add(fn); return () => layoutListeners.delete(fn); },
     get layout() { return views?.state.layout ?? "3d"; },
     /** Lets the page stop a double-click in the 3D view from maximizing it: fn() -> true to ignore it. */

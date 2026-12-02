@@ -203,12 +203,14 @@ export function openExportPanel({ anchor, baseName, description, targets, sizeOf
         <select id="ex-area"><option value="whole">Whole slice</option><option value="visible">Visible area only</option></select></div>
       <div class="field"><label for="ex-data">Pixel values</label>
         <select id="ex-data"><option value="shown">As displayed (window, colours)</option><option value="raw">Raw voxel values (TIFF only)</option></select></div>
+      <div class="field" id="ex-filters-wrap" hidden><label class="remember" title="Save the slice as the right pane of the Filter view shows it (raw values are never filtered)"><input type="checkbox" id="ex-filters"> Include filters</label></div>
     </div>
     <p class="hint" id="ex-info"></p>
     <div class="actions"><button type="button" class="primary" id="ex-go">Save image</button><span class="status" id="ex-status" role="status"></span></div>`;
   const $ = (id) => root.querySelector(`#${id}`);
 
   const current = () => targets().find((t) => t.id === $("ex-what").value);
+  let filtersFor = null; // the target the "Include filters" box was last set up for (its default: on when the chain is active)
 
   function fillTargets() {
     const keep = $("ex-what").value;
@@ -230,11 +232,18 @@ export function openExportPanel({ anchor, baseName, description, targets, sizeOf
     rawOption.disabled = format !== "tiff";
     if (format !== "tiff" && $("ex-data").value === "raw") $("ex-data").value = "shown";
     $("ex-go").disabled = !t;
+    // a slice of the Filter layout can be saved as the right pane shows it (filtered); raw values never are
+    const filterable = isSlice && t.filters !== undefined;
+    $("ex-filters-wrap").hidden = !filterable;
+    if (filterable && filtersFor !== t.id) { $("ex-filters").checked = !!t.filtersActive; filtersFor = t.id; }
+    $("ex-filters").disabled = $("ex-data").value === "raw";
     let info = "";
     if (t) {
       const size = sizeOf(t.id, $("ex-area").value);
       if (isSlice) {
         info = size ? `${size.width} \u00d7 ${size.height} px, one pixel per voxel (the full resolution of the data).` : "";
+        if (filterable && $("ex-filters").checked && $("ex-data").value !== "raw") info += " Filtered for display: the filter chain and display effects of the right pane are applied (file name ends in _filtered).";
+        if (filterable && $("ex-filters").checked && $("ex-data").value !== "raw" && t.filtersSkipped?.length) info += ` Left out (Apply filters exist for the screen's area only): ${t.filtersSkipped.join(", ")}.`;
       } else {
         info = `${size ? `${size.width} \u00d7 ${size.height} px. ` : ""}Drawn at render scale 1.00 once the view has finished loading.`;
         const extra = note3d?.();
@@ -253,6 +262,8 @@ export function openExportPanel({ anchor, baseName, description, targets, sizeOf
   $("ex-what").addEventListener("change", refresh);
   $("ex-format").addEventListener("change", refresh);
   $("ex-area").addEventListener("change", refresh);
+  $("ex-data").addEventListener("change", refresh);
+  $("ex-filters").addEventListener("change", refresh);
 
   $("ex-go").addEventListener("click", async () => {
     const t = current();
@@ -260,15 +271,16 @@ export function openExportPanel({ anchor, baseName, description, targets, sizeOf
     const format = $("ex-format").value;
     const area = $("ex-area").value;
     const raw = t.kind === "slice" && $("ex-data").value === "raw";
+    const filtered = t.kind === "slice" && !raw && t.filters !== undefined && $("ex-filters").checked;
     $("ex-go").disabled = true;
     setStatus("Preparing\u2026");
     try {
       const size = sizeOf(t.id, area);
       if (size && size.width * size.height > MAX_PIXELS) throw new Error(`${size.width} \u00d7 ${size.height} px is too large to export in one piece. Export the visible area instead.`);
-      const image = await capture(t.id, { area, raw }, setStatus);
+      const image = await capture(t.id, { area, raw, filtered }, setStatus);
       setStatus("Encoding\u2026");
       const blob = await encodeImage(image, format, Number($("ex-quality").value), description);
-      const suffix = raw ? "_raw" : "";
+      const suffix = raw ? "_raw" : filtered ? "_filtered" : "";
       downloadBlob(blob, `${fileSafe(baseName)}_${fileSafe(t.name)}${suffix}.${FORMATS[format].ext}`);
       setStatus(`Saved ${image.width} \u00d7 ${image.height} px, ${(blob.size / 1048576).toFixed(1)} MB.`);
     } catch (err) {
