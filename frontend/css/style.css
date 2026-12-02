@@ -188,6 +188,31 @@ label { display: block; font-size: 0.85em; color: var(--text-dim); margin-bottom
   text-decoration: none;
 }
 .rail .spacer { flex: 1; }
+.rail nav .nav-divider {
+  margin: 0.6em 0.6em 0.2em;
+  padding-top: 0.5em;
+  border-top: 1px solid var(--line);
+  font-size: 0.7em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.rail nav .nav-divider[data-plain] { margin-top: 0.4em; padding-top: 0; }
+.rail nav .nav-divider[data-plain] .nav-label { display: none; }
+.rail.collapsed nav .nav-divider .nav-label { display: none; }
+.rail nav a .nav-badge {
+  margin-left: auto;
+  min-width: 1.4em;
+  padding: 0 0.4em;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #000;
+  font-size: 0.7em;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.6;
+}
+.rail nav a .nav-badge[hidden] { display: none; }
 .rail .signed-in-as { font-size: 0.85em; color: var(--text-dim); margin-bottom: 0.6em; }
 
 /* --- theme switch: 3-position icon switch (light / system / dark) --- */
@@ -1450,3 +1475,42 @@ a.child-row:hover { background: var(--row-hover); }
 .report-body .doc-file-tree-comment { color: var(--text-dim); font-style: italic; font-family: var(--sans); }
 .report-body .doc-file-tree-comment::before { content: "# "; }
 .report-body .doc-file-tree-dots { color: var(--text-dim); }
+
+/* "More actions" menu of a gallery row / card */
+.row-menu { position: relative; display: inline-flex; }
+.row-menu-btn { padding: 0.2em 0.6em; line-height: 1; font-weight: 700; }
+.row-menu-list {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20;
+  display: flex; flex-direction: column; min-width: 12em;
+  background: var(--panel-raised, var(--panel)); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); padding: 0.25em;
+}
+.row-menu-list[hidden] { display: none; }
+.row-menu-list button { text-align: left; border: 0; background: transparent; white-space: nowrap; }
+.row-menu-list button:hover { background: var(--panel); }
+.card-actions:has(.row-menu-list:not([hidden])) { opacity: 1; }
+
+/* --- Manage page: cards in two columns on a wide (landscape) screen, one column on a narrow one --- */
+.manage-grid { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 1.6em; align-items: start; max-width: 1600px; }
+.manage-col { min-width: 0; }
+@media (min-width: 1000px) {
+  .manage-grid { grid-template-columns: minmax(340px, 5fr) minmax(0, 7fr); }
+}
+.manage-card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 1em 1.3em 1.2em; margin-bottom: 1.2em;
+}
+.manage-card > h2 { margin: 0 0 0.6em; font-size: 1.05em; }
+.manage-card h3 { margin: 0.2em 0 0.4em; font-size: 0.95em; }
+.manage-card h3 + p, .manage-card h2 + p { margin-top: 0; }
+.manage-card .details-form { max-width: none; }
+.manage-card.danger-card { border-color: var(--danger); }
+.manage-card.danger-card > h2 { color: var(--danger); }
+.thumb-row { display: flex; gap: 1.2em; align-items: flex-start; flex-wrap: wrap; }
+.thumb-row .thumb-preview { margin-bottom: 0; flex: none; }
+.thumb-row .thumb-controls { flex: 1 1 220px; min-width: 0; }
+/* A short landscape screen (a laptop, a phone on its side): less padding around the page */
+@media (orientation: landscape) and (max-height: 760px) {
+  main:has(.manage-grid) { padding: 1.2em 1.8em; }
+  .manage-card { padding: 0.8em 1.1em 1em; margin-bottom: 0.9em; }
+}

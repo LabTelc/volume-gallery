@@ -54,7 +54,7 @@ export async function openTiffExportDialog(volume) {
       about eight times smaller. Voxel values are written exactly as stored (${escapeHtml(options.data_type)}), one TIFF file per slice.</p>
     <div class="tiff-levels" role="radiogroup" aria-label="Quality">${rows}</div>
     <p class="dim">The server prepares the stack in the background (a large volume takes a while) and keeps the ZIP for
-      ${escapeHtml(keep)}. You can follow it, and download it, on the Processing page.</p>`;
+      ${escapeHtml(keep)}. You can follow it, and download it, on the Queue page.</p>`;
   go.disabled = chosen == null;
 
   go.addEventListener("click", async () => {

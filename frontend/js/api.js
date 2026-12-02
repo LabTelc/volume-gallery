@@ -1105,11 +1105,14 @@ export function renderShell(activePage, role, username) {
         if (role === "editor" || role === "admin") {
             navItems.push({href: "/upload.html", label: "Upload", key: "upload"});
         }
-        navItems.push({href: "/processing.html", label: "Processing", key: "processing"});
+        navItems.push({href: "/processing.html", label: "Queue", key: "processing", badge: true});
         if (role === "admin") {
+            // Admin-only pages sit under a divider of their own, apart from everyday work.
+            navItems.push({divider: "Admin"});
             navItems.push({href: "/admin.html", label: "Users", key: "admin"});
             navItems.push({href: "/shares.html", label: "Shares", key: "shares"});
             navItems.push({href: "/audit.html", label: "Audit log", key: "audit"});
+            navItems.push({divider: ""});
         }
         // In a viewer the full Help opens in a new tab, so the viewer keeps its state (the viewer's own
         // Help button shows a small panel next to the view).
@@ -1119,9 +1122,11 @@ export function renderShell(activePage, role, username) {
         const nav = navItems
             .map(
                 (item) =>
-                    `<a href="${item.href}" class="${activePage === item.key ? "active" : ""}" title="${item.label}"${item.newTab ? ' target="_blank" rel="noopener"' : ""}>
+                    item.divider !== undefined
+                        ? `<div class="nav-divider" role="separator"${item.divider ? "" : " data-plain"}><span class="nav-label">${item.divider}</span></div>`
+                        : `<a href="${item.href}" class="${activePage === item.key ? "active" : ""}" title="${item.label}"${item.newTab ? ' target="_blank" rel="noopener"' : ""}>
           <span class="nav-icon">${NAV_ICONS[item.key] || ""}</span>
-          <span class="nav-label">${item.label}</span>
+          <span class="nav-label">${item.label}</span>${item.badge ? `<span class="nav-badge" data-nav-badge="${item.key}" hidden></span>` : ""}
         </a>`
             )
             .join("");
@@ -1196,9 +1201,24 @@ export function renderShell(activePage, role, username) {
     }
 }
 
+// Shows how many processing tasks are waiting or running as a badge on the Queue entry of the rail.
+// Best effort: a failed request just leaves the badge hidden.
+async function updateQueueBadge() {
+  const badge = document.querySelector("[data-nav-badge='processing']");
+  if (!badge) return;
+  try {
+    const tasks = await api.listTasks();
+    const active = (Array.isArray(tasks) ? tasks : tasks?.tasks || []).filter((t) => t.status === "queued" || t.status === "running").length;
+    badge.textContent = String(active);
+    badge.hidden = active === 0;
+    badge.title = `${active} ${active === 1 ? "task" : "tasks"} waiting or running`;
+  } catch (_) { /* leave it hidden */ }
+}
+
 export function wireLogout() {
   wireTheme(); // every page that renders the shell already calls this
   applyBranding();
+  updateQueueBadge();
   const rail = document.querySelector(".rail");
   const toggle = document.querySelector(".rail-toggle");
   if (rail && toggle) {

@@ -48,7 +48,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .viewer-topbar-actions { display: flex; gap: 0.6em; flex-shrink: 0; }
+  .viewer-topbar-actions { display: flex; gap: 0.6em; flex-shrink: 0; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  /* Buttons of one kind (tools / save and share / related pages / window and help) sit together, with a thin rule between groups. */
+  .topbar-group { display: flex; gap: 0.4em; align-items: center; padding-left: 0.6em; border-left: 1px solid var(--line); }
 
   .icon-btn {
     display: inline-flex;
@@ -554,6 +556,7 @@
   @media (max-width: 700px) {
     .viewer-topbar { flex-wrap: wrap; }
     .icon-btn .icon-btn-label { display: none; }
+    #help-btn .icon-btn-label { display: inline; } /* Help always keeps its word */
     /* Narrow screens: the panel floats over the render instead of docking. */
     .ctl-panel { position: absolute; right: 0; top: 0; bottom: 0; width: min(340px, 90%); flex: none; z-index: 5; }
   }

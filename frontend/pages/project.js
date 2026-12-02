@@ -131,7 +131,7 @@ function renderDatasets() {
         const ready = d.status === "ready";
         // A volume can be downloaded as a TIFF stack (signed-in people only: a share-link guest has no Processing page).
         const tiff = ready && d.type === "volume" && !isGuest
-          ? `<button type="button" class="dataset-action" data-tiff="${d.id}" title="Download all slices as TIFF files in a ZIP (choose the resolution)">TIFF stack</button>` : "";
+          ? `<button type="button" class="dataset-action" data-tiff="${d.id}" title="Download all slices as TIFF files in a ZIP (choose the resolution)">Download TIFF stack</button>` : "";
         return `<div class="dataset-row${ready ? "" : " not-ready"}">
           <${ready ? "a" : "div"} class="dataset-link"${ready ? ` href="${viewerUrl(d)}"` : ""}>
             <span class="dataset-thumb">${d.has_thumbnail ? `<img alt="" data-thumb="${d.type}-${d.id}" />` : SWATCH[d.type]}</span>
@@ -382,7 +382,7 @@ async function startEditing() {
       <button type="button" id="image-btn" title="Add an image to the text">Image\u2026</button>
       <input type="file" id="image-input" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
       <span class="grow"></span>
-      <button type="button" id="bookmark-btn" data-drawer="bookmarks" aria-expanded="false" title="Add a link to a saved view (bookmark) of one of the project\u2019s volumes">Bookmark\u2026</button>
+      <button type="button" id="bookmark-btn" data-drawer="bookmarks" aria-expanded="false" title="Add a link to a saved view of one of the project\u2019s volumes">Saved view\u2026</button>
       <button type="button" data-drawer="images" aria-expanded="false">Images (<span id="image-count"></span>)</button>
       <button type="button" data-drawer="help" aria-expanded="false">Help</button>
     </div>
@@ -582,10 +582,10 @@ async function renderBookmarkList() {
   if (!box) return;
   const volumes = (state.project.datasets || []).filter((d) => d.type === "volume");
   if (!volumes.length) {
-    box.innerHTML = `<p class="dim">The project has no volume yet: bookmarks are saved views of a volume.</p>`;
+    box.innerHTML = `<p class="dim">The project has no volume yet: saved views are made in the viewer of a volume.</p>`;
     return;
   }
-  box.innerHTML = `<p class="dim">Loading bookmarks\u2026</p>`;
+  box.innerHTML = `<p class="dim">Loading saved views\u2026</p>`;
   state.bookmarks = [];
   let html = "";
   for (const vol of volumes) {
@@ -593,7 +593,7 @@ async function renderBookmarkList() {
     try {
       list = (await api.listVolumeBookmarks(vol.id)).filter((b) => b.is_public);
     } catch (err) {
-      html += `<p class="dim">Could not load the bookmarks of ${escapeHtml(vol.title)}: ${escapeHtml(err.message)}</p>`;
+      html += `<p class="dim">Could not load the saved views of ${escapeHtml(vol.title)}: ${escapeHtml(err.message)}</p>`;
       continue;
     }
     state.bookmarks.push(...list.map((b) => ({ ...b, volumeId: vol.id })));
@@ -603,10 +603,10 @@ async function renderBookmarkList() {
         <span class="grow">${escapeHtml(b.name)}${b.created_by_name ? ` <span class="dim">\u00b7 ${escapeHtml(b.created_by_name)}</span>` : ""}</span>
         <button type="button" data-insert-bookmark="${vol.id}-${b.id}" title="Insert a link to this view at the cursor">Insert link</button>
       </div>`).join("")
-      : `<p class="dim">${escapeHtml(vol.title)} has no public bookmarks yet.</p>`);
+      : `<p class="dim">${escapeHtml(vol.title)} has no public saved views yet.</p>`);
   }
   box.innerHTML = html +
-    `<p class="dim report-help">Bookmarks are made in the viewer of a volume: <strong>Bookmarks \u2192 tick Public and save</strong> (or <strong>Make public</strong> on an existing one). Reload this list with the Bookmark button.</p>`;
+    `<p class="dim report-help">Saved views are made in the viewer of a volume: <strong>Saved views \u2192 tick Public and save</strong> (or <strong>Make public</strong> on an existing one). Reload this list with the Saved view button.</p>`;
 }
 
 function renderImageList() {
@@ -686,14 +686,14 @@ function renderAttachments() {
       </div>
       <div class="actions">
         <button type="button" data-get="${a.id}" ${canTake ? "" : 'disabled title="This share link does not allow downloads"'}>Download</button>
-        ${isEditor ? `<button type="button" data-describe="${a.id}">Edit</button><button type="button" data-drop="${a.id}">Delete</button>` : ""}
+        ${isEditor ? `<button type="button" data-describe="${a.id}">Edit details</button><button type="button" data-drop="${a.id}">Delete</button>` : ""}
       </div>
     </div>`).join("");
   $("attachments-section").innerHTML = `
     <h2>Attachments</h2>
     ${rows || `<p class="dim">${isEditor ? "No files are attached to this project." : "No files are attached."}</p>`}
     ${items.length ? `<div class="attach-all">
-      <button type="button" id="attach-zip-btn" ${canTake ? "" : 'disabled title="This share link does not allow downloads"'}>Download all as ZIP</button>
+      <button type="button" id="attach-zip-btn" ${canTake ? "" : 'disabled title="This share link does not allow downloads"'}>Download all (ZIP)</button>
       <span class="dim">${items.length} ${items.length === 1 ? "file" : "files"}, ${formatBytes(items.reduce((sum, a) => sum + (a.size || 0), 0))}</span>
     </div>` : ""}
     ${isEditor ? `

@@ -25,13 +25,13 @@ export function openBookmarksPanel({ anchor, store, capture, restore, onChange, 
   root.innerHTML = `
     <div id="bm-import" class="field" hidden>
       <p class="hint" id="bm-import-text"></p>
-      <div class="actions"><button type="button" id="bm-import-btn">Move them to my bookmarks</button></div>
+      <div class="actions"><button type="button" id="bm-import-btn">Move them to my saved views</button></div>
     </div>
     <div id="bm-list" class="bm-list"></div>
-    <div class="field" id="bm-new" style="margin-top:0.8em"><label for="bm-name">Bookmark the view you have now</label>
+    <div class="field" id="bm-new" style="margin-top:0.8em"><label for="bm-name">Save the view you have now</label>
       <input id="bm-name" maxlength="80" placeholder="Name" />
       <label class="bm-check"><input type="checkbox" id="bm-public" /> Public: everybody who can see this volume can open it</label>
-      <div class="actions" style="margin-top:0.4em;flex-wrap:wrap"><button type="button" class="primary" id="bm-save">Save bookmark</button></div>
+      <div class="actions" style="margin-top:0.4em;flex-wrap:wrap"><button type="button" class="primary" id="bm-save">Save view</button></div>
       <p class="hint" id="bm-hint"></p></div>
     <div class="actions"><span class="status" id="bm-status" role="status"></span></div>`;
   const $ = (id) => root.querySelector(`#${id}`);
@@ -41,13 +41,13 @@ export function openBookmarksPanel({ anchor, store, capture, restore, onChange, 
 
   $("bm-new").hidden = !store.canSave;
   $("bm-hint").textContent = store.canShortLink
-    ? "A bookmark is private to you until you make it public. Its link opens it for anybody who can see this volume (a private one only for you); a short link also works without an account."
-    : "A bookmark is private to you until you make it public. Its link opens it for anybody who can see this volume (a private one only for you).";
+    ? "A saved view is private to you until you make it public. Its link opens it for anybody who can see this volume (a private one only for you); a short link also works without an account."
+    : "A saved view is private to you until you make it public. Its link opens it for anybody who can see this volume (a private one only for you).";
 
   function updateImportNotice() {
     const n = store.canSave ? store.localCount() : 0;
     $("bm-import").hidden = !n;
-    if (n) $("bm-import-text").textContent = `${n} bookmark${n === 1 ? " is" : "s are"} still saved in this browser only. Bookmarks now live in your account, private to you until you make them public.`;
+    if (n) $("bm-import-text").textContent = `${n} saved view${n === 1 ? " is" : "s are"} still saved in this browser only. Saved views now live in your account, private to you until you make them public.`;
   }
 
   async function refresh() {
@@ -67,7 +67,7 @@ export function openBookmarksPanel({ anchor, store, capture, restore, onChange, 
             <span class="bm-vis${e.isPublic ? " public" : ""}" title="${e.isPublic ? "Everybody who can see this volume can open it" : "Only you can open it"}${e.mine ? "" : (e.author ? ` (by ${esc(e.author)})` : "")}">${e.isPublic ? "Public" : "Private"}${who}</span>
           </div>
           <div class="bm-actions">
-            <button type="button" data-act="link" title="${e.isPublic ? "Copy a link that opens this view" : "Copy a link; while the bookmark is private it opens only for you"}">Link</button>
+            <button type="button" data-act="link" title="${e.isPublic ? "Copy a link that opens this view" : "Copy a link; while the view is private it opens only for you"}">Link</button>
             ${store.canShortLinkTo(e) ? short : ""}
             ${e.canEdit ? `<button type="button" data-act="visibility" title="${e.isPublic ? "Make it private again" : "Let everybody who can see this volume open it"}">${e.isPublic ? "Make private" : "Make public"}</button>` : ""}
             ${e.canEdit ? `<button type="button" data-act="delete" class="bm-del" title="Delete" aria-label="Delete">\u00d7</button>` : ""}
@@ -75,7 +75,7 @@ export function openBookmarksPanel({ anchor, store, capture, restore, onChange, 
         </div>
       </div>`;
     };
-    $("bm-list").innerHTML = entries.length ? entries.map(card).join("") : `<p class="hint">No bookmarks yet.</p>`;
+    $("bm-list").innerHTML = entries.length ? entries.map(card).join("") : `<p class="hint">No saved views yet.</p>`;
     updateImportNotice();
   }
 
@@ -90,11 +90,11 @@ export function openBookmarksPanel({ anchor, store, capture, restore, onChange, 
       if (act === "delete") {
         // the list is some time old: ask the server how many short links work now
         const fresh = (await store.list()).find((e) => e.id === entry.id) || entry;
-        if (!confirm(deleteQuestion("bookmark", fresh))) return;
+        if (!confirm(deleteQuestion("saved view", fresh))) return;
         const revoked = await store.remove(entry);
         dialog?.close();
         await changed();
-        setStatus(deletedMessage("bookmark", entry, revoked));
+        setStatus(deletedMessage("saved view", entry, revoked));
       } else if (act === "visibility") {
         const updated = await store.setPublic(entry, !entry.isPublic);
         await changed();
@@ -103,9 +103,9 @@ export function openBookmarksPanel({ anchor, store, capture, restore, onChange, 
         const url = store.link(entry);
         let copied = true;
         try { await navigator.clipboard.writeText(url); } catch (_) { copied = false; window.prompt("Copy this link", url); }
-        setStatus((copied ? "Link copied." : "") + (entry.isPublic ? "" : " It opens only for you while the bookmark is private: make it public to share it.") );
+        setStatus((copied ? "Link copied." : "") + (entry.isPublic ? "" : " It opens only for you while the view is private: make it public to share it.") );
       } else if (act === "short") {
-        dialog = openShortLinkDialog({ store, entry, what: "bookmark", onChange: () => changed().catch(() => {}) });
+        dialog = openShortLinkDialog({ store, entry, what: "saved view", onChange: () => changed().catch(() => {}) });
       } else {
         setStatus(`Going to \u201c${entry.name}\u201d\u2026`);
         await restore(entry);
@@ -125,7 +125,7 @@ export function openBookmarksPanel({ anchor, store, capture, restore, onChange, 
     try {
       const { moved, left } = await store.importLocal();
       await changed();
-      setStatus(`Moved ${moved} bookmark${moved === 1 ? "" : "s"}.${left ? ` ${left} could not be saved and stay in this browser.` : ""}`, !!left);
+      setStatus(`Moved ${moved} saved view${moved === 1 ? "" : "s"}.${left ? ` ${left} could not be saved and stay in this browser.` : ""}`, !!left);
     } catch (err) {
       console.error("[bookmarks]", err);
       setStatus(err.message || String(err), true);
@@ -151,7 +151,7 @@ export function openBookmarksPanel({ anchor, store, capture, restore, onChange, 
   });
 
   const panel = openFloatingPanel({
-    id: "bookmarks", title: "Bookmarks", content: root, anchor, align: "right", width: 380,
+    id: "bookmarks", title: "Saved views", content: root, anchor, align: "right", width: 380,
     onClose: () => { dialog?.close(); onClose?.(); },
   });
   if (panel) refresh().catch((err) => setStatus(err.message || String(err), true));

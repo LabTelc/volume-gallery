@@ -15,7 +15,7 @@ document.getElementById("shell").innerHTML = `
   <main>
     <div class="toolbar">
       <div>
-        <h1>Processing</h1>
+        <h1>Queue</h1>
         <p class="subtitle">Work the server does on volumes, and what it has made.</p>
       </div>
     </div>

@@ -3,7 +3,7 @@ import { api, requireLogin, getRole, getUsername, renderShell, wireLogout } from
 import { pageHint } from "../js/help.js";
 import { makeDescriptionExpandable } from "../js/description.js";
 import {
-  escapeHtml, compareNames, folderIndex, openEditDialog, openFolderDialog,
+  escapeHtml, compareNames, folderIndex, openFolderDialog,
 } from "../js/organize.js";
 import { openTiffExportDialog } from "../js/tiff-export.js";
 
@@ -27,7 +27,7 @@ const SORTS = {
   type: "Type",
   status: "Status (problems first)",
 };
-const VIEWS = { folders: "Folders", flat: "Flat list", "by-type": "Grouped by type" };
+const VIEWS = { folders: "By folder", flat: "Flat list", "by-type": "By type" };
 const LAYOUTS = { list: "List", squares: "Squares" };
 // Icons for the layout switch: rows (list) and bricks (squares).
 const LAYOUT_ICONS = {
@@ -79,7 +79,7 @@ document.getElementById("shell").innerHTML = `
     <div class="toolbar">
       <div>
         <h1>Gallery</h1>
-        <p class="subtitle">Your projects, and datasets that were shared with you on their own.</p>
+        <p class="subtitle">Your projects, and datasets shared with you individually.</p>
       </div>
       <button type="button" id="new-folder-btn" title="Folders are only yours: nobody else sees them">New folder</button>
     </div>
@@ -90,15 +90,15 @@ document.getElementById("shell").innerHTML = `
         <input id="search" type="search" placeholder="Title, description, slug or tag" autocomplete="off" />
       </div>
       <div class="ctl">
-        <label for="f-type">Show</label>
+        <label for="f-type">Type</label>
         <select id="f-type">${options(TYPES, prefs.type)}</select>
       </div>
       <div class="ctl">
-        <label for="f-sort">Sort by</label>
+        <label for="f-sort">Sort</label>
         <select id="f-sort">${options(SORTS, prefs.sort)}</select>
       </div>
       <div class="ctl">
-        <label for="f-view">Organise</label>
+        <label for="f-view">Group by</label>
         <select id="f-view">${options(VIEWS, prefs.view)}</select>
       </div>
       <div class="ctl">
@@ -223,6 +223,28 @@ function renderMiniSquares(v) {
 // it in the project's list of datasets (project.html).
 const tiffOk = (v) => v.asset_type === "volume" && v.status === "ready" && v.project_id == null;
 
+/** The "\u22ef" menu of a row or card: the less common actions, so that the row itself keeps one button. */
+function rowMenu(v) {
+  const items = [];
+  if (tiffOk(v)) {
+    items.push(`<button type="button" role="menuitem" data-tiff="${v.id}" title="Download all slices as TIFF files in a ZIP (choose the resolution)">Download TIFF stack\u2026</button>`);
+  }
+  if (!items.length) return "";
+  return `<div class="row-menu">
+    <button type="button" class="row-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="More actions">\u22ef</button>
+    <div class="row-menu-list" role="menu" hidden>${items.join("")}</div>
+  </div>`;
+}
+
+let rowMenuWired = false;
+function closeRowMenus(except = null) {
+  document.querySelectorAll(".row-menu-list:not([hidden])").forEach((list) => {
+    if (list === except) return;
+    list.hidden = true;
+    list.parentElement.querySelector(".row-menu-btn")?.setAttribute("aria-expanded", "false");
+  });
+}
+
 function renderRow(v, { showPath = false } = {}) {
   const viewable = isViewable(v);
   const swatch = getSwatchText(v.asset_type);
@@ -255,10 +277,8 @@ function renderRow(v, { showPath = false } = {}) {
         ${latestLogLine(v)}
       </div>
       <div class="actions">
-        ${viewable ? `<a href="${hrefOf(v)}"><button>Open</button></a>` : ""}
-        ${tiffOk(v) ? `<button type="button" data-tiff="${v.id}" title="Download all slices as TIFF files in a ZIP (choose the resolution)">TIFF stack</button>` : ""}
-        ${isEditor ? `<button data-edit="${v.id}" data-kind="${v.asset_type}">Edit</button>` : ""}
-        ${isEditor ? `<button data-manage="${v.id}" data-kind="${v.asset_type}">Manage</button>` : ""}
+        ${isEditor ? `<button data-manage="${v.id}" data-kind="${v.asset_type}" title="Title, description, tags, folder, thumbnail, sharing and deletion">Manage</button>` : ""}
+        ${rowMenu(v)}
       </div>
     </div>`;
 }
@@ -280,9 +300,8 @@ function renderCard(v, { showPath = false } = {}) {
       }</div>`}
       ${statusBadge(v) && !open ? `<div class="card-badges">${statusBadge(v)}</div>` : ""}
       <div class="card-actions">
-        ${tiffOk(v) ? `<button type="button" data-tiff="${v.id}" title="Download all slices as TIFF files in a ZIP (choose the resolution)">TIFF</button>` : ""}
-        ${isEditor ? `<button type="button" data-edit="${v.id}" data-kind="${v.asset_type}">Edit</button>` : ""}
-        ${isEditor ? `<button type="button" data-manage="${v.id}" data-kind="${v.asset_type}">Manage</button>` : ""}
+        ${isEditor ? `<button type="button" data-manage="${v.id}" data-kind="${v.asset_type}" title="Title, description, tags, folder, thumbnail, sharing and deletion">Manage</button>` : ""}
+        ${rowMenu(v)}
       </div>
       <div class="card-info">
         <div class="card-title">${
@@ -411,7 +430,7 @@ function render() {
     listEl.className = "";
     document.getElementById("count").textContent = "";
     listEl.innerHTML = `<div class="empty-state">
-      No projects yet.${role !== "reader" ? " Use \u201cUpload asset\u201d to start one." : " Ask an editor to grant you access."}
+      No projects yet.${role !== "reader" ? " Use \u201cUpload\u201d to start one." : " Ask an editor to grant you access."}
     </div>`;
     return;
   }
@@ -552,12 +571,21 @@ function wireList(listEl) {
       if (item) openTiffExportDialog(item);
     });
   });
-  listEl.querySelectorAll("[data-edit]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const item = state.assets.find((a) => a.asset_type === btn.dataset.kind && a.id === Number(btn.dataset.edit));
-      if (item) openEditDialog({ api, kind: item.asset_type, item, idx: state.idx, onSaved: load });
+  listEl.querySelectorAll(".row-menu-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const list = btn.nextElementSibling;
+      closeRowMenus(list);
+      list.hidden = !list.hidden;
+      btn.setAttribute("aria-expanded", String(!list.hidden));
     });
   });
+  listEl.querySelectorAll(".row-menu-list button").forEach((btn) => btn.addEventListener("click", () => closeRowMenus()));
+  if (!rowMenuWired) {
+    rowMenuWired = true;
+    document.addEventListener("click", () => closeRowMenus());
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeRowMenus(); });
+  }
   listEl.querySelectorAll("[data-edit-folder]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const folder = state.idx.byId.get(Number(btn.dataset.editFolder));
