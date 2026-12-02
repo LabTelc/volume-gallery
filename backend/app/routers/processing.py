@@ -12,6 +12,8 @@ ask for the PDF of its report; they see the tasks of the volumes and projects th
 link has no Processing page and cannot ask for tasks.
 """
 import json
+from datetime import timedelta
+import shutil
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
@@ -90,15 +92,36 @@ def _token_scope(task: ProcessingTask):
 
 
 def _check_active_limit(session: Session, user: User) -> None:
+    """The limits on starting a task, for readers (editors and administrators are not limited): so many waiting or
+        running at once (VG_TASK_MAX_ACTIVE_PER_USER) and so many started in the last 24 hours (VG_TASK_MAX_PER_DAY).
+        A task asked for again that already exists is returned before this is called, so it does not count."""
+    if user.role in _EDITORS:
+        return
     limit = settings.TASK_MAX_ACTIVE_PER_USER
-    if limit > 0 and user.role not in _EDITORS:
+    if limit > 0:
         active = session.exec(select(ProcessingTask).where(
             ProcessingTask.created_by == user.id, ProcessingTask.status.in_(processing.ACTIVE))).all()
         if len(active) >= limit:
             raise HTTPException(
                 status_code=429,
-                detail=f"You already have {len(active)} tasks waiting or running. Wait until one is finished.",
+                detail=("You already have a task waiting or running. Wait until it is finished."
+                        if limit == 1 else f"You already have {len(active)} tasks waiting or running. Wait until one is finished."),
             )
+    per_day = settings.TASK_MAX_PER_DAY
+    if per_day > 0:
+        since = get_utc_now() - timedelta(hours=24)
+        # (the rows of finished tasks stay for 30 days, and only editors delete them, so this is the whole count)
+        started = [t for t in
+                   session.exec(select(ProcessingTask).where(ProcessingTask.created_by == user.id)).all()
+                   if (processing.aware(t.created_at) or since) >= since]
+        if len(started) >= per_day:
+            oldest = min(processing.aware(t.created_at) for t in started)
+            wait = max(1, int((oldest + timedelta(hours=24) - get_utc_now()).total_seconds() // 60) + 1)
+            raise HTTPException(
+                status_code=429,
+                detail=(f"You can start {per_day} task{'s' if per_day != 1 else ''} a day and have used them. "
+                        f"You can start another in {wait // 60} h {wait % 60} min."),
+    )
 
 
 @router.get("/tasks", response_model=List[TaskRead])
@@ -196,6 +219,36 @@ def _too_big(nbytes: int) -> Optional[str]:
     return None
 
 
+def _pending_export_bytes(session: Session) -> int:
+    """Roughly how much the TIFF stacks still waiting or being made will write (their full size: what a running one has
+    written already is counted twice, which errs on the safe side)."""
+    total = 0
+    for task in session.exec(select(ProcessingTask).where(
+            ProcessingTask.kind == processing.KIND_TIFF, ProcessingTask.status.in_(processing.ACTIVE))).all():
+        try:
+            meta = tiff_export.read_meta(_volume_dir(task.volume_slug))
+        except (SliceError, OSError, ValueError):
+            continue
+        level = processing.params_of(task).get("level")
+        total += next((int(o["bytes"]) for o in tiff_export.level_options(meta) if o["level"] == level), 0)
+    return total
+
+
+def _check_disk_room(session: Session, nbytes: int) -> None:
+    """507 when this stack, with the ones already queued, would leave less than VG_EXPORT_MIN_FREE_GB free on the data
+    disk (the results are kept there until they expire): requests for TIFF stacks must not be able to fill it."""
+    reserve = settings.EXPORT_MIN_FREE_GB * 1024 ** 3
+    if reserve <= 0:
+        return
+    free = shutil.disk_usage(settings.VOLUMES_DIR).free
+    if free - _pending_export_bytes(session) - nbytes < reserve:
+        raise HTTPException(
+            status_code=507,
+            detail="There is not enough free disk space for this TIFF stack right now. Try again after other stacks "
+                   "have been downloaded and deleted, or ask an administrator.",
+        )
+
+
 def _tasks_of(session: Session, volume_id: int) -> List[ProcessingTask]:
     return session.exec(select(ProcessingTask).where(
         ProcessingTask.kind == processing.KIND_TIFF, ProcessingTask.volume_id == volume_id,
@@ -251,6 +304,7 @@ def request_tiff_export(
             return _read(task, user, _names(session, [task]))
 
     _check_active_limit(session, user)
+    _check_disk_room(session, option["bytes"])
 
     task = ProcessingTask(
         kind=processing.KIND_TIFF, volume_id=volume.id, volume_slug=volume.slug, volume_title=volume.title,

@@ -392,15 +392,36 @@ class PlaybackSpec(BaseModel):
         return self
 
 
+class SavedShortLink(BaseModel):
+    """The short link (/s/<code>) that opens a bookmark or a saved path (one at most), shown to editors and admins."""
+    id: int
+    code: str
+    expires_at: str
+    never_expires: bool = False
+    views_count: int = 0
+
+
 class PathWrite(BaseModel):
     name: str
     spec: PlaybackSpec
+    is_public: Optional[bool] = None      # on create: None = private; on update: None = unchanged
+
+
+class PathPatch(BaseModel):
+    """Changes the name and/or who can open a saved path, without sending the path again."""
+    name: Optional[str] = None
+    is_public: Optional[bool] = None
 
 
 class PathRead(BaseModel):
     id: int
     name: str
     spec: PlaybackSpec
+    is_public: bool = False
+    mine: bool = False                    # made by the caller
+    can_edit: bool = False                # the caller may rename, change or delete it
+    short_links: int = 0                  # short /s/ links that open it and still work (shown to those who can edit it)
+    short_link: Optional[SavedShortLink] = None   # the (newest) working one, for editors and admins
     created_at: str
     updated_at: str
     created_by_name: Optional[str] = None
@@ -479,12 +500,24 @@ class BookmarkSpec(BaseModel):
 class BookmarkWrite(BaseModel):
     name: str
     spec: BookmarkSpec
+    is_public: Optional[bool] = None      # on create: None = private; on update: None = unchanged
+
+
+class BookmarkPatch(BaseModel):
+    """Changes the name and/or who can open a bookmark, without sending its view again."""
+    name: Optional[str] = None
+    is_public: Optional[bool] = None
 
 
 class BookmarkRead(BaseModel):
     id: int
     name: str
     spec: BookmarkSpec
+    is_public: bool = False
+    mine: bool = False                    # made by the caller
+    can_edit: bool = False                # the caller may rename, change or delete it
+    short_links: int = 0                  # short /s/ links that open it and still work (shown to those who can edit it)
+    short_link: Optional[SavedShortLink] = None   # the (newest) working one, for editors and admins
     created_at: str
     updated_at: str
     created_by_name: Optional[str] = None
@@ -656,6 +689,8 @@ class ReportRead(BaseModel):
     updated_at: Optional[str] = None
     updated_by_name: Optional[str] = None
     attachments: List[AttachmentRead] = []
+    # the images uploaded for the text: the page finds an image the text gives by its file name among them
+    images: List[ReportImageRead] = []
     # False for a share link that does not allow downloads (the list is shown, the files cannot be taken)
     can_download: bool = True
 

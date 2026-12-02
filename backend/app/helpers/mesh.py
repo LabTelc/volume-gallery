@@ -11,10 +11,11 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 from ..config import settings
+from ..utils import tool_env
 from ..workdir import safe_filename
+from .mesh_refs import sanitize_stage
 
 
-MESH_EXTENSIONS = ["GLB", "GLTF", "STL", "PLY", "OBJ", "OFF", "3MF"] # Subset from https://trimesh.org/formats.html
 TEMP_MESH_FILE = "temp.ply"
 TEMP_NEXUS_FILE = "temp.nxs"
 OUTPUT_FILE = "mesh.nxz"
@@ -122,6 +123,9 @@ def stage_sources(mesh_file: Path, extension: str, extras: List[Path], stage: Pa
     _put(mesh_file, staged)
     for p in extras:
         _put(p, stage / p.name)
+    # Names that point outside this folder (absolute paths, "..") are cut down to their file name before anything
+    # reads them: the mesh reader must never open a file of the server (see mesh_refs.py).
+    sanitize_stage(stage, log)
     for name, p in match_references(staged, extras).items():
         if name != p.name and not (stage / name).exists() and Path(name).name == name:
             _put(p, stage / name)
@@ -209,7 +213,7 @@ def _run_prepare(job: dict, work_dir: Path, log: Callable[[str], None]) -> dict:
     module = __name__.rsplit(".", 1)[0] + ".mesh_prep"
     backend_dir = Path(__file__).resolve().parents[2]
     # (the reader starts in the folder with the mesh: a texture it cannot find must not be picked up from somewhere else)
-    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONPATH": os.pathsep.join(filter(None, [str(backend_dir), os.environ.get("PYTHONPATH")]))}
+    env = tool_env(QT_QPA_PLATFORM="offscreen", PYTHONPATH=os.pathsep.join(filter(None, [str(backend_dir), os.environ.get("PYTHONPATH")])))
     proc = subprocess.Popen([sys.executable, "-m", module, str(job_file)], cwd=Path(job["input"]).parent, env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     timeout = settings.CONVERTER_TIMEOUT_SECONDS or None
@@ -285,7 +289,7 @@ def convert_mesh_to_nxz(work_dir: Path, mesh_dir: Path, log) -> Path:
     cmd = [settings.NXSBUILD_BIN, str(temp_mesh_file), '-o', str(temp_nexus_file)]
     try:
         subprocess.run(cmd, check=True, timeout=settings.CONVERTER_TIMEOUT_SECONDS or None,
-                       env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, capture_output=True)
+                       env=tool_env(QT_QPA_PLATFORM="offscreen"), capture_output=True)
         log(f"Successfully generated multi-resolution Nexus file: {temp_nexus_file}")
     except FileNotFoundError:
         raise ValueError(f"{settings.NXSBUILD_BIN} was not found: it builds the viewable mesh (VG_NXSBUILD_BIN)")
@@ -303,7 +307,7 @@ def convert_mesh_to_nxz(work_dir: Path, mesh_dir: Path, log) -> Path:
     cmd = [settings.NXSCOMPRESS_BIN, str(temp_nexus_file), '-o', str(output_file)]
     try:
         subprocess.run(cmd, check=True, timeout=settings.CONVERTER_TIMEOUT_SECONDS or None,
-                       env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, capture_output=True)
+                       env=tool_env(QT_QPA_PLATFORM="offscreen"), capture_output=True)
     except FileNotFoundError:
         raise ValueError(f"{settings.NXSCOMPRESS_BIN} was not found: it compresses the viewable mesh (VG_NXSCOMPRESS_BIN)")
     except subprocess.TimeoutExpired:

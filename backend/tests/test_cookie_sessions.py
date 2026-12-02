@@ -477,6 +477,35 @@ class TestLoginLockout:
             assert self.attempt(client, reader.username, ip=f"192.0.2.{i}").status_code == 401
         assert self.attempt(client, reader.username, PASSWORD, ip="192.0.2.99").status_code == 429
 
+    def test_failures_from_elsewhere_do_not_lock_out_a_known_address(self, client, reader, monkeypatch):
+        monkeypatch.setattr(settings, "LOGIN_MAX_FAILURES_PER_USER", 4)
+        home = "198.51.100.50"
+        assert self.attempt(client, reader.username, PASSWORD, ip=home).status_code == 200
+        for i in range(6):  # an attacker spreads failures over several addresses
+            self.attempt(client, reader.username, ip=f"192.0.2.{i}")
+        assert self.attempt(client, reader.username, PASSWORD, ip="192.0.2.99").status_code == 429  # new address: locked
+        assert self.attempt(client, reader.username, PASSWORD, ip=home).status_code == 200  # the user's own: not
+
+    def test_a_known_address_still_has_its_own_limit(self, client, reader):
+        home = "198.51.100.51"
+        assert self.attempt(client, reader.username, PASSWORD, ip=home).status_code == 200
+        for _ in range(settings.LOGIN_MAX_FAILURES):
+            self.attempt(client, reader.username, ip=home)
+        assert self.attempt(client, reader.username, PASSWORD, ip=home).status_code == 429
+
+    def test_an_old_success_does_not_make_an_address_known(self, client, reader, db, monkeypatch):
+        monkeypatch.setattr(settings, "LOGIN_MAX_FAILURES_PER_USER", 4)
+        monkeypatch.setattr(settings, "LOGIN_TRUSTED_DAYS", 30)
+        home = "198.51.100.52"
+        assert self.attempt(client, reader.username, PASSWORD, ip=home).status_code == 200
+        for event in db.exec(select(AuditEvent).where(AuditEvent.action == "auth.login")).all():
+            event.at = get_utc_now() - timedelta(days=31)
+            db.add(event)
+        db.commit()
+        for i in range(4):
+            self.attempt(client, reader.username, ip=f"192.0.2.{i}")
+        assert self.attempt(client, reader.username, PASSWORD, ip=home).status_code == 429
+
     def test_the_lockout_ends_with_the_window(self, client, reader, db):
         for _ in range(settings.LOGIN_MAX_FAILURES):
             self.attempt(client, reader.username)

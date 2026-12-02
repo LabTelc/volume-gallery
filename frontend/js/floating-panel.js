@@ -84,5 +84,3 @@ export function openFloatingPanel({ id, title, content, anchor = null, align = "
   panels.set(id, { el, close });
   return { el, close };
 }
-
-export const isPanelOpen = (id) => panels.has(id);

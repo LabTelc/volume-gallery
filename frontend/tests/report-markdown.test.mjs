@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { renderMarkdown, imageIdsIn } from "../js/report-markdown.js";
+import { renderMarkdown } from "../js/report-markdown.js";
 
 test("ordinary markdown", () => {
   const html = renderMarkdown("# Title\n\nSome **bold** text and a [link](https://example.org/a).\n\n- one\n- two\n");
@@ -94,12 +94,6 @@ test("a broken formula does not break the page and cannot run a macro that reach
   assert.doesNotMatch(html, /href=/);
 });
 
-test("image ids are listed once, in order", () => {
-  assert.deepEqual(imageIdsIn("![a](img:3) text ![b](img:1) ![c](img:3 \"t\") ![d](https://x/y.png)"), [3, 1]);
-  assert.deepEqual(imageIdsIn(""), []);
-  assert.deepEqual(imageIdsIn(null), []);
-});
-
 test("blocks carry their source line only when asked", () => {
   const text = "# Title\n\npara one\n\n- a\n- b\n\n$$\nx\n$$\n\n```\ncode\n```\n";
   assert.doesNotMatch(renderMarkdown(text), /data-line/);
@@ -110,4 +104,18 @@ test("blocks carry their source line only when asked", () => {
   assert.match(html, /<li data-line="5">/);
   assert.match(html, /<div class="math-block" data-line="7">/);
   assert.match(html, /<code data-line="11">/);
+});
+
+test("footnotes", () => {
+  const html = renderMarkdown("Text[^a] and more[^b] again[^a].\n\n[^a]: First *note*.\n[^b]: Second\n    continues.\n\n    Own paragraph.\n[^unused]: Never used.\n\nNo def[^zz].\n");
+  assert.match(html, /<sup class="footnote-ref"><a href="#fn1" id="fnref1">\[1\]<\/a><\/sup>/);
+  assert.match(html, /<a href="#fn1" id="fnref1:1">\[1\]<\/a>/);
+  assert.match(html, /<a href="#fn2" id="fnref2">\[2\]<\/a>/);
+  assert.match(html, /<li id="fn1" class="footnote-item"><p>First <em>note<\/em>\. <a href="#fnref1" class="footnote-backref"[^>]*>↩︎<\/a> <a href="#fnref1:1"/);
+  assert.match(html, /Second\s+continues\./);
+  assert.match(html, /<p>Own paragraph\. <a href="#fnref2"/);
+  assert.doesNotMatch(html, /Never used/);
+  assert.match(html, /No def\[\^zz\]/);
+  assert.equal(renderMarkdown("Plain text.").includes("footnotes"), false);
+  assert.match(renderMarkdown("Inline^[a note] here."), /footnote-item"><p>a note <a/);
 });

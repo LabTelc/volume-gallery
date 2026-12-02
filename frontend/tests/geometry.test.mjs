@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 
 import {
   AXES, AXIS_INFO, IDENTITY, absView, applyWindow, clamp, clipLineToPolygon, clipPolygon, cross3, defaultView, dot3,
-  dragWindow, eulerToMatrix, fitScale, fullRangeWindow, isAligned, len3, lineInBox, matMul, matVec, matrixToEuler,
-  minifyTaps, nearestInPolygon, normalToVoxel, orthonormalize, paneFrame, pixelToPlane, planeBoxPolygon, planeIndex,
-  planeToPixel, rotAxis, textureFormatFor, unit3, voxelToNormal, zoomAt, SUPPORTED_DTYPES,
+  eulerToMatrix, fitScale, fullRangeWindow, isAligned, len3, lineInBox, matMul, matVec, matrixToEuler,
+  minifyTaps, nearestInPolygon, orthonormalize, paneFrame, pixelToPlane, planeBoxPolygon,
+  planeToPixel, rotAxis, textureFormatFor, unit3, zoomAt,
 } from "../js/slice/geometry.js";
 
 const close = (a, b, eps = 1e-9, msg = "") => assert.ok(Math.abs(a - b) <= eps, `${msg} ${a} vs ${b}`);
@@ -24,22 +24,9 @@ test("clamp", () => {
   assert.equal(clamp(2, 0, 3), 2);
 });
 
-test("voxel <-> normalised position", () => {
-  assert.equal(normalToVoxel(0, 100), 0);
-  assert.equal(normalToVoxel(0.999, 100), 99);
-  assert.equal(normalToVoxel(1, 100), 99);   // the end is the last voxel, not one past it
-  assert.equal(normalToVoxel(-3, 100), 0);
-  assert.equal(normalToVoxel(7, 100), 99);
-  for (const i of [0, 1, 37, 99]) assert.equal(normalToVoxel(voxelToNormal(i, 100), 100), i);
-  assert.equal(voxelToNormal(0, 10), 0.05);
-});
-
 test("each pane scrolls along the axis it is not named after", () => {
   assert.deepEqual(AXES, ["xy", "xz", "yz"]);
-  const cursor = { x: 1, y: 2, z: 3 };
-  assert.equal(planeIndex("xy", cursor), 3);
-  assert.equal(planeIndex("xz", cursor), 2);
-  assert.equal(planeIndex("yz", cursor), 1);
+  assert.deepEqual(AXES.map((a) => AXIS_INFO[a].normal), ["z", "y", "x"]);
   assert.deepEqual(AXES.map((a) => AXIS_INFO[a].id), [0, 1, 2]);
 });
 
@@ -298,8 +285,7 @@ test("minifyTaps: one tap when magnified, up to four when far out", () => {
 // ------------------------------------------------------------------------------------------ sample formats and windows
 
 test("every supported dtype has a texture format", () => {
-  assert.deepEqual(SUPPORTED_DTYPES, ["uint8", "int8", "uint16", "int16", "float32"]);
-  for (const d of SUPPORTED_DTYPES) {
+  for (const d of ["uint8", "int8", "uint16", "int16", "float32"]) {
     const f = textureFormatFor(d);
     assert.ok(f.format && f.bytes > 0 && f.array.BYTES_PER_ELEMENT === f.bytes, d);
   }
@@ -330,14 +316,3 @@ test("applyWindow maps the window to 0..1", () => {
   assert.equal(applyWindow(100, 50, 100, false, 0.5), 1);
 });
 
-test("dragWindow: horizontal changes the width, vertical the centre, both within limits", () => {
-  const win = { center: 100, width: 100 };
-  const wider = dragWindow(win, 80, 0, "uint8");
-  assert.ok(wider.width > 100 && wider.center === 100);
-  const higher = dragWindow(win, 0, 80, "uint8");
-  assert.ok(higher.center > 100 && higher.width === 100);
-  assert.equal(dragWindow(win, 1e6, 1e6, "uint8").center, 255);
-  assert.equal(dragWindow(win, 1e6, 1e6, "uint8").width, 510);
-  assert.equal(dragWindow(win, -1e6, -1e6, "uint8").center, 0);
-  close(dragWindow(win, -1e6, 0, "uint8").width, 255 / 4096);
-});

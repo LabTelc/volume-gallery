@@ -12,15 +12,15 @@ application, **worker** = the conversion worker, **nginx** = the reverse proxy.
 |---|---|---|---|
 | `VG_SECRET_KEY` | none (required) | app, worker | Signs login and download tokens; at least 32 characters. The app refuses to start without it; changing it signs everyone out. |
 | `VG_ADMIN_USER` | `admin` | app | User name of the first-run admin, created only when there are no users. |
-| `VG_ADMIN_PASSWORD` | none (`.env.example`: `changeme`) | app | Password of that first admin. |
+| `VG_ADMIN_PASSWORD` | none | app | Password of that first admin. Needed only while there are no users; the app refuses to start when it would create the admin with a password shorter than `VG_MIN_PASSWORD_LENGTH`, an example value (`changeme`, `your-password`, ...) or the user name. |
 | `VG_HOST_DATA_DIR` | `./data` (`.env.example`: `/mnt/tank/apps/volume-gallery/data`) | compose, init, nginx | Host folder mounted as `/data`: database, volumes, meshes, point clouds. |
 | `VG_HOST_PROCESSING_DIR` | `./processing` | compose, init, nginx | Host scratch folder mounted as `/processing` for uploads and conversions; allow 2–3 times the largest upload. |
 | `VG_PROCESSING_DIR` | empty (= `/processing`) | app, worker | Processing path inside the containers; normally left empty. |
 | `VG_HOST_BRANDING_DIR` | `./branding` | compose | Host folder with `branding.toml` and logos, mounted read-only at `/branding`. |
 | `VG_CERT_DIR` | `./nginx/certs` | compose, nginx | Host folder with `fullchain.pem` and `privkey.pem`. |
 | `VG_IMAGE` | `volume-gallery:latest` | compose | Image of the app and the worker (e.g. a Docker Hub image). |
-| `VG_UID` | `0` | compose, init, nginx | Numeric user the app, worker and nginx workers run as (TrueNAS apps user: 568). |
-| `VG_GID` | `0` | compose, init, nginx | Numeric group they run as. |
+| `VG_UID` | `1000` | compose, init, nginx | Numeric user the app, worker and nginx workers run as (TrueNAS apps user: 568; `0` = root, not recommended). |
+| `VG_GID` | `1000` | compose, init, nginx | Numeric group they run as. |
 | `VG_HTTP_PORT` | `8080` | compose | Host port for HTTP (redirects to HTTPS). |
 | `VG_HTTPS_PORT` | `8443` | compose, nginx | Host port for HTTPS; also used in redirects and forwarded headers. |
 | `VG_NGINX_REQUEST_BUFFERING` | `off` | nginx | `off` streams uploads straight to disk; `on` buffers them in nginx. |
@@ -42,7 +42,8 @@ application, **worker** = the conversion worker, **nginx** = the reverse proxy.
 | `VG_LOGIN_WINDOW_MINUTES` | `15` | app | Window in which failed sign-ins are counted for the lockout. |
 | `VG_LOGIN_MAX_FAILURES` | `5` | app | Failures for one name from one address before it is locked out for the rest of the window. |
 | `VG_LOGIN_MAX_FAILURES_PER_IP` | `30` | app | Failures from one address (any names). |
-| `VG_LOGIN_MAX_FAILURES_PER_USER` | `50` | app | Failures for one name (any address). |
+| `VG_LOGIN_MAX_FAILURES_PER_USER` | `50` | app | Failures for one name (any address). Does not lock out addresses the account signed in from within `VG_LOGIN_TRUSTED_DAYS`. |
+| `VG_LOGIN_TRUSTED_DAYS` | `30` | app | Days a successful sign-in keeps its address exempt from the per-name limit above (`0` = no exemption). |
 | `VG_ALLOWED_ORIGINS` | empty | app | Extra origins (comma separated, e.g. `https://gallery.example.org`) that may send state-changing requests besides the one the request was made to. |
 | `VG_CSP` | `enforce` | app | `enforce`, `report-only` (violations only show in the browser console) or `off`. |
 | `VG_HSTS_MAX_AGE` | `0` | app | `Strict-Transport-Security` max-age in seconds on https requests; 0 = not sent. Leave at 0 with a self-signed certificate. |
@@ -61,10 +62,14 @@ application, **worker** = the conversion worker, **nginx** = the reverse proxy.
 | `VG_HISTOGRAM_BACKFILL` | `1` | app | Compute missing histograms of existing volumes in the background at start-up (`0` turns it off). |
 | `VG_EXPORT_RETENTION_HOURS` | `24` | app, worker | How long a finished TIFF stack (a ZIP) is kept for download before it is deleted, in hours (fractions are fine). The Processing page shows the time left. |
 | `VG_EXPORT_MAX_GB` | `0` (no limit) | app | Largest TIFF stack that may be requested, in GB of voxel data. Levels over it are shown as unavailable; the coarser ones stay. |
+| `VG_EXPORT_MIN_FREE_GB` | `10` | app | A TIFF stack is refused (HTTP 507) while it, together with the stacks still queued or being made, would leave less than this many GB free on the data disk. `0` = no check. |
 | `VG_EXPORT_THREADS` | empty (= smaller of 4 and the CPU count) | app, worker | Threads that decode bricks while a TIFF stack is made. A stack holds about 64 slices in RAM at a time (64 x width x height x bytes per voxel; 0.5 GB for a 2000 x 2000 x 16-bit level). |
-| `VG_TASK_MAX_ACTIVE_PER_USER` | `3` | app | Tasks one reader may have waiting or running at once (editors and administrators are not limited; `0` = no limit). |
+| `VG_TASK_MAX_ACTIVE_PER_USER` | `1` | app | Tasks one reader may have waiting or running at once (editors and administrators are not limited; `0` = no limit). |
+| `VG_TASK_MAX_PER_DAY` | `5` | app | Tasks one reader may start in any 24 hours (editors and administrators are not limited; `0` = no limit). Asking again for a task that already exists does not count. |
 | `VG_PDF_FONT_DIR` | empty (= the usual system font folders) | app, worker | Folder with the DejaVu Sans fonts (`DejaVuSans.ttf`, `-Bold`, `-Oblique`, `-BoldOblique`, `DejaVuSansMono.ttf`) used for the PDF of a project's report. The Docker image installs `fonts-dejavu-core` and `fonts-dejavu-extra` (the italic faces; when they are missing italic text is printed upright), and `fonts-liberation2` and `fonts-noto-core` for the other families a person can choose when exporting (a family is offered only when its files are found, here or in this folder; drop the two packages from `backend/Dockerfile` to offer only DejaVu); without the fonts the PDF falls back to Helvetica and letters outside Western European text become `?`. |
 | `VG_REPORT_IMAGE_MAX_MB` | `20` | app | Largest image that may be added to a report, in MB. |
+| `VG_MAX_BOOKMARKS_PER_USER` | `10` | app | Bookmarks one user may keep per volume (`0` = no limit). The limit is each user's own and each volume's own; a bookmark carries a picture of up to 60 kB. |
+| `VG_MAX_PATHS_PER_USER` | `5` | app | Saved camera paths, turntables and slice sweeps one user may keep per volume (`0` = no limit). |
 
 ## Fixed inside the image
 

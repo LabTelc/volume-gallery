@@ -12,7 +12,7 @@ from .. import audit, sessions
 from ..config import settings
 from ..database import get_session
 from ..deps import get_current_user
-from ..models import AuditEvent, User, UserSession, UserToken
+from ..models import AuditEvent, User, UserToken
 from ..security import (
     verify_password, needs_rehash, hash_password, validate_new_password, create_access_token, password_fingerprint,
     _DUMMY_HASH,
@@ -44,7 +44,9 @@ def start_session(db: Session, request: Request, response: Response, user: User,
 # Lockout from the audit log: failed sign-ins carry a keyed hash of the name that was tried (known account or not, so
 # the lockout does not tell which names exist; the name itself is not stored, people paste passwords into that box).
 # Three limits, each over the last VG_LOGIN_WINDOW_MINUTES: one name from one address (a successful sign-in from that
-# address clears it), one address with any name, one name from anywhere. nginx limits the request rate on top
+# address clears it), one address with any name, one name from anywhere. The last one does not apply to an address
+# the account signed in from successfully in the last VG_LOGIN_TRUSTED_DAYS days: otherwise anyone could keep an
+# account (an admin's) locked out with failures from a few addresses. nginx limits the request rate on top
 # (nginx.conf.template); the address is only as trustworthy as X-Real-IP (see audit.client_ip).
 
 def _name_key(username: str) -> str:
@@ -71,10 +73,15 @@ def _login_locked(db: Session, request: Request, key: str) -> bool:
         )
     ).one()
     since_pair = max(since, aware(last_ok)) if last_ok else since
+    known_address = (
+        last_ok is not None and settings.LOGIN_TRUSTED_DAYS > 0
+        and aware(last_ok) > get_utc_now() - timedelta(days=settings.LOGIN_TRUSTED_DAYS)
+    )
     return (
         _count(db, "auth.login_failed", since_pair, ip=ip, key=key) >= settings.LOGIN_MAX_FAILURES
         or _count(db, "auth.login_failed", since, ip=ip) >= settings.LOGIN_MAX_FAILURES_PER_IP
-        or _count(db, "auth.login_failed", since, key=key) >= settings.LOGIN_MAX_FAILURES_PER_USER
+        or (not known_address
+            and _count(db, "auth.login_failed", since, key=key) >= settings.LOGIN_MAX_FAILURES_PER_USER)
     )
 
 
@@ -98,12 +105,18 @@ def login(
     user = session.exec(select(User).where(User.username == form.username)).first()
 
     # Always run password verification to prevent username/status enumeration via timing
-    # (an account that has no password yet is checked against the dummy too: no timing difference)
-    target_hash = user.password_hash if user and user.password_hash else _DUMMY_HASH
-    password_valid = verify_password(form.password, target_hash)
+    # (an account that has no password yet is checked against the dummy too: no timing difference).
+    # A match against the dummy never counts: an account without a password (pending: it waits for its
+    # set-password link) cannot be signed in to, whatever is typed.
+    has_password = bool(user and user.password_hash)
+    target_hash = user.password_hash if has_password else _DUMMY_HASH
+    password_valid = verify_password(form.password, target_hash) and has_password
 
     if not user or user.disabled or not password_valid:
-        reason = "unknown user" if not user else "disabled" if user.disabled else "bad password"
+        reason = (
+            "unknown user" if not user else "disabled" if user.disabled
+            else "no password set" if not has_password else "bad password"
+        )
         audit.record_now(session, request, None, "auth.login_failed", "user", user.id if user else None, user.username if user else "", reason=reason, key=key)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

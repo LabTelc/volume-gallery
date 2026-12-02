@@ -1,6 +1,6 @@
 """The report page of a project: a markdown text (with images and formulas) and the project's attachments.
 
-GET    /api/projects/{id}/report               the text and the attachments (anyone who can see the project)
+GET    /api/projects/{id}/report               the text, its images and the attachments (anyone who can see the project)
 PUT    /api/projects/{id}/report               save the text (editor)
 GET    /api/projects/{id}/report/images        the images uploaded for the text (editor)
 POST   /api/projects/{id}/report/images        upload an image (editor); the text refers to it as ![caption](img:<id>)
@@ -64,6 +64,7 @@ def get_report(project_id: int, session: Session = Depends(get_session), user: U
         updated_at=_iso(report.updated_at) if report else None,
         updated_by_name=editor.username if editor else None,
         attachments=list_attachments(session, project_id),
+        images=_list_images(session, project_id),
         can_download=scope is None or bool(scope.get("can_download")),
     )
 
@@ -100,10 +101,14 @@ def _image_read(image: ProjectImage) -> ReportImageRead:
                            size=image.size, created_at=_iso(image.created_at))
 
 
-@router.get("/{project_id}/report/images", response_model=List[ReportImageRead])
-def list_images(project_id: int, session: Session = Depends(get_session), _editor: User = Depends(require_editor)):
+def _list_images(session: Session, project_id: int) -> List[ReportImageRead]:
     rows = session.exec(select(ProjectImage).where(ProjectImage.project_id == project_id).order_by(ProjectImage.id)).all()
     return [_image_read(r) for r in rows]
+
+
+@router.get("/{project_id}/report/images", response_model=List[ReportImageRead])
+def list_images(project_id: int, session: Session = Depends(get_session), _editor: User = Depends(require_editor)):
+    return _list_images(session, project_id)
 
 
 @router.post("/{project_id}/report/images", response_model=ReportImageRead)

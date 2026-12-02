@@ -152,36 +152,6 @@ export function openEditDialog({ api, kind, item, idx, onSaved }) {
   document.getElementById("ed-title").select();
 }
 
-/** "Put it into one of my folders": files an item (a project or a dataset) in the person's own folders. */
-export function openMoveDialog({ api, itemType, item, idx, onSaved }) {
-  const { el, close } = openModal(`
-    <h2 style="margin-top:0">Put into a folder</h2>
-    <p class="dim" style="margin-top:-0.6em;font-size:0.85em">${escapeHtml(item.title)}</p>
-    <div id="mv-error" class="error-box" style="display:none"></div>
-    <div class="field">
-      <label for="mv-folder">Folder</label>
-      <select id="mv-folder">${folderOptionsHtml(idx, item.folder_id ?? null)}</select>
-    </div>
-    <p class="dim" style="font-size:0.85em">Your folders are only yours: they change nothing for anybody else, and nobody gets access to anything through them.</p>
-    <div class="modal-actions">
-      <button type="button" data-act="cancel">Cancel</button>
-      <button type="button" class="primary" data-act="save">Save</button>
-    </div>`);
-  el.querySelector('[data-act="cancel"]').addEventListener("click", close);
-  el.querySelector('[data-act="save"]').addEventListener("click", async (e) => {
-    e.target.disabled = true;
-    try {
-      const value = document.getElementById("mv-folder").value;
-      await api.moveItem(itemType, item.id, value === "" ? null : Number(value));
-      close();
-      onSaved?.();
-    } catch (err) {
-      showError("mv-error", err.message);
-      e.target.disabled = false;
-    }
-  });
-}
-
 /** Create a folder (`folder` = null; it is made inside `parentId`), or rename / move / delete one. */
 export function openFolderDialog({ api, folder = null, parentId = null, idx, onSaved }) {
   const editing = folder !== null;

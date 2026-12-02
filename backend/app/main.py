@@ -10,13 +10,37 @@ from sqlmodel import Session, select
 
 from .database import init_db, engine
 from .models import User, Role, Volume, Mesh, PointCloud, AssetStatus
-from .security import hash_password
+from .security import hash_password, validate_new_password
 from .config import settings, check_secret_key
 from . import audit, sessions, workdir, jobs, processing
 from .utils import _now
 from .routers import auth, users, volumes, meshes, pointclouds, branding, shares, uploads, folders, paths, bookmarks, admin
 from .routers import attachments, projects, reports, processing as processing_router
 from .web_security import SecurityMiddleware
+
+
+# Values that example files ship (.env.example, truenas_app.yml) or that are guessed first. The bootstrap admin is
+# the most powerful account there is: the app refuses to create it with one of these.
+_PLACEHOLDER_PASSWORDS = {
+    "changeme", "change_me", "change-me", "changeit", "your-password", "your_password", "yourpassword",
+    "password", "password1", "passw0rd", "admin", "administrator", "admin123", "secret", "letmein", "welcome",
+    "12345678", "123456789", "1234567890", "qwerty123", "qwertyuiop",
+}
+
+
+def check_bootstrap_password(username: str, password: str) -> None:
+    """Raises RuntimeError (the app does not start) when VG_ADMIN_PASSWORD would create a weak first admin: shorter
+    than VG_MIN_PASSWORD_LENGTH, an example value, or the user name itself."""
+    try:
+        validate_new_password(password)
+    except ValueError as exc:
+        raise RuntimeError(f"VG_ADMIN_PASSWORD is not acceptable for the first admin account: {exc}") from None
+    normalised = password.strip().lower()
+    if normalised in _PLACEHOLDER_PASSWORDS or normalised == (username or "").strip().lower():
+        raise RuntimeError(
+            "VG_ADMIN_PASSWORD is an example value or the user name: set a real password in .env "
+            "(it is only used to create the first admin account)."
+        )
 
 
 def _bootstrap_admin():
@@ -31,6 +55,7 @@ def _bootstrap_admin():
                 "Set it in the environment and restart to create the first admin account."
             )
             return
+        check_bootstrap_password(settings.BOOTSTRAP_ADMIN_USER, password)
         admin = User(
             username=settings.BOOTSTRAP_ADMIN_USER,
             password_hash=hash_password(password),

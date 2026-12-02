@@ -6,7 +6,7 @@
 // rows that changed (about every 8 ms while blocks arrive), and draws them with WebGPU as before.
 //
 // Messages from the page:  init { baseUrl, cache, maxInflight, link } | url { baseUrl } | load { id, spec, channel,
-//   priority, prefetch, underlayId } | abort { id } | shown { id } | dispose
+//   priority, prefetch, underlayId, slab } | abort { id } | shown { id } | dispose
 // Messages to the page:    refresh { stale } (the token ran out: send a new url) | update { id, init?, rows?, pending, complete }
 //   | done { id, plan, stats } | error { id, name, message, status }
 
@@ -61,7 +61,7 @@ function sendUpdate(id, job, final) {
   self.postMessage(msg, transfer);
 }
 
-function load({ id, spec, channel, priority, prefetch, underlayId }) {
+function load({ id, spec, channel, priority, prefetch, underlayId, slab = null }) {
   const job = { ac: new AbortController(), asm: null, sentInit: false, timer: 0 };
   jobs.set(id, job);
   const underlay = !prefetch && shown && shown.id === underlayId ? shown : null;
@@ -70,6 +70,7 @@ function load({ id, spec, channel, priority, prefetch, underlayId }) {
       channel,
       priority,
       prefetch,
+      slab,
       signal: job.ac.signal,
       underlay,
       onUpdate: (asm) => {

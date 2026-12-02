@@ -161,6 +161,8 @@ def _run_report_pdf(session: Session, task: ProcessingTask, progress: Callable[[
     attachments = session.exec(select(ProjectAttachment).where(ProjectAttachment.project_id == project.id)
                                .order_by(ProjectAttachment.id)).all()
     images_dir = report_store.report_path(project.slug).parent
+    image_names = {im.filename: im.id for im in session.exec(
+        select(ProjectImage).where(ProjectImage.project_id == project.id).order_by(ProjectImage.id)).all()}
 
     def load_image(image_id: int) -> Optional[bytes]:
         """The bytes of an image uploaded to THIS project's report (an id of another project's is not found)."""
@@ -184,7 +186,7 @@ def _run_report_pdf(session: Session, task: ProcessingTask, progress: Callable[[
         tags=[t for t in (project.tags or "").split(",") if t],
         attachments=[report_pdf.Attachment(a.filename, a.size or 0, a.description or "") for a in attachments],
         updated_at=report.updated_at if report else None, updated_by=editor.username if editor else None,
-        generated_at=get_utc_now(), image_loader=load_image,
+        generated_at=get_utc_now(), image_loader=load_image, image_names=image_names,
     )
     out = target_dir / f"t{task.id}.pdf"
     try:

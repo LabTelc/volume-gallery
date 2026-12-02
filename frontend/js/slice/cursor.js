@@ -6,7 +6,8 @@ import {
   isAligned, matMul, matrixToEuler, nearestInPolygon, orthonormalize, rotAxis,
 } from "./geometry.js";
 import { MAX_MEASURES, decodeMeasures, encodeMeasures, roundPoint } from "./measure.js";
-import { decodeAlpha, decodeTf, defaultAlpha, encodeAlpha, isOpaque, normalizeAlpha, normalizeStops, presetStops } from "./transfer-function.js";
+import { SLAB_DEFAULT_COUNT, SLAB_MAX, SLAB_MODES, slabOn, slabStep } from "./slab.js";
+import { decodeAlpha, decodeTf, defaultAlpha, encodeAlpha, encodeTf, isGrayRamp, isOpaque, normalizeAlpha, normalizeStops, presetStops } from "./transfer-function.js";
 
 
 export const LAYOUTS = ["3d", "quad", "xy", "xz", "yz"];
@@ -53,6 +54,9 @@ export class SliceState {
     this.show3dPlanes = true; // outlines of the three planes over the 3D view
     this.show3dCursor = true; // the cursor (three crossing lines + dot) over the 3D view
     this.tf = { preset: "gray", stops: presetStops("gray"), alpha: defaultAlpha() }; // colours and opacity over the windowed range
+    // thick slices: each pane shows the mean / median / maximum of `count` parallel planes around the cursor's
+    // (mode "off": the one plane), one voxel apart along the pane's normal (see slab.js)
+    this.slab = { mode: "off", count: SLAB_DEFAULT_COUNT };
     this.interacting = false;
     // Distance measuring. Points are in continuous voxel coordinates (see measure.js); a measurement is
     // { id, a, b, label, accA, accB, acc }: how far off each end can be (a point picked in the 3D view is only
@@ -328,6 +332,26 @@ export class SliceState {
     this._emit("tf");
   }
 
+  /** Thick slices: `mode` "off" | "mean" | "median" | "max", `count` planes (2..SLAB_MAX); what is left out stays. */
+  setSlab({ mode = this.slab.mode, count = this.slab.count } = {}) {
+    const m = mode === "off" || SLAB_MODES.includes(mode) ? mode : this.slab.mode;
+    const n = Number.isFinite(Number(count)) ? clamp(Math.round(Number(count)), 2, SLAB_MAX) : this.slab.count;
+    if (m === this.slab.mode && n === this.slab.count) return;
+    this.slab = { mode: m, count: n };
+    this._emit("slab");
+  }
+
+  /** What a pane's load needs for a thick slice of the plane `geom` (a PaneGeometry), or null when slabs are off. */
+  slabFor(geom) {
+    if (!slabOn(this.slab)) return null;
+    return { mode: this.slab.mode, count: this.slab.count, step: slabStep(geom.n, this.spacing) };
+  }
+
+  /** Part of a pane's image key: "" for the plane itself. */
+  get slabKey() {
+    return slabOn(this.slab) ? `${this.slab.mode}:${this.slab.count}` : "";
+  }
+
   setLayout(layout) {
     if (!LAYOUTS.includes(layout) || layout === this.layout) return;
     this.layout = layout;
@@ -436,14 +460,25 @@ export class SliceState {
     const e = this.euler();
     if (e.rx || e.ry || e.rz) p.ang = `${e.rx},${e.ry},${e.rz}`;
     if (AXES.some((a) => Math.abs(this.psi[a]) > 1e-9)) p.roll = AXES.map((a) => +((this.psi[a] * 180) / Math.PI).toFixed(2)).join(",");
+    if (this.invert) p.inv = "1";
+    if (slabOn(this.slab)) p.slab = `${this.slab.mode}:${this.slab.count}`; // thick slices
+    const grey = this.tf.preset === "gray" || (this.tf.preset === "custom" && isGrayRamp(this.tf.stops));
+    if (!grey) p.stf = encodeTf(this.tf); // the colours (a preset, or the colour points of a custom map)
     if (!isOpaque(this.tf.alpha)) p.sal = encodeAlpha(this.tf.alpha);
     if (this.measures.length) p.meas = encodeMeasures(this.measures); // the distances travel with the link
     return p;
   }
 
-  /** Applies parameters produced by toParams (unknown / malformed values are ignored). */
-  applyParams(params) {
+  /**
+   * Applies parameters produced by toParams (unknown / malformed values are ignored).
+   * `complete`: the parameters describe the whole view (a bookmark), so what they leave out is the default
+   * (grey colours, opaque, gamma 1, first channel, axis-aligned planes, not inverted, one plane - no thick
+   * slices) rather than what the views
+   * show now. Measurements are only replaced when the parameters carry some.
+   */
+  applyParams(params, { complete = false } = {}) {
     const get = (k) => (params instanceof URLSearchParams ? params.get(k) : params[k]);
+    const has = (k) => { const v = get(k); return v !== null && v !== undefined && v !== ""; };
     const cur = (get("cursor") ?? "").split(",").map(Number);
     if (cur.length === 3 && cur.every(Number.isFinite)) {
       const [x, y, z] = cur; // whole numbers are voxel indices, anything else continuous coordinates
@@ -451,9 +486,16 @@ export class SliceState {
     }
     // (an old link's "win" is ignored: the slice views always span the data's whole range)
     const gam = get("gam");
-    if (gam !== null && gam !== undefined && gam !== "" && Number.isFinite(Number(gam))) this.setGamma(Number(gam));
+    if (has("gam") && Number.isFinite(Number(gam))) this.setGamma(Number(gam));
+    else if (complete && this.gamma !== 1) this.setGamma(1);
     const ch = Number(get("ch"));
-    if (Number.isFinite(ch) && get("ch") !== null) this.setChannel(ch);
+    if (has("ch") && Number.isFinite(ch)) this.setChannel(ch);
+    else if (complete) this.setChannel(0);
+    if (has("inv")) this.setInvert(get("inv") === "1");
+    else if (complete && this.invert) this.setInvert(false);
+    const slab = /^(mean|median|max):(\d{1,3})$/.exec(get("slab") ?? "");
+    if (slab) this.setSlab({ mode: slab[1], count: Number(slab[2]) });
+    else if (complete) this.setSlab({ mode: "off" });
     const ang = (get("ang") ?? "").split(",").map(Number); // (links of the old angled view carry a fourth number: ignored)
     if (ang.length >= 3 && ang.length <= 4 && ang.slice(0, 3).every(Number.isFinite)) {
       this.setOrientation({ rx: ang[0], ry: ang[1], rz: ang[2] }, "url");
@@ -463,9 +505,15 @@ export class SliceState {
         this._keepCursorStill(() => { this.R = R; this.psi = Object.fromEntries(AXES.map((a, i) => [a, (roll[i] * Math.PI) / 180])); });
         this._emit("orientation", { source: "url" });
       }
+    } else if (complete) {
+      this.resetOrientation("url");
     }
-    const tf = decodeTf(get("stf") ?? "");
-    const alpha = decodeAlpha(get("sal") ?? "");
+    let tf = decodeTf(get("stf") ?? "");
+    let alpha = decodeAlpha(get("sal") ?? "");
+    if (complete) {
+      tf = tf ?? { preset: "gray", stops: presetStops("gray") };
+      alpha = alpha ?? defaultAlpha();
+    }
     if (tf || alpha) {
       this.tf = { ...(tf ?? this.tf), alpha: alpha ?? this.tf.alpha };
       this._emit("tf");

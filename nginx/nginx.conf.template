@@ -29,8 +29,10 @@ http {
     gzip_vary         on;
     gzip_types        application/json text/css text/javascript application/javascript image/svg+xml;
  
-    # TIFF-stack archives can be large — don't cap upload size.
-    client_max_body_size 0;
+    # Request bodies are capped here; only the locations that receive files (the direct uploads and the multipart
+    # create / attach requests below, all authorized by auth_request before nginx reads the body) lift the cap. 16m
+    # covers the largest JSON body the API takes (a report of 1,000,000 characters, a block list of the slice views).
+    client_max_body_size 16m;
 
     # Anything nginx has to spool to disk goes into the processing directory (mounted
     # into this container at /processing, see docker-compose.yml), never into the
@@ -140,6 +142,9 @@ http {
 		# nobody who may not create assets can make nginx write to the disk.
 		location = /_vg_upload_auth {
 			internal;
+			# The subrequest is checked against the size of the request it authorizes: no cap here, or every upload
+			# bigger than the http-level limit would fail with a 500 ("auth request unexpected status: 413").
+			client_max_body_size 0;
 			proxy_pass http://volume_gallery_backend/api/uploads/auth;
 			proxy_http_version 1.1;
 			proxy_set_header Connection "";
@@ -151,6 +156,7 @@ http {
 		location ~ ^/api/uploads/(volume|pointcloud)$ {
 			if ($request_method != PUT) { return 405; }
 			auth_request /_vg_upload_auth;
+			client_max_body_size 0;  # TIFF-stack archives can be large
 
 			client_body_temp_path /processing/.uploads;
 			client_body_in_file_only clean;
@@ -174,6 +180,7 @@ http {
 		location ~ ^/api/uploads/(mesh|attachment)$ {
 			if ($request_method != PUT) { return 405; }
 			auth_request /_vg_upload_auth;
+			client_max_body_size 0;
 
 			client_body_temp_path /data/.uploads;
 			client_body_in_file_only clean;
@@ -185,6 +192,45 @@ http {
 			proxy_pass http://volume_gallery_backend;
 			proxy_http_version 1.1;
 			proxy_set_header Connection "";
+			proxy_set_header Host $host:${VG_HTTPS_PORT};
+			proxy_set_header X-Real-IP $remote_addr;
+			proxy_set_header X-Forwarded-For $remote_addr;
+			proxy_set_header X-Forwarded-Proto https;
+			proxy_set_header X-Forwarded-Port ${VG_HTTPS_PORT};
+		}
+
+		# ---- Multipart create / attach requests (curl, scripts; the file is in the form) ----
+		# The app parses a form, spooling its files to disk, BEFORE it checks who sent it. So a POST to one of these is
+		# sent on to /_vg_multipart (below), which is authorized by auth_request before nginx reads the body, like the
+		# direct uploads, and has no size cap. Every other method of these paths (GET /api/volumes, DELETE .../thumbnail)
+		# goes to the app as usual.
+		location ~ ^/api/((volumes|meshes|pointclouds)(/[0-9]+/(mesh|thumbnail))?|projects/[0-9]+/(attachments|thumbnail|report/images))$ {
+			client_max_body_size 0;  # (checked before the rewrite: the POST must get as far as /_vg_multipart)
+			if ($request_method = POST) { rewrite ^ /_vg_multipart$uri last; }
+
+			proxy_pass http://volume_gallery_backend;
+			proxy_http_version 1.1;
+			proxy_set_header Connection "";
+			proxy_request_buffering ${VG_NGINX_REQUEST_BUFFERING};
+			proxy_set_header X-Upload-File "";
+			proxy_set_header Host $host:${VG_HTTPS_PORT};
+			proxy_set_header X-Real-IP $remote_addr;
+			proxy_set_header X-Forwarded-For $remote_addr;
+			proxy_set_header X-Forwarded-Proto https;
+			proxy_set_header X-Forwarded-Port ${VG_HTTPS_PORT};
+		}
+
+		location ^~ /_vg_multipart/ {
+			internal;
+			auth_request /_vg_upload_auth;
+			client_max_body_size 0;
+			rewrite ^/_vg_multipart(/.*)$ $1 break;
+
+			proxy_pass http://volume_gallery_backend;
+			proxy_http_version 1.1;
+			proxy_set_header Connection "";
+			proxy_request_buffering ${VG_NGINX_REQUEST_BUFFERING};
+			proxy_set_header X-Upload-File "";
 			proxy_set_header Host $host:${VG_HTTPS_PORT};
 			proxy_set_header X-Real-IP $remote_addr;
 			proxy_set_header X-Forwarded-For $remote_addr;
@@ -214,6 +260,7 @@ http {
 
 		location = /api/auth/login {
 			limit_req zone=vg_login burst=10 nodelay;
+			client_max_body_size 16k;  # a user name and a password
 			proxy_pass http://volume_gallery_backend;
 			proxy_http_version 1.1;
 			proxy_set_header Connection "";
@@ -227,6 +274,7 @@ http {
 		# Setting a password from an admin's link (the token is unguessable; the limit keeps hashing requests in check).
 		location ^~ /api/auth/set-password {
 			limit_req zone=vg_login burst=10 nodelay;
+			client_max_body_size 16k;  # a token and a password
 			proxy_pass http://volume_gallery_backend;
 			proxy_http_version 1.1;
 			proxy_set_header Connection "";

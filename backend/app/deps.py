@@ -49,6 +49,7 @@ def _guest_for_share_token(payload: dict, session: Session) -> User:
         "asset_id": share.asset_id,
         "can_download": share.can_download,
         "min_lod": share.min_lod,
+        "view_query": share.view_query or "",
         "expires_at": exp,
     }
     return guest
@@ -86,7 +87,7 @@ def get_current_user(
         raise _not_authenticated()
     username = payload.get("sub")
     user = session.exec(select(User).where(User.username == username)).first()
-    if not user or user.disabled:
+    if not user or user.disabled or user.pending:
         raise _not_authenticated()
     # Tokens carry a fingerprint of the password they were issued for: after a password
     # change/reset the old ones stop working. (Tokens issued before this claim existed
@@ -138,4 +139,3 @@ def require_roles(*roles: Role):
 
 require_admin = require_roles(Role.admin)
 require_editor = require_roles(Role.admin, Role.editor)
-any_authenticated = get_current_user

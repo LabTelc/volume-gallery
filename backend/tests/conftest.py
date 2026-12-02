@@ -33,6 +33,7 @@ os.environ.update({
     "VG_MIN_PASSWORD_LENGTH": "8",
     "VG_ADMIN_PASSWORD": "",
     "VG_COOKIE_SECURE": "1",          # the production setting: __Host-vg_session, Secure
+    "VG_EXPORT_MIN_FREE_GB": "0",      # no free-space check on the machine the tests run on (TestDiskRoom sets it)
 })
 
 import pytest  # noqa: E402

@@ -10,6 +10,7 @@ import { renderMarkdown } from "../js/report-markdown.js";
 import { wireShortcodes } from "../js/report-shortcodes-ui.js";
 import { wrapSelection, prefixLines, insertText, insertDisplayMath, imageMarkdown } from "../js/markdown-edit.js";
 import { buildAnchors, mapScroll } from "../js/scroll-sync.js";
+import { openTiffExportDialog } from "../js/tiff-export.js";
 
 await requireLogin();
 const role = getRole();
@@ -90,7 +91,10 @@ function renderTop() {
   $("subtitle").textContent = p.description || "";
   const buttons = [];
   if (isEditor && !isGuest) buttons.push(`<a href="/upload.html?project=${p.id}"><button type="button">Add dataset</button></a>`);
-  if (isEditor && !state.editing) buttons.push(`<button type="button" class="primary" id="edit-btn">Edit report</button>`);
+  if (isEditor && !state.editing) {
+    buttons.push(`<a href="/manage.html?id=${p.id}&kind=project"><button type="button" title="Thumbnail, access and share links of this project">Manage</button></a>`);
+    buttons.push(`<button type="button" class="primary" id="edit-btn">Edit report</button>`);
+  }
   $("top-actions").innerHTML = buttons.join("");
   $("edit-btn")?.addEventListener("click", startEditing);
 }
@@ -125,17 +129,27 @@ function renderDatasets() {
   $("datasets-section").innerHTML = `<h2>Datasets${list.length ? ` <span class="dim">(${list.length})</span>` : ""}</h2>` + (list.length
     ? `<div class="dataset-list">${list.map((d) => {
         const ready = d.status === "ready";
-        return `<${ready ? "a" : "div"} class="dataset-row${ready ? "" : " not-ready"}"${ready ? ` href="${viewerUrl(d)}"` : ""}>
-          <span class="dataset-thumb">${d.has_thumbnail ? `<img alt="" data-thumb="${d.type}-${d.id}" />` : SWATCH[d.type]}</span>
-          <span class="dataset-info">
-            <strong>${escapeHtml(d.title)}</strong>
-            ${d.description ? `<span class="dim dataset-desc">${escapeHtml(d.description)}</span>` : ""}
-          </span>
-          <span class="dim dataset-kind">${KIND_LABEL[d.type]}${ready ? "" : ` \u00b7 ${escapeHtml(d.status)}`}</span>
-        </${ready ? "a" : "div"}>`;
+        // A volume can be downloaded as a TIFF stack (signed-in people only: a share-link guest has no Processing page).
+        const tiff = ready && d.type === "volume" && !isGuest
+          ? `<button type="button" class="dataset-action" data-tiff="${d.id}" title="Download all slices as TIFF files in a ZIP (choose the resolution)">TIFF stack</button>` : "";
+        return `<div class="dataset-row${ready ? "" : " not-ready"}">
+          <${ready ? "a" : "div"} class="dataset-link"${ready ? ` href="${viewerUrl(d)}"` : ""}>
+            <span class="dataset-thumb">${d.has_thumbnail ? `<img alt="" data-thumb="${d.type}-${d.id}" />` : SWATCH[d.type]}</span>
+            <span class="dataset-info">
+              <strong>${escapeHtml(d.title)}</strong>
+              ${d.description ? `<span class="dim dataset-desc">${escapeHtml(d.description)}</span>` : ""}
+            </span>
+            <span class="dim dataset-kind">${KIND_LABEL[d.type]}${ready ? "" : ` \u00b7 ${escapeHtml(d.status)}`}</span>
+          </${ready ? "a" : "div"}>
+          ${tiff}
+        </div>`;
       }).join("")}</div>`
     : `<p class="dim">${isEditor ? "This project has no datasets yet. Use <strong>Add dataset</strong>." : "This project has no datasets."}</p>`);
   hydrateThumbnails();
+  $("datasets-section").querySelectorAll("[data-tiff]").forEach((btn) => btn.addEventListener("click", () => {
+    const d = list.find((x) => x.type === "volume" && x.id === Number(btn.dataset.tiff));
+    if (d) openTiffExportDialog(d);
+  }));
 }
 
 // A thumbnail is fetched with the sign-in (an <img> cannot send the guest token), like a report image.
@@ -151,7 +165,7 @@ async function hydrateThumbnails() {
 function renderReading() {
   const text = state.report.markdown;
   $("report-section").innerHTML = text.trim()
-    ? `<div class="report-body" id="report-body">${renderMarkdown(text)}</div>`
+    ? `<div class="report-body" id="report-body">${renderMarkdown(text, { images: state.report.images })}</div>`
     : `<p class="dim">${isEditor ? "There is no report for this project yet. Press <strong>Edit report</strong> to write one: text, images and formulas." : "There is no report for this project."}</p>`;
   const body = $("report-body");
   if (body) { hydrateImages(body); giveHeadingsIds(body); }
@@ -177,8 +191,8 @@ const PRINT_ICON = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" 
 const INFO_ICON = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>`;
 let spy = null;
 
-// Chapters (the headings of the text, indented by level), then Attachments. The entry of the chapter being read
-// is highlighted while the page scrolls.
+// The sections in the order the page shows them: Datasets, the chapters (the headings of the text, indented by
+// level), Attachments. The entry of the section being read is highlighted while the page scrolls (the same order).
 function renderNav() {
   const nav = $("report-nav");
   if (!nav) return;
@@ -190,7 +204,7 @@ function renderNav() {
   const n = state.report?.attachments?.length ?? 0;
   const nd = state.project?.datasets?.length ?? 0;
   const datasetsLink = `<a href="#datasets-section" data-target="datasets-section" class="lvl-0 nav-extra">Datasets${nd ? ` <span class="dim">(${nd})</span>` : ""}</a>`;
-  const extra = datasetsLink + `<a href="#attachments-section" data-target="attachments-section" class="lvl-0 nav-extra">Attachments${n ? ` <span class="dim">(${n})</span>` : ""}</a>`;
+  const attachmentsLink = `<a href="#attachments-section" data-target="attachments-section" class="lvl-0 nav-extra">Attachments${n ? ` <span class="dim">(${n})</span>` : ""}</a>`;
   const v = state.project || {};
   const created = fmtTime(v.created_at);
   const modified = fmtTime(state.report?.updated_at);
@@ -198,7 +212,7 @@ function renderNav() {
   nav.hidden = false;
   nav.innerHTML = `
     <div class="nav-title">On this page</div>
-    <div class="nav-group">${links.join("")}${extra}</div>
+    <div class="nav-group">${datasetsLink}${links.join("")}${attachmentsLink}</div>
     ${isGuest ? "" : `<div class="nav-export">
       <button type="button" class="primary" id="export-pdf-btn"${pdfBusy ? " disabled" : ""}>${PRINT_ICON}<span>${pdfBusy ? "Preparing PDF\u2026" : "Export to PDF"}</span></button>
       <span class="nav-info" title="Makes a PDF of the saved report (text, images and the list of attachments) and downloads it" aria-label="Makes a PDF of the saved report and downloads it">${INFO_ICON}</span>
@@ -302,7 +316,7 @@ document.addEventListener("change", (e) => {
 
 document.addEventListener("click", (e) => {
   if (e.target.closest("#export-pdf-btn")) { exportPdf(); return; }
-  const a = e.target.closest("#report-nav a[data-target]");
+  const a = e.target.closest("#report-nav a[data-target], .report-body a.fig-ref[data-target]");
   if (!a) return;
   e.preventDefault();
   const el = document.getElementById(a.dataset.target);
@@ -457,7 +471,7 @@ async function startEditing() {
   resizeWatch.observe(pane);
 
   const preview = () => {
-    pane.innerHTML = renderMarkdown(area.value, { sourceLines: true });
+    pane.innerHTML = renderMarkdown(area.value, { sourceLines: true, images: state.images });
     hydrateImages(pane);
     invalidate();
     follow("text");
@@ -560,9 +574,9 @@ async function startEditing() {
   area.focus();
 }
 
-// Bookmarks saved "for everyone" in a volume's viewer have a link that opens the viewer on that view; the drawer lists
-// those of every volume of the project and puts such a link into the text. (A bookmark kept only in one browser
-// cannot be linked to.)
+// A public bookmark of a volume has a link that opens the viewer on that view for everybody who can see the volume;
+// the drawer lists the public ones of every volume of the project and puts such a link into the text. (A private
+// bookmark opens only for its owner, so it is not offered.)
 async function renderBookmarkList() {
   const box = $("re-drawer");
   if (!box) return;
@@ -577,7 +591,7 @@ async function renderBookmarkList() {
   for (const vol of volumes) {
     let list = [];
     try {
-      list = await api.listVolumeBookmarks(vol.id);
+      list = (await api.listVolumeBookmarks(vol.id)).filter((b) => b.is_public);
     } catch (err) {
       html += `<p class="dim">Could not load the bookmarks of ${escapeHtml(vol.title)}: ${escapeHtml(err.message)}</p>`;
       continue;
@@ -589,10 +603,10 @@ async function renderBookmarkList() {
         <span class="grow">${escapeHtml(b.name)}${b.created_by_name ? ` <span class="dim">\u00b7 ${escapeHtml(b.created_by_name)}</span>` : ""}</span>
         <button type="button" data-insert-bookmark="${vol.id}-${b.id}" title="Insert a link to this view at the cursor">Insert link</button>
       </div>`).join("")
-      : `<p class="dim">${escapeHtml(vol.title)} has no bookmarks for everyone yet.</p>`);
+      : `<p class="dim">${escapeHtml(vol.title)} has no public bookmarks yet.</p>`);
   }
   box.innerHTML = html +
-    `<p class="dim report-help">Bookmarks are made in the viewer of a volume: <strong>Bookmarks \u2192 Save for everyone</strong>. Reload this list with the Bookmark button.</p>`;
+    `<p class="dim report-help">Bookmarks are made in the viewer of a volume: <strong>Bookmarks \u2192 tick Public and save</strong> (or <strong>Make public</strong> on an existing one). Reload this list with the Bookmark button.</p>`;
 }
 
 function renderImageList() {

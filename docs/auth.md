@@ -87,8 +87,19 @@ Failed sign-ins are counted from the audit log over `VG_LOGIN_WINDOW_MINUTES` (1
 (cleared by a successful sign-in from it), 30 from one address, 50 for one name from any address. Beyond that the answer
 is `429` (with `Retry-After`) even for the right password, and `auth.login_blocked` is logged. The counts use a keyed hash
 of the name that was tried, so an unknown name is locked out exactly like a real one and the name itself is not stored.
+The limit for one name from any address does not lock out an address the account signed in from successfully within
+`VG_LOGIN_TRUSTED_DAYS` (30): failures spread over a few addresses cannot keep an admin out of their own account. The
+two other limits still apply to that address.
 The address is `X-Real-IP`, which nginx sets (without nginx anyone can send it: the per-name limit still holds).
 nginx additionally limits the request rate of the login endpoint.
+
+## Request size
+
+nginx caps request bodies at 16 MB (16 KB for sign-in and set-password). Only the requests that carry files have no
+cap: the direct uploads (`PUT /api/uploads/...`) and the multipart create / attach requests (`POST /api/volumes`,
+`/api/meshes`, `/api/pointclouds`, `/api/volumes/{id}/mesh`, thumbnails, attachments, report images). For all of them
+nginx asks the app (`GET /api/uploads/auth`, editors and admins only) before it reads the body, so nobody else can make
+the app spool large files to disk. A proxy of your own in front must keep these rules.
 
 ## Guest share links
 

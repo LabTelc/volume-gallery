@@ -116,6 +116,9 @@ class TestImages:
         assert got.status_code == 200 and got.headers["content-type"] == "image/png"
         assert got.headers["x-content-type-options"] == "nosniff"
         assert [i["id"] for i in client.get(f"/api/projects/{project.id}/report/images", headers=auth(editor)).json()] == [image["id"]]
+        # the report lists them too (the page finds an image given by its file name among them)
+        report = client.get(f"/api/projects/{project.id}/report", headers=auth(editor)).json()
+        assert [(i["id"], i["filename"]) for i in report["images"]] == [(image["id"], "plot.png")]
         assert client.delete(f"/api/projects/{project.id}/report/images/{image['id']}", headers=auth(editor)).status_code == 200
         assert client.get(f"/api/projects/{project.id}/report/images/{image['id']}", headers=auth(editor)).status_code == 404
         assert not list((settings.PROJECTS_DIR / project.slug / "report").iterdir())

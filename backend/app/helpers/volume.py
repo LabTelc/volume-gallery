@@ -23,7 +23,7 @@ import math
 import os
 import re
 from pathlib import Path
-from typing import List, Tuple, Dict
+from typing import List, Tuple
 
 import binascii
 import dask
@@ -33,13 +33,10 @@ import tifffile
 import struct
 
 try:
-    from isal import igzip as fast_gzip
     from isal import isal_zlib as fast_zlib
 except ImportError:
-    fast_gzip = None
     fast_zlib = zlib
 
-from .. import winos
 from ..config import settings
 from .slices import INDEX_DTYPE
 
@@ -50,9 +47,6 @@ HISTOGRAM_BINS = 1024
 GZIP_HEADER = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff"
 TILED66_BOUNDS = ((0, 17), (17, 33), (33, 49), (49, 66))
 SHARDED_FILE_RE = re.compile(r"^(?:volume\.json|lod(\d+)\.bin|lod(\d+)_index\.json)$")
-RANGE_RE = re.compile(r"^bytes=(\d+)-(\d*)$")
-_LEGACY_BUILD_LOCKS: Dict[Tuple[str, int], threading.Lock] = {}
-_LEGACY_BUILD_META_LOCK = threading.Lock()
 
 
 def volume_meta_path(vol_dir: Path) -> Path:
@@ -612,205 +606,6 @@ def decompose_tiff_stack(
 
     log(f"\nProcessing finished. Metadata written to {volume_json_path}")
     return max_lod
-
-
-def decompress_gzip(data: bytes | memoryview) -> bytes:
-    if fast_gzip is not None:
-        return fast_gzip.decompress(data)
-    return fast_zlib.decompress(data, 16 + zlib.MAX_WBITS)
-
-
-def compress_gzip_66(raw_brick_bytes: bytes, level: int = 1) -> bytes:
-    if fast_gzip is not None:
-        return fast_gzip.compress(raw_brick_bytes, compresslevel=level)
-    cobj = fast_zlib.compressobj(level, zlib.DEFLATED, 16 + zlib.MAX_WBITS)
-    return cobj.compress(raw_brick_bytes) + cobj.flush(zlib.Z_FINISH)
-
-
-def compress_gzip_66_exact_size(raw_brick_bytes: bytes, target_size: int) -> bytes:
-    """
-    Compress a 66^3 brick into a standard RFC-1952 Gzip stream whose total byte
-    length is EXACTLY `target_size` bytes (matching `lod0_index.json` `size`),
-    using the standard Gzip FEXTRA header field (`FLG = 0x04`) for exact byte padding.
-    """
-    # Try fast compression first; if larger than (target_size - 22), step up compression level
-    for lvl in (1, 3, 6, 9):
-        cobj = fast_zlib.compressobj(lvl, zlib.DEFLATED, -zlib.MAX_WBITS)
-        deflate_body = cobj.compress(raw_brick_bytes) + cobj.flush(zlib.Z_FINISH)
-        base_len = 10 + len(deflate_body) + 8  # 10B header + body + 8B trailer
-
-        if base_len == target_size:
-            crc = binascii.crc32(raw_brick_bytes) & 0xFFFFFFFF
-            isize = len(raw_brick_bytes) & 0xFFFFFFFF
-            return GZIP_HEADER + deflate_body + struct.pack("<II", crc, isize)
-
-        # We need at least 2 extra bytes for XLEN if we use FEXTRA (so base_len + 2 <= target_size)
-        if base_len + 2 <= target_size:
-            extra_len = target_size - base_len - 2
-            if extra_len <= 0xFFFF:
-                crc = binascii.crc32(raw_brick_bytes) & 0xFFFFFFFF
-                isize = len(raw_brick_bytes) & 0xFFFFFFFF
-                # Gzip header with FLG = 0x04 (FEXTRA) + uint16 XLEN + `extra_len` zero bytes
-                header = (
-                    b"\x1f\x8b\x08\x04\x00\x00\x00\x00\x00\xff"
-                    + struct.pack("<H", extra_len)
-                    + (b"\x00" * extra_len)
-                )
-                return header + deflate_body + struct.pack("<II", crc, isize)
-
-    # Fallback if even level 9 is within 1 byte of target_size (use 1-byte FNAME `\x00`)
-    if base_len + 1 == target_size:
-        crc = binascii.crc32(raw_brick_bytes) & 0xFFFFFFFF
-        isize = len(raw_brick_bytes) & 0xFFFFFFFF
-        header = b"\x1f\x8b\x08\x08\x00\x00\x00\x00\x00\xff\x00"  # FLG=0x08 (FNAME = "")
-        return header + deflate_body + struct.pack("<II", crc, isize)
-
-    # Fallback if incompressible even at level 9
-    crc = binascii.crc32(raw_brick_bytes) & 0xFFFFFFFF
-    isize = len(raw_brick_bytes) & 0xFFFFFFFF
-    return GZIP_HEADER + deflate_body + struct.pack("<II", crc, isize)
-
-
-def unshuffle_tiled66_to_66_bytes(raw_tiled_bytes: bytes, dtype: np.dtype) -> bytes:
-    """
-    Convert a decompressed 17/16/16/17-tiled brick (64 contiguous sub-blocks)
-    back into a standard flat (66, 66, 66) C-contiguous byte buffer.
-    """
-    dst = np.empty((66, 66, 66), dtype=dtype)
-    mv = memoryview(raw_tiled_bytes)
-    itemsize = dtype.itemsize
-    pos = 0
-
-    for z0, z1 in TILED66_BOUNDS:
-        pz = z1 - z0
-        for y0, y1 in TILED66_BOUNDS:
-            py = y1 - y0
-            for x0, x1 in TILED66_BOUNDS:
-                px = x1 - x0
-                nbytes = pz * py * px * itemsize
-                sub = np.frombuffer(mv[pos : pos + nbytes], dtype=dtype).reshape((pz, py, px))
-                dst[z0:z1, y0:y1, x0:x1] = sub
-                pos += nbytes
-
-    return dst.tobytes()
-
-
-def detect_level_is_tiled66(data_root: Path, lod: int) -> Tuple[bool, np.dtype]:
-    """
-    Check whether `lod` in `data_root` uses the new 16/17-tiled format (`tiled66`)
-    vs the old 66-tiled format (`z_sync` / `standard`).
-    Returns (is_tiled66, numpy_dtype).
-    """
-    dtype = np.dtype("uint8")
-    vol_json_path = data_root / "volume.json"
-    if vol_json_path.is_file():
-        try:
-            vol_meta = json.loads(vol_json_path.read_text(encoding="utf-8"))
-            dtype = np.dtype(vol_meta.get("format", "uint8"))
-            for lvl in vol_meta.get("levels") or []:
-                if lvl.get("lod") == lod:
-                    layout = lvl.get("brickLayout") or vol_meta.get("brickLayout")
-                    if layout == "tiled66":
-                        return True, dtype
-                    if layout in ("z_sync", "standard"):
-                        return False, dtype
-        except Exception:
-            pass
-
-    # Fallback check: presence of lod{N}_subindex.npy or brickLayout inside lod{N}_index.json
-    if (data_root / f"lod{lod}_subindex.npy").is_file():
-        return True, dtype
-
-    idx_json_path = data_root / f"lod{lod}_index.json"
-    if idx_json_path.is_file():
-        try:
-            idx_meta = json.loads(idx_json_path.read_text(encoding="utf-8"))
-            if idx_meta.get("brickLayout") == "tiled66":
-                return True, dtype
-        except Exception:
-            pass
-
-    return False, dtype
-
-
-def ensure_legacy66_level_files(data_root: Path, lod: int, dtype: np.dtype) -> Tuple[Path, Path]:
-    """
-    Given a `tiled66` (16/17-tiled) level `lod`, creates (once, atomically) the old-style
-    66-tiled `lod{lod}_legacy66.bin` and `lod{lod}_legacy66_index.json` in `data_root`
-    if they don't already exist, or returns them immediately if already generated.
-    """
-    legacy_bin = data_root / f"lod{lod}_legacy66.bin"
-    legacy_idx = data_root / f"lod{lod}_legacy66_index.json"
-    src_bin = data_root / f"lod{lod}.bin"
-    src_idx = data_root / f"lod{lod}_index.json"
-
-    if legacy_bin.is_file() and legacy_idx.is_file():
-        if legacy_bin.stat().st_mtime_ns >= src_bin.stat().st_mtime_ns:
-            return legacy_bin, legacy_idx
-
-    key = (str(data_root), lod)
-    with _LEGACY_BUILD_META_LOCK:
-        lock = _LEGACY_BUILD_LOCKS.get(key)
-        if lock is None:
-            lock = threading.Lock()
-            _LEGACY_BUILD_LOCKS[key] = lock
-
-    with lock:
-        if legacy_bin.is_file() and legacy_idx.is_file():
-            if legacy_bin.stat().st_mtime_ns >= src_bin.stat().st_mtime_ns:
-                return legacy_bin, legacy_idx
-
-        idx_meta = json.loads(src_idx.read_text(encoding="utf-8"))
-        entries: Dict[str, dict] = idx_meta.get("entries") or {}
-
-        # Sort bricks by source offset for sequential disk reading
-        sorted_items = sorted(entries.items(), key=lambda kv: int(kv[1]["offset"]))
-
-        tmp_bin = data_root / f"._tmp_lod{lod}_legacy66.{os.getpid()}.bin"
-        tmp_idx = data_root / f"._tmp_lod{lod}_legacy66.{os.getpid()}.json"
-
-        new_entries: Dict[str, dict] = {}
-        write_offset = 0
-
-        fd_in = os.open(src_bin, os.O_RDONLY | winos.BINARY)
-        try:
-            with open(tmp_bin, "wb") as f_out:
-                for brick_key, entry in sorted_items:
-                    size = int(entry["size"])
-                    offset = int(entry["offset"])
-                    if size == 0:
-                        new_entries[brick_key] = {**entry, "offset": write_offset, "size": 0}
-                        continue
-
-                    comp_tiled = os.pread(fd_in, size, offset)
-                    raw_tiled = decompress_gzip(comp_tiled)
-                    raw_66 = unshuffle_tiled66_to_66_bytes(raw_tiled, dtype)
-                    comp_66 = compress_gzip_66(raw_66, level=1)
-
-                    f_out.write(comp_66)
-                    comp_len = len(comp_66)
-                    new_entries[brick_key] = {
-                        "offset": write_offset,
-                        "size": comp_len,
-                        "min": entry.get("min", 0.0),
-                        "max": entry.get("max", 0.0),
-                        "avg": entry.get("avg", 0.0),
-                    }
-                    write_offset += comp_len
-        finally:
-            os.close(fd_in)
-
-        new_idx_meta = {
-            **idx_meta,
-            "brickLayout": "standard",
-            "totalBytes": write_offset,
-            "entries": new_entries,
-        }
-        tmp_idx.write_text(json.dumps(new_idx_meta), encoding="utf-8")
-
-        os.replace(tmp_bin, legacy_bin)
-        os.replace(tmp_idx, legacy_idx)
-        return legacy_bin, legacy_idx
 
 
 def _block_bincount(block: np.ndarray, n_values: int) -> np.ndarray:

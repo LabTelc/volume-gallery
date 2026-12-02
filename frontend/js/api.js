@@ -40,7 +40,6 @@ export function getShareToken() {
 export function isGuestSession() {
     return Boolean(getShareToken()) && !currentUser;
 }
-export const isGuestShareSession = isGuestSession; // (the older name)
 
 export function clearShareSession() {
     sessionStorage.removeItem(SHARE_TOKEN_KEY);
@@ -517,53 +516,77 @@ export const api = {
         });
     },
 
-    // saved ways of showing a volume (camera paths etc.); reading: anybody who can see the volume,
-    // writing: editor / admin
+    // saved ways of showing a volume (camera paths, turntables, slice sweeps): all in the database, with the same rules
+    // as the bookmarks below. Private to the maker unless public (is_public); every read returns
+    // {id, name, spec, is_public, mine, can_edit, short_links, created_by_name, ...}. The list holds the caller's own
+    // paths and the public ones. Saving needs an account (not a share-link guest).
     listVolumePaths(volumeId) {
         return request(`/api/volumes/${volumeId}/paths`);
     },
     getVolumePath(volumeId, pathId) {
         return request(`/api/volumes/${volumeId}/paths/${pathId}`);
     },
-    createVolumePath(volumeId, {name, spec}) {
+    createVolumePath(volumeId, {name, spec, is_public = false}) {
         return request(`/api/volumes/${volumeId}/paths`, {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({name, spec}),
+            body: JSON.stringify({name, spec, is_public}),
         });
     },
-    updateVolumePath(volumeId, pathId, {name, spec}) {
+    // is_public left out (undefined) = the visibility stays as it is
+    updateVolumePath(volumeId, pathId, {name, spec, is_public}) {
         return request(`/api/volumes/${volumeId}/paths/${pathId}`, {
             method: "PUT",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({name, spec}),
+            body: JSON.stringify({name, spec, is_public}),
         });
     },
+    // rename and/or make public / private, without sending the path again
+    patchVolumePath(volumeId, pathId, {name, is_public}) {
+        return request(`/api/volumes/${volumeId}/paths/${pathId}`, {
+            method: "PATCH",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({name, is_public}),
+        });
+    },
+    // resolves with {ok, revoked_links}: the short links that opened it are disabled
     deleteVolumePath(volumeId, pathId) {
         return request(`/api/volumes/${volumeId}/paths/${pathId}`, {method: "DELETE"});
     },
 
-    // bookmarks: saved views of a volume (same rules as the saved paths above)
+    // bookmarks: saved views of a volume, all in the database. A bookmark is private to its maker unless it is public
+    // (is_public); every read returns {id, name, spec, is_public, mine, can_edit, created_by_name, ...}. The list holds
+    // the caller's own bookmarks and the public ones. Making one needs an account (not a share-link guest).
     listVolumeBookmarks(volumeId) {
         return request(`/api/volumes/${volumeId}/bookmarks`);
     },
     getVolumeBookmark(volumeId, id) {
         return request(`/api/volumes/${volumeId}/bookmarks/${id}`);
     },
-    createVolumeBookmark(volumeId, {name, spec}) {
+    createVolumeBookmark(volumeId, {name, spec, is_public = false}) {
         return request(`/api/volumes/${volumeId}/bookmarks`, {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({name, spec}),
+            body: JSON.stringify({name, spec, is_public}),
         });
     },
-    updateVolumeBookmark(volumeId, id, {name, spec}) {
+    // is_public left out (undefined) = the visibility stays as it is
+    updateVolumeBookmark(volumeId, id, {name, spec, is_public}) {
         return request(`/api/volumes/${volumeId}/bookmarks/${id}`, {
             method: "PUT",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({name, spec}),
+            body: JSON.stringify({name, spec, is_public}),
         });
     },
+    // rename and/or make public / private, without sending the view again
+    patchVolumeBookmark(volumeId, id, {name, is_public}) {
+        return request(`/api/volumes/${volumeId}/bookmarks/${id}`, {
+            method: "PATCH",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({name, is_public}),
+        });
+    },
+    // resolves with {ok, revoked_links}: the short links that opened it are disabled
     deleteVolumeBookmark(volumeId, id) {
         return request(`/api/volumes/${volumeId}/bookmarks/${id}`, {method: "DELETE"});
     },
@@ -994,23 +1017,41 @@ async function publicPost(path, body) {
     return res.json();
 }
 
-// Theme preference: "light" | "dark" | absent (= follow the OS setting).
+// Theme preference: "light" | "dark" | absent (= follow the OS setting). Kept in localStorage, so it holds on every
+// page and in every tab of this browser, and across visits.
 // Keep THEME_KEY in sync with js/theme-init.js, which applies it before first paint.
 const THEME_KEY = "vg_theme";
+const isThemeChoice = (v) => v === "light" || v === "dark";
+
+function readStoredTheme() {
+    try {
+        const v = localStorage.getItem(THEME_KEY);
+        if (isThemeChoice(v)) return v;
+        // Older versions kept the choice in sessionStorage by mistake (it then held for one page only): take it over.
+        const old = sessionStorage.getItem(THEME_KEY);
+        if (isThemeChoice(old)) {
+            localStorage.setItem(THEME_KEY, old);
+            sessionStorage.removeItem(THEME_KEY);
+            return old;
+        }
+    } catch (_) { /* storage unavailable: follow the OS */ }
+    return null;
+}
+
+function applyTheme(pref) {
+    if (isThemeChoice(pref)) document.documentElement.dataset.theme = pref;
+    else delete document.documentElement.dataset.theme;
+}
 
 export function getThemePref() {
-    const v = sessionStorage.getItem(THEME_KEY);
-    return v === "light" || v === "dark" ? v : "system";
+    return readStoredTheme() || "system";
 }
 
 export function setThemePref(pref) {
-    if (pref === "light" || pref === "dark") {
-        sessionStorage.setItem(THEME_KEY, pref);
-        document.documentElement.dataset.theme = pref;
-    } else {
-        sessionStorage.removeItem(THEME_KEY);
-        delete document.documentElement.dataset.theme;
-    }
+    try {
+        if (isThemeChoice(pref)) localStorage.setItem(THEME_KEY, pref); else localStorage.removeItem(THEME_KEY);
+    } catch (_) { /* cannot be remembered: it still applies to this page */ }
+    applyTheme(pref);
 }
 
 const THEME_ORDER = ["light", "system", "dark"]; // switch positions, left to right
@@ -1033,6 +1074,12 @@ export function wireTheme() {
         sync();
     };
     buttons.forEach((b) => b.addEventListener("click", () => choose(b.dataset.themePref)));
+    // Another tab changed it: follow along here too.
+    window.addEventListener("storage", (e) => {
+        if (e.key !== THEME_KEY && e.key !== null) return;
+        applyTheme(getThemePref());
+        sync();
+    });
     sw.addEventListener("keydown", (e) => {
         const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1
             : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
@@ -1042,6 +1089,7 @@ export function wireTheme() {
         choose(THEME_ORDER[i]);
         buttons[i].focus();
     });
+    applyTheme(getThemePref()); // (a choice taken over from sessionStorage above was not seen by theme-init.js)
     sync();
 }
 

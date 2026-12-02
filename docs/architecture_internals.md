@@ -58,8 +58,9 @@ In the Docker Compose setup, `VG_SHARD_ACCEL_REDIRECT=true` is set. The Python b
 
 ## Running as a Non-Root User
 
-The app container runs as root by default. To run as another user (e.g., TrueNAS SCALE `apps` user 568:568), set `VG_UID` and `VG_GID` in `.env`.
+The app and worker containers run as `1000:1000` by default, never as root unless `VG_UID=0` is set: the converters (MeshLab, Nexus, PotreeConverter) parse uploaded files, and a bug in one of them must not run with root rights. To run as another user (e.g., TrueNAS SCALE `apps` user 568:568), set `VG_UID` and `VG_GID` in `.env`.
 *   The app and NGINX worker processes will run as this user.
-*   The init container automatically `chown`s your data directories to match these IDs.
+*   The init container automatically `chown`s your data directories to match these IDs, so an existing install that ran as root is handed over on its first start with the new default.
+*   The converters run without `VG_SECRET_KEY`, `VG_ADMIN_PASSWORD` and `VG_REDIS_URL` in their environment.
 
 *For data formats, see the [Kiln Volume Format Specification](kiln_volume_format.md).*

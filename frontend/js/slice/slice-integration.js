@@ -41,7 +41,12 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
       .then((v) => {
         views = v;
         if (histogram) v.state.setDataRange(histogram.min, histogram.max);
-        v.state.on("layout", ({ layout }) => { highlight(layout); layoutListeners.forEach((fn) => fn(layout)); });
+        const announce = (layout) => { highlight(layout); layoutListeners.forEach((fn) => fn(layout)); };
+        v.state.on("layout", ({ layout }) => announce(layout));
+        // the views can start in another layout than "3d" (a reloaded page, a link: the parameters are applied as they
+        // are made, before anybody listens), and a later request for that same layout changes nothing, so no
+        // "layout" event would ever tell the page (the control panel kept its 3D-only rows on screen)
+        announce(v.state.layout);
         unsubMeasuring = v.state.on("measuring", ({ on }) => measuringListeners.forEach((fn) => fn(on)));
         if (viewer) v.attachViewer(viewer);
         if (controlsHost) {

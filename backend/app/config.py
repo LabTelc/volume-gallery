@@ -36,6 +36,9 @@ class Settings:
     LOGIN_MAX_FAILURES: int = int(os.environ.get("VG_LOGIN_MAX_FAILURES", "5"))
     LOGIN_MAX_FAILURES_PER_IP: int = int(os.environ.get("VG_LOGIN_MAX_FAILURES_PER_IP", "30"))
     LOGIN_MAX_FAILURES_PER_USER: int = int(os.environ.get("VG_LOGIN_MAX_FAILURES_PER_USER", "50"))
+    # The per-account limit (failures from anywhere) does not lock out an address the account signed in from
+    # successfully within this many days (0 = it locks every address). The other two limits still apply there.
+    LOGIN_TRUSTED_DAYS: int = int(os.environ.get("VG_LOGIN_TRUSTED_DAYS", "30"))
     # Extra origins (comma separated, e.g. https://gallery.example.org) from which state-changing requests are
     # accepted besides the one the request itself was made to. Normally empty.
     ALLOWED_ORIGINS: str = os.environ.get("VG_ALLOWED_ORIGINS", "")
@@ -118,10 +121,21 @@ class Settings:
     # Largest TIFF stack that may be requested, in GB of voxel data (0 = no limit). The coarser levels of a
     # volume stay available when the finest is over the limit.
     EXPORT_MAX_GB: float = float(os.environ.get("VG_EXPORT_MAX_GB") or "0")
+    # A TIFF stack is refused when it, together with the stacks still queued or being made, would leave less than this
+    # many GB free on the data disk (0 = no check). Any reader can ask for stacks: without it they could fill the disk.
+    EXPORT_MIN_FREE_GB: float = float(os.environ.get("VG_EXPORT_MIN_FREE_GB") or "10")
     # Threads that decode bricks while a TIFF stack is prepared (empty = the smaller of 4 and the CPU count).
     EXPORT_THREADS: int = int(os.environ.get("VG_EXPORT_THREADS") or min(4, os.cpu_count() or 2))
     # Tasks one reader may have queued or running at the same time (editors and admins are not limited; 0 = no limit).
-    TASK_MAX_ACTIVE_PER_USER: int = int(os.environ.get("VG_TASK_MAX_ACTIVE_PER_USER") or "3")
+    TASK_MAX_ACTIVE_PER_USER: int = int(os.environ.get("VG_TASK_MAX_ACTIVE_PER_USER") or "1")
+    # Tasks one reader may start in any 24 hours (editors and admins are not limited; 0 = no limit).
+    TASK_MAX_PER_DAY: int = int(os.environ.get("VG_TASK_MAX_PER_DAY") or "5")
+
+    # --- Saved views ---
+    # Bookmarks and camera paths one user may keep per volume (0 = no limit). A bookmark carries a small picture
+    # (up to 60 kB), so this also bounds how much one user can put in the database.
+    MAX_BOOKMARKS_PER_USER: int = max(0, int(os.environ.get("VG_MAX_BOOKMARKS_PER_USER") or "10"))
+    MAX_PATHS_PER_USER: int = max(0, int(os.environ.get("VG_MAX_PATHS_PER_USER") or "5"))
 
     # Folder with the DejaVu Sans fonts (DejaVuSans.ttf, -Bold, -Oblique, -BoldOblique, DejaVuSansMono.ttf) used for the PDF
     # of a project's report; empty = the usual system folders (the Docker image installs fonts-dejavu-core).

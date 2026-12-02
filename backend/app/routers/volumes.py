@@ -12,25 +12,22 @@ from starlette.concurrency import run_in_threadpool
 from sqlmodel import Session, select
 
 from ..database import get_session, engine
-from ..models import User, Role, Volume, VolumeAccess, Mesh, AssetStatus, AnimationPath, ViewBookmark, Project
+from ..models import User, Volume, VolumeAccess, Mesh, AssetStatus, AnimationPath, ViewBookmark, Project
 from ..models import ProcessingTask
 from ..schemas import VolumeRead, AssetStatusRead, AssetUpdate, AccessGrant, FileAccessUrl, UserRead
 from ..deps import file_token_revoked, get_current_user, require_editor
 from ..security import create_file_token, decode_token
-from .. import winos
 from ..config import settings
 from .. import access, audit, workdir, jobs
 from ..organize import apply_asset_update, forget_item, split_tags
 from ..helpers import SliceError, open_volume_slices, plane_response_parts, stream_blocks, MAX_BLOCKS_PER_REQUEST
-from ..helpers import volume_meta_path, process_zip, decompose_tiff_stack, RANGE_RE, SHARDED_FILE_RE, decompress_gzip, unshuffle_tiled66_to_66_bytes, ensure_legacy66_level_files, compress_gzip_66_exact_size
+from ..helpers import volume_meta_path, process_zip, decompose_tiff_stack, SHARDED_FILE_RE
 from ..helpers import read_thumbnail, write_thumbnail, store_thumbnail, remove_thumbnail, thumbnail_response
 from ..helpers import histogram_path
 from ..utils import SLUG_RE, _now  # noqa: F401 - re-exported for the other asset routers
 from .meshes import attach_mesh_to_volume, delete_volume_mesh, get_volume_mesh, volume_mesh_source, volume_mesh_file
 
 import numpy as np
-import os
-import asyncio
 
 router = APIRouter(prefix="/api/volumes", tags=["volumes"])
 
@@ -945,61 +942,11 @@ async def serve_sharded_file(
     cache_headers = {"Cache-Control": f"public, max-age={settings.FILE_TOKEN_EXPIRE_MINUTES * 60}, immutable"}
     is_json = clean_path.endswith(".json")
 
-    # `tiled66` levels (LOD 0) are served untouched: the patched kiln-render (0005) untiles the
-    # bricks in its decompression worker, so no server-side conversion or legacy copy is needed.
-    is_tiled66 = False
-    dtype = np.dtype("uint8")
-
-    # Fast-path 1: On-the-fly per-brick conversion for Range requests to a tiled66 lodN.bin
-    # (Converts ONLY the single requested 66^3 brick in <0.5ms without duplicating lod0.bin on disk!)
-    range_header = request.headers.get("range")
-    if is_tiled66 and clean_path.endswith(".bin") and range_header and not getattr(settings, " materialize_legacy66_on_disk", False):
-        r_match = RANGE_RE.match(range_header.strip())
-        if r_match:
-            target = (data_root / clean_path).resolve()
-            if not target.is_relative_to(data_root) or not target.is_file():
-                raise HTTPException(status_code=404, detail="Not found")
-
-            start_byte = int(r_match.group(1))
-            end_byte = int(r_match.group(2)) if r_match.group(2) else target.stat().st_size - 1
-            read_len = end_byte - start_byte + 1
-
-            def _convert_single_brick() -> bytes:
-                fd = os.open(target, os.O_RDONLY | winos.BINARY)
-                try:
-                    comp_tiled = os.pread(fd, read_len, start_byte)
-                finally:
-                    os.close(fd)
-                raw_tiled = decompress_gzip(comp_tiled)
-                raw_66 = unshuffle_tiled66_to_66_bytes(raw_tiled, dtype)
-                return compress_gzip_66_exact_size(raw_66, read_len)
-
-            legacy_brick_bytes = await asyncio.to_thread(_convert_single_brick)
-            file_size = target.stat().st_size
-            headers = {
-                **cache_headers,
-                "Content-Range": f"bytes {start_byte}-{end_byte}/{file_size}",
-                "Content-Length": str(len(legacy_brick_bytes)),
-                "Accept-Ranges": "bytes",
-            }
-            return Response(
-                content=legacy_brick_bytes,
-                status_code=206,
-                media_type="application/octet-stream",
-                headers=headers,
-            )
-
-    # If full-file conversion on disk is needed (e.g. for X-Accel-Redirect or full downloads on tiled66):
-    effective_clean_path = clean_path
-    if is_tiled66 and getattr(settings, "MATERIALIZE_LEGACY66_ON_DISK", False):
-        legacy_bin, legacy_idx = await asyncio.to_thread(
-            ensure_legacy66_level_files, data_root, lod, dtype
-        )
-        effective_clean_path = legacy_idx.name if is_json else legacy_bin.name
-
-    if settings.SHARD_ACCEL_REDIRECT and not rewrite_meta and (not is_tiled66 or effective_clean_path != clean_path):
+    # `tiled66` levels (LOD 0) are served untouched: the patched kiln-render (0005) untiles the bricks in its
+    # decompression worker, so the files on disk are sent as they are.
+    if settings.SHARD_ACCEL_REDIRECT and not rewrite_meta:
         prefix = settings.SHARD_ACCEL_PREFIX.rstrip("/")
-        rel_parts = [p for p in (slug, data_rel, effective_clean_path) if p]
+        rel_parts = [p for p in (slug, data_rel, clean_path) if p]
         headers = {
             **cache_headers,
             "X-Accel-Redirect": f"{prefix}/{'/'.join(rel_parts)}",
@@ -1007,7 +954,7 @@ async def serve_sharded_file(
         }
         return Response(status_code=200, headers=headers)
 
-    target = (data_root / effective_clean_path).resolve()
+    target = (data_root / clean_path).resolve()
     if not target.is_relative_to(data_root):
         raise HTTPException(status_code=400, detail="Invalid path")
     if not target.is_file():

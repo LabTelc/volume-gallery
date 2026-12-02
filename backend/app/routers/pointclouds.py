@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from sqlmodel import Session, select
 
 from ..database import get_session, engine
-from ..models import User, Role, PointCloud, PointCloudAccess, AssetStatus, Project
+from ..models import User, PointCloud, PointCloudAccess, AssetStatus, Project
 from ..schemas import PointCloudRead, AssetStatusRead, AssetUpdate, AccessGrant, GrantedUserRead, FileAccessUrl
 from ..deps import file_token_revoked, get_current_user, require_editor
 from ..security import create_file_token, decode_token

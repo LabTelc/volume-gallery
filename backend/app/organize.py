@@ -47,10 +47,6 @@ def split_tags(stored: Optional[str]) -> List[str]:
 
 # ---------- folders ----------
 
-def folder_map(session: Session) -> Dict[int, Folder]:
-    return {f.id: f for f in session.exec(select(Folder)).all()}
-
-
 def clean_folder_name(name: Optional[str]) -> str:
     cleaned = " ".join((name or "").split())
     if not cleaned:
