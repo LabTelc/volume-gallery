@@ -3,4 +3,4 @@
 # Test runner. httpx is what FastAPI's TestClient talks through.
 pytest>=9.2.0,<10
 pytest-cov>=7.1.0
-httpx>=0.27
+httpx>=0.29.0
