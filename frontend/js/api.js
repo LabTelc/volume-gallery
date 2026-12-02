@@ -40,7 +40,6 @@ export function getShareToken() {
 export function isGuestSession() {
     return Boolean(getShareToken()) && !currentUser;
 }
-export const isGuestShareSession = isGuestSession; // (the older name)
 
 export function clearShareSession() {
     sessionStorage.removeItem(SHARE_TOKEN_KEY);

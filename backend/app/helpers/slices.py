@@ -94,10 +94,6 @@ class SlabCache:
         self.misses = 0
         self.evictions = 0
 
-    @property
-    def used_bytes(self) -> int:
-        return self._bytes
-
     def get(self, key: tuple) -> Optional[np.ndarray]:
         with self._lock:
             slab = self._slabs.get(key)

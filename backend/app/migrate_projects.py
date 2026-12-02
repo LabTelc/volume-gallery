@@ -31,7 +31,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from sqlalchemy import delete, text
+from sqlalchemy import delete
 from sqlmodel import Session, select
 
 from . import report_store
@@ -137,7 +137,6 @@ def migrate(engine) -> None:
         # --- groups: (title, slug wanted, [(kind, row)], from_folder)
         children: Dict[int, List[Mesh]] = {}
         loose_meshes: List[Mesh] = []
-        volume_ids = {v.id for v in pending["volume"]}
         all_volume_ids = {i for i in session.exec(select(Volume.id)).all()}
         for m in pending["mesh"]:
             if m.volume_id is not None and m.volume_id in all_volume_ids:

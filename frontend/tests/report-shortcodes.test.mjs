@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { renderMarkdown, imageIdsIn } from "../js/report-markdown.js";
+import { renderMarkdown } from "../js/report-markdown.js";
 
 const count = (html, re) => (html.match(re) || []).length;
 
@@ -121,10 +121,6 @@ test("doc-img-grid: images in a row with a caption and a height", () => {
   assert.match(html, /<figcaption class="doc-caption">Both <em>views<\/em><\/figcaption>/);
   assert.match(renderMarkdown('[doc-img-grid height=120]\n[/doc-img-grid]\n'), /--sc-h: 120px/);
   assert.match(renderMarkdown('[doc-img-grid height="1;color:red"]\n[/doc-img-grid]\n'), /--sc-h: 25cqw"/);
-});
-
-test("images used by shortcodes are listed with the others", () => {
-  assert.deepEqual(imageIdsIn('![a](img:3) [doc-img src="img:1" caption="x"] [doc-image src=3] [doc-img src=9]'), [3, 1, 9]);
 });
 
 test("copy-link shows the path and a button that copies it", () => {

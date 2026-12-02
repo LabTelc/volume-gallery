@@ -58,7 +58,7 @@ function fakeApi(rows = [], { failNames = [] } = {}) {
     async suggestShareCode() { return { suggested_code: "abc123", min_length: 4, max_length: 16 }; },
   };
   // the same rows behind the bookmark calls and the path calls of api.js
-  for (const [kind, name] of [["Bookmark", "Bookmark"], ["Path", "Path"]]) {
+  for (const name of ["Bookmark", "Path"]) {
     api[`listVolume${name}s`] = api.list; api[`getVolume${name}`] = api.get; api[`createVolume${name}`] = api.create;
     api[`updateVolume${name}`] = api.update; api[`patchVolume${name}`] = api.patch; api[`deleteVolume${name}`] = api.remove;
   }

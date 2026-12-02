@@ -16,7 +16,7 @@ shows that dataset only, never the project.
 """
 import shutil
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from sqlmodel import Session, select

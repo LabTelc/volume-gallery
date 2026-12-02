@@ -55,11 +55,6 @@ def active_links(session: Session, volume_id: int, param: str) -> Dict[int, List
     return found
 
 
-def active_link_counts(session: Session, volume_id: int, param: str) -> Dict[int, int]:
-    """{item id: number of short links that open it and still work} for the items of one volume."""
-    return {item: len(links) for item, links in active_links(session, volume_id, param).items()}
-
-
 def short_link_info(link: Optional[ShareLink]) -> Optional[dict]:
     """What the viewer shows of an item's short link (SavedShortLink)."""
     if link is None:

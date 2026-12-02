@@ -29,18 +29,6 @@ export const AXIS_COLORS = { x: "#ff5a5a", y: "#5ad65a", z: "#5a9bff" };
 
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-export function normalToVoxel(n, size) {
-  return clamp(Math.floor(n * size), 0, size - 1);
-}
-export function voxelToNormal(i, size) {
-  return (i + 0.5) / size;
-}
-
-/** Index of the slice a pane's cursor is in along the pane's base axis. */
-export function planeIndex(axis, cursor) {
-  return cursor[AXIS_INFO[axis].normal];
-}
-
 // ---------------------------------------------------------------- small vector / matrix helpers
 // 3-vectors are arrays [x, y, z]; 3x3 matrices are row-major arrays of 9.
 
@@ -394,8 +382,6 @@ const FORMATS = {
   float32: { format: "r32float", bytes: 4, sample: "float", range: [0, 1], array: Float32Array },
 };
 
-export const SUPPORTED_DTYPES = Object.keys(FORMATS);
-
 /** Texture format description for a transport dtype, or null when unsupported. */
 export function textureFormatFor(dtype) {
   return Object.hasOwn(FORMATS, dtype) ? FORMATS[dtype] : null; // (own properties only: not "constructor", "__proto__", ...)
@@ -412,15 +398,4 @@ export function fullRangeWindow(dtype) {
 export function applyWindow(value, center, width, invert = false, gamma = 1) {
   const g = Math.pow(clamp((value - (center - width / 2)) / width, 0, 1), 1 / Math.max(gamma, 1e-3));
   return invert ? 1 - g : g;
-}
-
-/** Window from a dragged delta: horizontal = width, vertical = centre (right-drag convention). */
-export function dragWindow(win, dx, dy, dtype) {
-  const [lo, hi] = textureFormatFor(dtype)?.range ?? [0, 1];
-  const range = hi - lo;
-  const scale = range / 800; // 800 px of drag sweeps the whole range
-  return {
-    center: clamp(win.center + dy * scale, lo, hi),
-    width: clamp(win.width + dx * scale, range / 4096, range * 2),
-  };
 }

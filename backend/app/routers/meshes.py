@@ -12,13 +12,14 @@ from starlette.background import BackgroundTask
 
 import re
 from ..database import get_session, engine
-from ..models import User, Role, Mesh, MeshAccess, AssetStatus, Project
+from ..models import User, Mesh, MeshAccess, AssetStatus, Project
 from ..schemas import MeshRead, AssetStatusRead, AssetUpdate, AccessGrant, GrantedUserRead, FileAccessUrl
 from ..deps import file_token_revoked, get_current_user, require_editor
 from ..security import create_file_token, decode_token
 from ..config import settings
 from .. import access, audit, workdir, jobs
 from ..organize import apply_asset_update, forget_item, split_tags
+from ..helpers.thumbnail import read_thumbnail, remove_thumbnail, store_thumbnail, thumbnail_response, write_thumbnail
 from ..helpers.mesh import EXTRA_DIR, MAX_EXTRA_FILES, convert_mesh_to_nxz, download_files, extra_name, extra_suffixes, list_extras
 from ..utils import SLUG_RE, _now  # shared slug validation + timestamp helper
 

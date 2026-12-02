@@ -1205,7 +1205,6 @@ body.report-editing { overflow: hidden; }
 .report-nav[hidden] { display: none; }
 .report-nav .nav-title { font-size: 0.78em; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); margin-bottom: 0.7em; }
 .report-nav .nav-group { margin-bottom: 1.2em; }
-.report-nav .nav-sub { font-size: 0.8em; color: var(--text-dim); margin: 0 0 0.3em; }
 .report-nav a {
   display: block; padding: 0.28em 0.6em; margin-left: -0.6em; border-left: 2px solid transparent; color: var(--text-dim);
   text-decoration: none; overflow-wrap: anywhere; line-height: 1.35;

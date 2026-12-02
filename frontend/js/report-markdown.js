@@ -175,14 +175,3 @@ export function renderMarkdown(source, { sourceLines = false, images = null } = 
   md = md || build();
   return md.render(String(source || ""), { sourceLines, reportImageNames: imageNameMap(images) });
 }
-
-// The ids of the uploaded images a text refers to (img:12, or src="img:12" in a [doc-img] shortcode), in order,
-// without repeats.
-export function imageIdsIn(source) {
-  const ids = [];
-  for (const m of String(source || "").matchAll(/\]\(\s*img:(\d+)[\s)]|\[doc-img(?:age)?\b[^\]]*?\bsrc\s*=\s*["']?(?:img:)?(\d+)/g)) {
-    const id = Number(m[1] || m[2]);
-    if (!ids.includes(id)) ids.push(id);
-  }
-  return ids;
-}

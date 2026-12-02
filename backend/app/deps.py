@@ -139,4 +139,3 @@ def require_roles(*roles: Role):
 
 require_admin = require_roles(Role.admin)
 require_editor = require_roles(Role.admin, Role.editor)
-any_authenticated = get_current_user

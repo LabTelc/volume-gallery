@@ -12,7 +12,7 @@ from .. import audit, sessions
 from ..config import settings
 from ..database import get_session
 from ..deps import get_current_user
-from ..models import AuditEvent, User, UserSession, UserToken
+from ..models import AuditEvent, User, UserToken
 from ..security import (
     verify_password, needs_rehash, hash_password, validate_new_password, create_access_token, password_fingerprint,
     _DUMMY_HASH,

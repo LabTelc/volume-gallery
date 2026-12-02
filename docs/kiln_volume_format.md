@@ -17,7 +17,6 @@ A converted volume directory contains the following files:
 | **`lod{N}_index.npy`** | Dense NumPy structured array `(nz, ny, nx)` with dtype `INDEX_DTYPE` (`offset`, `size`, `min`, `max`, `avg`) for fast Python slice indexing. |
 | **`lod0_subindex.npy`** | Dense NumPy array `(nz, ny, nx, 65)` (`uint32`) storing relative byte offsets to each of the 64 sub-blocks inside every LOD 0 brick. |
 | **`lod{N}_zindex.npy`** | *(LOD > 0 only)* Dense NumPy array `(nz, ny, nx, 67)` (`uint32`) storing relative byte offsets to each of the 66 XY Z-planes inside every LOD $> 0$ brick. |
-| **`lod0_legacy66.bin` / `_index.json`** | *(Optional, generated on-demand)* Backward-compatible flat $66^3$ version of LOD 0 created by `ensure_legacy66_level_files`. |
 
 ---
 

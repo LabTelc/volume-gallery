@@ -16,7 +16,6 @@ from ..workdir import safe_filename
 from .mesh_refs import sanitize_stage
 
 
-MESH_EXTENSIONS = ["GLB", "GLTF", "STL", "PLY", "OBJ", "OFF", "3MF"] # Subset from https://trimesh.org/formats.html
 TEMP_MESH_FILE = "temp.ply"
 TEMP_NEXUS_FILE = "temp.nxs"
 OUTPUT_FILE = "mesh.nxz"

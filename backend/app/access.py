@@ -7,7 +7,7 @@ The rules (admins and editors see everything):
 * A **dataset** (volume, mesh, point cloud) is visible to a reader who was granted the dataset itself (the
   per-dataset *Access tables) or the project it belongs to.
 * A grant on a dataset does NOT show its project: without a project grant a user never sees the project, its report,
-  its other datasets, nor even its id (see project_visible_to, used wherever a dataset names its project).
+  its other datasets, nor even its id (see project_titles, which every dataset read names its project from).
 * A share-link guest sees what the link's scope names: one dataset, or a project and all its datasets.
 
 A mesh made together with a volume (Mesh.volume_id) is reached only through that volume; the mesh router handles that.
@@ -19,8 +19,6 @@ from sqlmodel import Session, select
 from .models import (
     Mesh, MeshAccess, PointCloud, PointCloudAccess, Project, ProjectAccess, Role, User, Volume, VolumeAccess,
 )
-
-DATASET_KINDS = ("volume", "mesh", "pointcloud")
 
 DATASET_MODELS = {"volume": Volume, "mesh": Mesh, "pointcloud": PointCloud}
 _GRANTS = {
@@ -73,11 +71,6 @@ def granted_project_ids(session: Session, user: User) -> Set[int]:
     return {pid for pid in session.exec(select(ProjectAccess.project_id).where(ProjectAccess.user_id == user.id)).all()}
 
 
-def granted_dataset_ids(session: Session, user: User, kind: str) -> Set[int]:
-    model, column = _GRANTS[kind]
-    return {i for i in session.exec(select(getattr(model, column)).where(model.user_id == user.id)).all()}
-
-
 # ------------------------------------------------------------------------------------------- visibility
 
 def can_see_project(user: User, project: Project, session: Session) -> bool:
@@ -87,18 +80,6 @@ def can_see_project(user: User, project: Project, session: Session) -> bool:
     if scope is not None:
         return scope["asset_type"] == "project" and scope["asset_id"] == project.id
     return has_project_grant(session, user.id, project.id)
-
-
-def project_visible_to(user: User, project_id: Optional[int], session: Session) -> bool:
-    """True when `user` may see the project with this id (False for None). Used before naming a dataset's project."""
-    if project_id is None:
-        return False
-    if is_staff(user):
-        return True
-    scope = share_scope(user)
-    if scope is not None:
-        return scope["asset_type"] == "project" and scope["asset_id"] == project_id
-    return has_project_grant(session, user.id, project_id)
 
 
 def can_see_dataset(user: User, kind: str, dataset, session: Session) -> bool:

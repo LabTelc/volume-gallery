@@ -427,11 +427,6 @@ const interp = (points, x) => {
   return span > 0 ? points[i].y + ((points[i + 1].y - points[i].y) * (x - points[i].x)) / span : points[i + 1].y;
 };
 
-/** The opacity (0..1) the renderer gives a value: window, then the opacity curve, scaled by the density. */
-export function opacityOf(value, { windowCenter = 0.5, windowWidth = 1, points, densityScale = 1 }) {
-  return clamp(opacityCurve(value, { windowCenter, windowWidth, points }) * densityScale, 0, 1);
-}
-
 /** The opacity curve alone (window, then the ramp), 0..1, before the density scale. */
 export function opacityCurve(value, { windowCenter = 0.5, windowWidth = 1, points }) {
   const x = clamp((value - (windowCenter - windowWidth / 2)) / Math.max(windowWidth, 1e-6), 0, 1);

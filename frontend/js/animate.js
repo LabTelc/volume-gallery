@@ -369,11 +369,6 @@ export function keyTimes(keys, loop = false) {
   return keys.map((_, i) => (loop ? i / n : n > 1 ? i / (n - 1) : 0));
 }
 
-/** The pose at frame i of `count` along a path of keyframes. */
-export function pathPose(keys, i, count, { loop = false, ease = "smooth" } = {}) {
-  return pathPoseAt(keys, loop ? i / count : count > 1 ? i / (count - 1) : 0, { loop, ease });
-}
-
 /**
  * The pose a fraction u (0..1) of the way along a path of keyframes. Before the first and after the last
  * key the path holds that key; `loop` closes it: the way from the last key back to the first runs from the

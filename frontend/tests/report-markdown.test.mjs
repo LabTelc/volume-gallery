@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { renderMarkdown, imageIdsIn } from "../js/report-markdown.js";
+import { renderMarkdown } from "../js/report-markdown.js";
 
 test("ordinary markdown", () => {
   const html = renderMarkdown("# Title\n\nSome **bold** text and a [link](https://example.org/a).\n\n- one\n- two\n");
@@ -92,12 +92,6 @@ test("a broken formula does not break the page and cannot run a macro that reach
   assert.doesNotMatch(html, /<a /);
   assert.doesNotMatch(html, /<img/);
   assert.doesNotMatch(html, /href=/);
-});
-
-test("image ids are listed once, in order", () => {
-  assert.deepEqual(imageIdsIn("![a](img:3) text ![b](img:1) ![c](img:3 \"t\") ![d](https://x/y.png)"), [3, 1]);
-  assert.deepEqual(imageIdsIn(""), []);
-  assert.deepEqual(imageIdsIn(null), []);
 });
 
 test("blocks carry their source line only when asked", () => {

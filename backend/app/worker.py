@@ -8,7 +8,7 @@ from rq import Queue, Worker
 
 from .config import settings, check_secret_key
 from .database import init_db, engine
-from . import jobs
+from . import jobs  # noqa: F401  (imported before the worker forks: the queued jobs are its functions)
 
 
 def main() -> None:

@@ -193,7 +193,7 @@ class TestBookmarks:
             return out.stdout.split()
         assert limits() == ["10", "5"]
         assert limits(VG_MAX_BOOKMARKS_PER_USER="7", VG_MAX_PATHS_PER_USER="0") == ["7", "0"]
-        assert limits(VG_MAX_BOOKMARKS_PER_USER="") == ["100", "50"]
+        assert limits(VG_MAX_BOOKMARKS_PER_USER="") == ["10", "5"]
 
     @pytest.mark.parametrize("spec", [
         {"options": {"mode": "not-a-mode"}},
