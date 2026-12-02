@@ -191,7 +191,7 @@ class TestBookmarks:
             out = subprocess.run([sys.executable, "-c", code], cwd=backend, capture_output=True, text=True, check=True,
                                  env={**{k: v for k, v in os.environ.items() if not k.startswith("VG_MAX_")}, **env})
             return out.stdout.split()
-        assert limits() == ["100", "50"]
+        assert limits() == ["10", "5"]
         assert limits(VG_MAX_BOOKMARKS_PER_USER="7", VG_MAX_PATHS_PER_USER="0") == ["7", "0"]
         assert limits(VG_MAX_BOOKMARKS_PER_USER="") == ["100", "50"]
 

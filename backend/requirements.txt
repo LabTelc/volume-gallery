@@ -1,5 +1,5 @@
 fastapi==0.165.0
-uvicorn[standard]==0.54.0
+uvicorn[standard]==0.55.0
 sqlmodel==0.0.50
 PyJWT[crypto]==2.15.1
 argon2-cffi==25.1.0
@@ -7,9 +7,9 @@ bcrypt==5.0.0
 python-multipart==0.0.34
 
 # --- TIFF-stack -> kiln sharded binary conversion ---
-tifffile==2026.11.16
+tifffile==2026.11.26
 numpy==2.5.5
-dask==2026.8.0
+dask==2026.11.0
 # --- Slice views: zstd-compressed planes ---
 isal==1.9.1
 zstandard==0.25.0
@@ -19,7 +19,7 @@ pymeshlab==2025.7.post1
 pillow==13.0.0
 # --- Project report -> PDF (processing task "report_pdf"; the text is DejaVu Sans, see the Dockerfile) ---
 reportlab==5.0.1
-markdown-it-py==4.2.0
+markdown-it-py==4.3.0
 pypdf==7.2.0
 # --- Job queue ---
 redis==8.2.0
