@@ -531,7 +531,11 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
       loadVolume(activeMinLevel);
 
       // ---- Bookmarks: saved views (camera, render settings, slice position)
-      const bookmarkStore = createBookmarkStore({ api, volumeId, canShare: role === "admin" || role === "editor" });
+      // every bookmark is in the database: accounts make them (guests of a share link only open them), editors can also
+      // make short /s/ links to them
+      const bookmarkStore = createBookmarkStore({
+        api, volumeId, canSave: role !== "guest", canShortLink: role === "admin" || role === "editor",
+      });
 
       // A small JPEG of the current 3D view, for the list. Best effort: a bookmark is fine without it.
       async function viewThumbnail(viewer) {
@@ -627,7 +631,11 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
           }
         },
       });
-      const pathStore = createPathStore({ api, volumeId, canShare: role === "admin" || role === "editor" });
+      // saved paths are in the database like the bookmarks: accounts save them, guests of a share link only play them,
+      // editors can also make short /s/ links to them
+      const pathStore = createPathStore({
+        api, volumeId, canSave: role !== "guest", canShortLink: role === "admin" || role === "editor",
+      });
       let autoplayStarted = false;
       let bookmarkLinkOpened = false;
       async function openBookmarkLink() { // ?bookmark=<id>
@@ -635,7 +643,7 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
         if (!id || bookmarkLinkOpened) return;
         bookmarkLinkOpened = true;
         try {
-          await restoreBookmark(await bookmarkStore.getShared(id));
+          await restoreBookmark(await bookmarkStore.get(id));
         } catch (err) {
           console.error("[bookmark link]", err);
           showStatus(`Could not open the bookmark: ${err.message}`, { busy: false });
@@ -648,7 +656,7 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
         autoplayStarted = true;
         try {
           let spec;
-          if (id) spec = (await pathStore.getShared(id)).spec;
+          if (id) spec = (await pathStore.get(id)).spec;
           else {
             spec = await decodeSpec(animText);
             if (!spec) throw new Error("The animation in this link is damaged, too long or from a newer version");

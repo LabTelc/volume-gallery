@@ -12,6 +12,7 @@ import {
   renderAnimation, resetTfSignature, SIZES, sweepIndices, writePose, keyTimes,
 } from "./animate.js";
 import { ANIM_MAX_CHARS, ANIM_PARAM, encodeSpec } from "./anim-url.js";
+import { deleteQuestion, deletedMessage, openShortLinkDialog } from "./saved-sharing.js";
 
 const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -28,8 +29,10 @@ const TABS = ["timeline", "settings", "render", "saved"];
 
 let keys = []; // the views of the camera path, kept while the page is open (each has `at`)
 
+// The panel keeps one height whichever tab is open (and whatever the Saved tab shows), so the view above it does not
+// jump; a tab with more than fits scrolls inside it.
 const STYLE = `
-.tl { position: relative; flex: 0 0 auto; display: flex; flex-direction: column; background: var(--panel); border-top: 1px solid var(--line); color: var(--text); font-size: 12px; max-height: min(40vh, 22rem); }
+.tl { position: relative; flex: 0 0 auto; display: flex; flex-direction: column; background: var(--panel); border-top: 1px solid var(--line); color: var(--text); font-size: 12px; height: min(40vh, 16.5rem); }
 .tl[hidden] { display: none; }
 .tl [hidden] { display: none !important; }
 .tl button { font-size: 12px; padding: 0.2em 0.6em; }
@@ -86,6 +89,7 @@ const STYLE = `
 .tl-ins .acts .lbl { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
 .tl-ins .acts .lbl em { font-style: normal; color: var(--text); }
 .tl-saved-hint { margin-top: 0.5em; }
+.tl #tl-short.on { border-color: var(--accent); color: var(--accent); }
 `;
 
 /**
@@ -205,13 +209,17 @@ export function createTimeline({
       </div>
 
       <div data-pane="saved" id="tl-saved-box" hidden>
+        <div class="tl-line first" id="tl-import" hidden>
+          <span class="tl-sub" id="tl-import-text"></span><button type="button" id="tl-import-btn">Move them to my paths</button>
+        </div>
         <div class="tl-line first">
           <select id="tl-saved" aria-label="Saved paths"></select>
-          <button type="button" id="tl-load">Load</button><button type="button" id="tl-playsaved">Play</button><button type="button" id="tl-link">Copy link</button><button type="button" id="tl-delete">Delete</button>
+          <button type="button" id="tl-load">Load</button><button type="button" id="tl-playsaved">Play</button><button type="button" id="tl-link">Copy link</button><button type="button" id="tl-short" title="Make a short /s/ link that plays this path without signing in">/s/ link</button><button type="button" id="tl-visibility">Make public</button><button type="button" id="tl-delete">Delete</button>
         </div>
-        <div class="tl-line">
+        <div class="tl-line" id="tl-save-row">
           <input id="tl-name" maxlength="80" placeholder="Name" aria-label="Name for saving" />
-          <button type="button" id="tl-save-local">Save in this browser</button><button type="button" id="tl-save-shared">Save for everyone</button>
+          <label style="display:flex;gap:0.3em;align-items:center" title="Everybody who can see this volume can play it"><input type="checkbox" id="tl-public" /> Public</label>
+          <button type="button" class="primary" id="tl-save">Save path</button>
         </div>
         <p class="tl-sub tl-saved-hint" id="tl-save-hint"></p>
       </div>
@@ -558,7 +566,7 @@ export function createTimeline({
   const bmKey = (e) => `${e.scope}:${e.id}`;
   async function refreshBookmarks() {
     bookmarkList = bookmarks ? (await bookmarks.list()).filter((e) => e.spec.pose) : [];
-    const label = (e) => `${esc(e.name)}${e.scope === "local" ? " (this browser)" : ""}`;
+    const label = (e) => `${esc(e.name)}${e.scope === "private" ? " (private)" : ""}`;
     $("tl-bm").innerHTML = bookmarkList.length ? bookmarkList.map((e) => `<option value="${bmKey(e)}">${label(e)}</option>`).join("") : `<option value="">No bookmarks</option>`;
     $("tl-addbm").disabled = !bookmarkList.length;
     const keep = $("tl-start").value;
@@ -638,21 +646,33 @@ export function createTimeline({
 
   // ------------------------------------------------------------------------------------ saved
   let saved = [];
-  const skey = (e) => `${e.scope}:${e.id}`;
+  const skey = (e) => String(e.id);
   const selected = () => saved.find((e) => skey(e) === $("tl-saved").value);
   async function refreshSaved(select) {
     saved = store ? await store.list() : [];
-    const opt = (e) => `<option value="${skey(e)}">${esc(e.name)}${e.scope === "shared" && e.author ? ` (${esc(e.author)})` : ""}</option>`;
-    const group = (label, scope) => { const list = saved.filter((e) => e.scope === scope); return list.length ? `<optgroup label="${label}">${list.map(opt).join("")}</optgroup>` : ""; };
-    $("tl-saved").innerHTML = saved.length ? group("For everyone", "shared") + group("In this browser", "local") : `<option value="">No saved paths yet</option>`;
+    const opt = (e) => `<option value="${skey(e)}">${esc(e.name)}${e.isPublic ? "" : " (private)"}${!e.mine && e.author ? ` \u00b7 ${esc(e.author)}` : ""}</option>`;
+    const group = (label, list) => list.length ? `<optgroup label="${label}">${list.map(opt).join("")}</optgroup>` : "";
+    $("tl-saved").innerHTML = saved.length ? group("Yours", saved.filter((e) => e.mine)) + group("Public, by others", saved.filter((e) => !e.mine)) : `<option value="">No saved paths yet</option>`;
     if (select && saved.some((e) => skey(e) === select)) $("tl-saved").value = select;
     updateSavedButtons();
+    const n = store?.canSave ? store.localCount() : 0;
+    $("tl-import").hidden = !n;
+    if (n) $("tl-import-text").textContent = `${n} path${n === 1 ? " is" : "s are"} still saved in this browser only. Paths now live in your account, private to you until you make them public.`;
   }
   function updateSavedButtons() {
     const e = selected();
-    for (const id of ["tl-load", "tl-playsaved", "tl-delete"]) $(id).disabled = !e;
-    $("tl-link").disabled = !e || e.scope !== "shared";
-    $("tl-delete").disabled = !e || (e.scope === "shared" && !store?.canShare);
+    for (const id of ["tl-load", "tl-playsaved", "tl-link"]) $(id).disabled = !e;
+    $("tl-delete").disabled = !e || !e.canEdit;
+    $("tl-visibility").disabled = !e || !e.canEdit;
+    $("tl-visibility").textContent = e?.isPublic ? "Make private" : "Make public";
+    $("tl-visibility").hidden = !store?.canSave;
+    $("tl-short").hidden = !store?.canShortLink;
+    $("tl-short").disabled = !e || !store?.canShortLinkTo(e);
+    $("tl-short").classList.toggle("on", !!e?.shortLink);
+    $("tl-short").textContent = e?.shortLink ? "/s/ link \u2713" : "/s/ link";
+    $("tl-short").title = e?.shortLink
+      ? `Short link /s/${e.shortLink.code}: show, copy or delete it`
+      : "Make a short /s/ link that plays this path without signing in";
     $("tl-playsaved").hidden = !player;
   }
 
@@ -789,30 +809,64 @@ export function createTimeline({
 
   // saved paths
   if (store) {
-    $("tl-save-shared").hidden = !store.canShare;
-    $("tl-save-hint").textContent = store.canShare
-      ? "A path saved in this browser is private to you. A path saved for everyone is kept on the server: everybody who can see this volume can play it, and it has a link that starts it by itself."
-      : "A path saved here stays in this browser. Editors can also save paths for everybody.";
+    let dialog = null; // the short-link dialog, while it is open
+    $("tl-save-row").hidden = !store.canSave;
+    $("tl-save-hint").textContent = !store.canSave
+      ? "Sign in to save paths. You can play the public ones."
+      : "A saved path is private to you until you make it public: then everybody who can see this volume can play it. Saving under the name of one of yours replaces it."
+        + (store.canShortLink ? " Copy link opens it for anybody who may play it (a private one only for you); /s/ link also works without an account." : " Copy link opens it for anybody who may play it (a private one only for you).");
     $("tl-saved").addEventListener("change", updateSavedButtons);
-    $("tl-load").addEventListener("click", () => { const e = selected(); if (!e) return; applySpec(e.spec); $("tl-name").value = e.name; setStatus(`Loaded \u201c${e.name}\u201d.`); });
-    $("tl-playsaved").addEventListener("click", () => { const e = selected(); if (e) { applySpec(e.spec); playSpec(e.spec); } });
-    $("tl-link").addEventListener("click", () => { const e = selected(); const url = e && store.link(e); if (url) copy(url, "Link copied. Opening it plays this path."); });
-    $("tl-delete").addEventListener("click", async () => {
-      const e = selected();
-      if (!e || !confirm(`Delete the saved path \u201c${e.name}\u201d${e.scope === "shared" ? " for everybody" : ""}?`)) return;
-      try { await store.remove(e); await refreshSaved(); setStatus("Deleted."); } catch (err) { setStatus(err.message, true); }
+    $("tl-load").addEventListener("click", () => {
+      const e = selected(); if (!e) return;
+      applySpec(e.spec); $("tl-name").value = e.name; $("tl-public").checked = e.isPublic;
+      setStatus(`Loaded \u201c${e.name}\u201d.`);
     });
-    for (const scope of ["local", "shared"]) {
-      $(`tl-save-${scope}`).addEventListener("click", async () => {
-        const built = buildSpec();
-        if (built.error) { setStatus(built.error, true); return; }
-        try {
-          const entry = await store.save(scope, $("tl-name").value, built.spec);
-          await refreshSaved(skey(entry));
-          setStatus(`Saved \u201c${entry.name}\u201d ${scope === "shared" ? "for everyone" : "in this browser"}.`);
-        } catch (err) { setStatus(err.message || String(err), true); }
-      });
-    }
+    $("tl-playsaved").addEventListener("click", () => { const e = selected(); if (e) { applySpec(e.spec); playSpec(e.spec); } });
+    $("tl-link").addEventListener("click", () => {
+      const e = selected(); const url = e && store.link(e);
+      if (url) copy(url, `Link copied. Opening it plays this path.${e.isPublic ? "" : " It works only for you while the path is private: make it public to share it."}`);
+    });
+    $("tl-short").addEventListener("click", () => {
+      const e = selected();
+      if (e) dialog = openShortLinkDialog({ store, entry: e, what: "path", onChange: () => refreshSaved(skey(e)).catch(() => {}) });
+    });
+    $("tl-visibility").addEventListener("click", async () => {
+      const e = selected(); if (!e) return;
+      try {
+        const updated = await store.setPublic(e, !e.isPublic);
+        await refreshSaved(skey(updated));
+        setStatus(updated.isPublic ? `\u201c${updated.name}\u201d is public now.` : `\u201c${updated.name}\u201d is private now.`);
+      } catch (err) { setStatus(err.message || String(err), true); }
+    });
+    $("tl-delete").addEventListener("click", async () => {
+      const e = selected(); if (!e) return;
+      try {
+        // the list is some time old: ask the server how many short links work now
+        const fresh = (await store.list()).find((x) => x.id === e.id) || e;
+        if (!confirm(deleteQuestion("path", fresh))) return;
+        const revoked = await store.remove(e);
+        dialog?.close();
+        await refreshSaved();
+        setStatus(deletedMessage("path", e, revoked));
+      } catch (err) { setStatus(err.message || String(err), true); }
+    });
+    $("tl-save").addEventListener("click", async () => {
+      const built = buildSpec();
+      if (built.error) { setStatus(built.error, true); return; }
+      try {
+        const entry = await store.save($("tl-name").value, built.spec, { isPublic: $("tl-public").checked });
+        await refreshSaved(skey(entry));
+        setStatus(`Saved \u201c${entry.name}\u201d (${entry.isPublic ? "public" : "private"}).`);
+      } catch (err) { setStatus(err.message || String(err), true); }
+    });
+    $("tl-import-btn").addEventListener("click", async (ev) => {
+      ev.target.disabled = true;
+      try {
+        const { moved, left } = await store.importLocal();
+        await refreshSaved();
+        setStatus(`Moved ${moved} path${moved === 1 ? "" : "s"}.${left ? ` ${left} could not be saved and stay in this browser.` : ""}`, !!left);
+      } catch (err) { setStatus(err.message || String(err), true); } finally { ev.target.disabled = false; }
+    });
   } else $("tl-tab-saved").hidden = true; // (the pane stays, hidden: refreshSaved() still fills its list)
 
   // ------------------------------------------------------------------------------- show / hide

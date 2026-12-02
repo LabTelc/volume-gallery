@@ -517,53 +517,77 @@ export const api = {
         });
     },
 
-    // saved ways of showing a volume (camera paths etc.); reading: anybody who can see the volume,
-    // writing: editor / admin
+    // saved ways of showing a volume (camera paths, turntables, slice sweeps): all in the database, with the same rules
+    // as the bookmarks below. Private to the maker unless public (is_public); every read returns
+    // {id, name, spec, is_public, mine, can_edit, short_links, created_by_name, ...}. The list holds the caller's own
+    // paths and the public ones. Saving needs an account (not a share-link guest).
     listVolumePaths(volumeId) {
         return request(`/api/volumes/${volumeId}/paths`);
     },
     getVolumePath(volumeId, pathId) {
         return request(`/api/volumes/${volumeId}/paths/${pathId}`);
     },
-    createVolumePath(volumeId, {name, spec}) {
+    createVolumePath(volumeId, {name, spec, is_public = false}) {
         return request(`/api/volumes/${volumeId}/paths`, {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({name, spec}),
+            body: JSON.stringify({name, spec, is_public}),
         });
     },
-    updateVolumePath(volumeId, pathId, {name, spec}) {
+    // is_public left out (undefined) = the visibility stays as it is
+    updateVolumePath(volumeId, pathId, {name, spec, is_public}) {
         return request(`/api/volumes/${volumeId}/paths/${pathId}`, {
             method: "PUT",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({name, spec}),
+            body: JSON.stringify({name, spec, is_public}),
         });
     },
+    // rename and/or make public / private, without sending the path again
+    patchVolumePath(volumeId, pathId, {name, is_public}) {
+        return request(`/api/volumes/${volumeId}/paths/${pathId}`, {
+            method: "PATCH",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({name, is_public}),
+        });
+    },
+    // resolves with {ok, revoked_links}: the short links that opened it are disabled
     deleteVolumePath(volumeId, pathId) {
         return request(`/api/volumes/${volumeId}/paths/${pathId}`, {method: "DELETE"});
     },
 
-    // bookmarks: saved views of a volume (same rules as the saved paths above)
+    // bookmarks: saved views of a volume, all in the database. A bookmark is private to its maker unless it is public
+    // (is_public); every read returns {id, name, spec, is_public, mine, can_edit, created_by_name, ...}. The list holds
+    // the caller's own bookmarks and the public ones. Making one needs an account (not a share-link guest).
     listVolumeBookmarks(volumeId) {
         return request(`/api/volumes/${volumeId}/bookmarks`);
     },
     getVolumeBookmark(volumeId, id) {
         return request(`/api/volumes/${volumeId}/bookmarks/${id}`);
     },
-    createVolumeBookmark(volumeId, {name, spec}) {
+    createVolumeBookmark(volumeId, {name, spec, is_public = false}) {
         return request(`/api/volumes/${volumeId}/bookmarks`, {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({name, spec}),
+            body: JSON.stringify({name, spec, is_public}),
         });
     },
-    updateVolumeBookmark(volumeId, id, {name, spec}) {
+    // is_public left out (undefined) = the visibility stays as it is
+    updateVolumeBookmark(volumeId, id, {name, spec, is_public}) {
         return request(`/api/volumes/${volumeId}/bookmarks/${id}`, {
             method: "PUT",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({name, spec}),
+            body: JSON.stringify({name, spec, is_public}),
         });
     },
+    // rename and/or make public / private, without sending the view again
+    patchVolumeBookmark(volumeId, id, {name, is_public}) {
+        return request(`/api/volumes/${volumeId}/bookmarks/${id}`, {
+            method: "PATCH",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({name, is_public}),
+        });
+    },
+    // resolves with {ok, revoked_links}: the short links that opened it are disabled
     deleteVolumeBookmark(volumeId, id) {
         return request(`/api/volumes/${volumeId}/bookmarks/${id}`, {method: "DELETE"});
     },

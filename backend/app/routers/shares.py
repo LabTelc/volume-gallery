@@ -14,10 +14,11 @@ from ..config import settings
 from ..database import get_session
 from ..deps import require_editor
 from .. import audit
-from ..models import Mesh, PointCloud, Project, ShareLink, ShareView, User, Volume
+from ..models import AnimationPath, Mesh, PointCloud, Project, ShareLink, ShareView, User, ViewBookmark, Volume
 from ..schemas import ShareConfigRead, ShareLinkCreate, ShareLinkRead
 from ..security import create_share_session_token
 from ..utils import NEVER_EXPIRES, NEVER_EXPIRES_THRESHOLD, get_utc_now
+from ..saved_views import BOOKMARK_PARAM, PATH_PARAM, linked_id, working_link_of
 
 router = APIRouter(tags=["shares"])
 
@@ -76,6 +77,24 @@ def _ensure_asset_exists(session: Session, asset_type: str, asset_id: int) -> No
     model = {"project": Project, "volume": Volume, "mesh": Mesh, "pointcloud": PointCloud}[asset_type]
     if not session.get(model, asset_id):
         raise HTTPException(status_code=404, detail=f"{asset_type.capitalize()} not found")
+
+
+def _check_linked_items_shareable(session: Session, user: User, volume_id: int, query: str) -> None:
+    """A short link may open a bookmark ("bookmark=<id>") or a saved path ("play=<id>") named in its view query, and
+    then lets a guest read it even while it is private. So an editor may link only to one they made or one that is
+    public already. And each has one short link at most: while one works, another is refused (delete it first)."""
+    for param, model, what in ((BOOKMARK_PARAM, ViewBookmark, "bookmark"), (PATH_PARAM, AnimationPath, "path")):
+        item_id = linked_id(query, param)
+        row = session.get(model, item_id) if item_id is not None else None
+        if row is None or row.volume_id != volume_id:
+            continue
+        if not (row.is_public or row.created_by == user.id):
+            raise HTTPException(status_code=403, detail=f"This {what} is private: only its owner can make a short link to it")
+        existing = working_link_of(session, volume_id, param, item_id)
+        if existing is not None:
+            raise HTTPException(
+                status_code=409, detail=f"This {what} has a short link already (/s/{existing.code}): delete that one first",
+            )
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -161,6 +180,8 @@ def create_share_link(
         code = _generate_cropped_hash(session)
 
     clean_query = (payload.view_query or "").lstrip("?&")
+    if payload.asset_type == "volume":
+        _check_linked_items_shareable(session, editor, payload.asset_id, clean_query)
     now = get_utc_now()
     share = ShareLink(
         code=code,

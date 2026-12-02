@@ -49,6 +49,7 @@ def _guest_for_share_token(payload: dict, session: Session) -> User:
         "asset_id": share.asset_id,
         "can_download": share.can_download,
         "min_lod": share.min_lod,
+        "view_query": share.view_query or "",
         "expires_at": exp,
     }
     return guest

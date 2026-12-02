@@ -3,7 +3,7 @@ the action itself, so there is never a change without its line, or a line for a 
 
 Recorded: sign-ins and failed sign-ins, setting a password (link or own), accounts (create, password link, role or
 status change, delete), uploads and deletions of volumes / meshes / point clouds, access grants and revocations,
-and share links (create, delete). Reading and viewing are not logged (share links count their own views).
+and share links (create, delete, and revoked together with the bookmark or saved path they open). Reading and viewing are not logged (share links count their own views).
 
 The client address is read from X-Real-IP, which nginx sets (see nginx.conf.template); without nginx in front of the
 app, anyone can send that header, so treat addresses as informational then. A failed sign-in for a name that is not

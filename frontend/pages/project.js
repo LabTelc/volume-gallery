@@ -560,9 +560,9 @@ async function startEditing() {
   area.focus();
 }
 
-// Bookmarks saved "for everyone" in a volume's viewer have a link that opens the viewer on that view; the drawer lists
-// those of every volume of the project and puts such a link into the text. (A bookmark kept only in one browser
-// cannot be linked to.)
+// A public bookmark of a volume has a link that opens the viewer on that view for everybody who can see the volume;
+// the drawer lists the public ones of every volume of the project and puts such a link into the text. (A private
+// bookmark opens only for its owner, so it is not offered.)
 async function renderBookmarkList() {
   const box = $("re-drawer");
   if (!box) return;
@@ -577,7 +577,7 @@ async function renderBookmarkList() {
   for (const vol of volumes) {
     let list = [];
     try {
-      list = await api.listVolumeBookmarks(vol.id);
+      list = (await api.listVolumeBookmarks(vol.id)).filter((b) => b.is_public);
     } catch (err) {
       html += `<p class="dim">Could not load the bookmarks of ${escapeHtml(vol.title)}: ${escapeHtml(err.message)}</p>`;
       continue;
@@ -589,10 +589,10 @@ async function renderBookmarkList() {
         <span class="grow">${escapeHtml(b.name)}${b.created_by_name ? ` <span class="dim">\u00b7 ${escapeHtml(b.created_by_name)}</span>` : ""}</span>
         <button type="button" data-insert-bookmark="${vol.id}-${b.id}" title="Insert a link to this view at the cursor">Insert link</button>
       </div>`).join("")
-      : `<p class="dim">${escapeHtml(vol.title)} has no bookmarks for everyone yet.</p>`);
+      : `<p class="dim">${escapeHtml(vol.title)} has no public bookmarks yet.</p>`);
   }
   box.innerHTML = html +
-    `<p class="dim report-help">Bookmarks are made in the viewer of a volume: <strong>Bookmarks \u2192 Save for everyone</strong>. Reload this list with the Bookmark button.</p>`;
+    `<p class="dim report-help">Bookmarks are made in the viewer of a volume: <strong>Bookmarks \u2192 tick Public and save</strong> (or <strong>Make public</strong> on an existing one). Reload this list with the Bookmark button.</p>`;
 }
 
 function renderImageList() {

@@ -183,25 +183,32 @@ class VolumeAccess(AssetAccessBase, table=True):
 
 
 class AnimationPath(SQLModel, table=True):
-    """A saved way of showing a volume on screen (camera path, turntable or slice sweep), visible to
-    everybody who can see the volume. `spec` is the validated PlaybackSpec as JSON text."""
+    """A saved way of showing a volume on screen (camera path, turntable or slice sweep). Like a ViewBookmark it
+    belongs to the user who made it (`created_by`) and is private unless `is_public` is set, and a short link
+    (/s/<code>) to it is a ShareLink whose view_query names it ("play=<id>"). Rows made before paths had owners
+    (created_by is None) were visible to everybody and stay public. `spec` is the validated PlaybackSpec as JSON text."""
     id: Optional[int] = Field(default=None, primary_key=True)
     volume_id: int = Field(foreign_key="volume.id", index=True)
     name: str
     spec: str
-    created_by: Optional[int] = Field(default=None, foreign_key="user.id")
+    is_public: bool = Field(default=False)
+    created_by: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
     created_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
     updated_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
 
 
 class ViewBookmark(SQLModel, table=True):
-    """A saved view of a volume (camera, render settings, slice position), visible to everybody who can see
-    the volume. `spec` is the validated BookmarkSpec as JSON text."""
+    """A saved view of a volume (camera, render settings, slice position). Every bookmark is kept here and belongs to
+    the user who made it (`created_by`). It is private (only its owner opens it) unless `is_public` is set, and then
+    everybody who can see the volume can open it. A short link (/s/<code>) to a bookmark is a ShareLink whose
+    view_query names it ("bookmark=<id>"). `spec` is the validated BookmarkSpec as JSON text.
+    Rows made before bookmarks had owners (created_by is None) were all visible to everybody and stay public."""
     id: Optional[int] = Field(default=None, primary_key=True)
     volume_id: int = Field(foreign_key="volume.id", index=True)
     name: str
     spec: str
-    created_by: Optional[int] = Field(default=None, foreign_key="user.id")
+    is_public: bool = Field(default=False)
+    created_by: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
     created_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
     updated_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
 

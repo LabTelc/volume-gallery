@@ -68,6 +68,8 @@ application, **worker** = the conversion worker, **nginx** = the reverse proxy.
 | `VG_TASK_MAX_PER_DAY` | `5` | app | Tasks one reader may start in any 24 hours (editors and administrators are not limited; `0` = no limit). Asking again for a task that already exists does not count. |
 | `VG_PDF_FONT_DIR` | empty (= the usual system font folders) | app, worker | Folder with the DejaVu Sans fonts (`DejaVuSans.ttf`, `-Bold`, `-Oblique`, `-BoldOblique`, `DejaVuSansMono.ttf`) used for the PDF of a project's report. The Docker image installs `fonts-dejavu-core` and `fonts-dejavu-extra` (the italic faces; when they are missing italic text is printed upright), and `fonts-liberation2` and `fonts-noto-core` for the other families a person can choose when exporting (a family is offered only when its files are found, here or in this folder; drop the two packages from `backend/Dockerfile` to offer only DejaVu); without the fonts the PDF falls back to Helvetica and letters outside Western European text become `?`. |
 | `VG_REPORT_IMAGE_MAX_MB` | `20` | app | Largest image that may be added to a report, in MB. |
+| `VG_MAX_BOOKMARKS_PER_USER` | `10` | app | Bookmarks one user may keep per volume (`0` = no limit). The limit is each user's own and each volume's own; a bookmark carries a picture of up to 60 kB. |
+| `VG_MAX_PATHS_PER_USER` | `5` | app | Saved camera paths, turntables and slice sweeps one user may keep per volume (`0` = no limit). |
 
 ## Fixed inside the image
 

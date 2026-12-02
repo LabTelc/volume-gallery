@@ -71,6 +71,7 @@ const LABELS = {
   "access.revoke": "removed access to",
   "share.create": "created share link",
   "share.delete": "deleted share link",
+  "share.revoke": "disabled share link (its bookmark or path was deleted)",
 };
 
 let events = [];

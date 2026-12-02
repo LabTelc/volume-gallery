@@ -991,11 +991,33 @@ button.tag-chip.active { border-color: var(--accent); color: var(--accent); }
 .bm-card:hover, .bm-card:focus-visible { border-color: var(--accent); background: var(--row-hover); outline: none; }
 .bm-thumb { width: 96px; height: 54px; flex-shrink: 0; background: var(--panel-raised); border-radius: 3px; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 0.7em; color: var(--text-dim); }
 .bm-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.bm-meta { flex: 1; min-width: 0; }
-.bm-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bm-sub { font-size: 0.78em; color: var(--text-dim); }
-.bm-actions { display: flex; gap: 0.3em; flex-shrink: 0; }
+/* name and public / private on the first line, the buttons on the second */
+.bm-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.35em; }
+.bm-top { display: flex; align-items: baseline; gap: 0.6em; min-width: 0; }
+.bm-name { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bm-vis { flex: 0 0 auto; font-size: 0.75em; color: var(--text-dim); white-space: nowrap; }
+.bm-author { display: inline-block; max-width: 7em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; color: var(--text-dim); }
+.bm-vis.public { color: var(--accent); }
+.bm-actions { display: flex; flex-wrap: wrap; gap: 0.3em; }
 .bm-actions button { padding: 0.1em 0.5em; font-size: 0.8em; }
+.bm-actions button.on { border-color: var(--accent); color: var(--accent); }
+.bm-actions .bm-del { margin-left: auto; }
+.bookmarks .bm-check { display: flex; gap: 0.4em; align-items: center; margin-top: 0.4em; color: var(--text-dim); font-size: 0.9em; }
+.bookmarks .bm-check input { width: auto; flex: 0 0 auto; margin: 0; }
+
+/* the short-link (/s/) dialog of a bookmark or saved path: above the floating panels (z-index 62) */
+.saved-link-backdrop { z-index: 70; }
+.saved-link-modal .share-modal-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-link-modal .sl-x { background: none; border: 0; color: var(--text-dim); padding: 0.2em 0.4em; }
+.saved-link-modal .sl-x:hover { color: var(--text); }
+.saved-link-modal .sl-label { display: block; margin: 0.8em 0 0.3em; color: var(--text-dim); font-size: 0.9em; }
+.saved-link-modal .share-code-row input { flex: 1; min-width: 0; }
+.saved-link-modal select { width: 100%; }
+.saved-link-modal .hint { font-size: 0.85em; color: var(--text-dim); margin: 0.6em 0 0; line-height: 1.4; }
+.saved-link-modal .sl-info { margin: 0.6em 0 0; color: var(--text-dim); font-size: 0.9em; }
+.saved-link-modal .sl-msg { margin: 0.8em 0 0; min-height: 1.2em; font-size: 0.9em; color: var(--text-dim); }
+.saved-link-modal .sl-msg.error { color: var(--danger); }
+.saved-link-modal .modal-actions .grow { flex: 1; }
 
 /* Viewer top bar: the "back to folder" button (js/back-link.js) comes first, and the title takes the space between
    it and the actions on the right (each viewer page lays the bar out with space-between). */

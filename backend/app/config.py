@@ -131,6 +131,12 @@ class Settings:
     # Tasks one reader may start in any 24 hours (editors and admins are not limited; 0 = no limit).
     TASK_MAX_PER_DAY: int = int(os.environ.get("VG_TASK_MAX_PER_DAY") or "5")
 
+    # --- Saved views ---
+    # Bookmarks and camera paths one user may keep per volume (0 = no limit). A bookmark carries a small picture
+    # (up to 60 kB), so this also bounds how much one user can put in the database.
+    MAX_BOOKMARKS_PER_USER: int = max(0, int(os.environ.get("VG_MAX_BOOKMARKS_PER_USER") or "10"))
+    MAX_PATHS_PER_USER: int = max(0, int(os.environ.get("VG_MAX_PATHS_PER_USER") or "5"))
+
     # Folder with the DejaVu Sans fonts (DejaVuSans.ttf, -Bold, -Oblique, -BoldOblique, DejaVuSansMono.ttf) used for the PDF
     # of a project's report; empty = the usual system folders (the Docker image installs fonts-dejavu-core).
     PDF_FONT_DIR: str = os.environ.get("VG_PDF_FONT_DIR", "")
