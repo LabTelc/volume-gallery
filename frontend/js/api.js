@@ -1018,23 +1018,41 @@ async function publicPost(path, body) {
     return res.json();
 }
 
-// Theme preference: "light" | "dark" | absent (= follow the OS setting).
+// Theme preference: "light" | "dark" | absent (= follow the OS setting). Kept in localStorage, so it holds on every
+// page and in every tab of this browser, and across visits.
 // Keep THEME_KEY in sync with js/theme-init.js, which applies it before first paint.
 const THEME_KEY = "vg_theme";
+const isThemeChoice = (v) => v === "light" || v === "dark";
+
+function readStoredTheme() {
+    try {
+        const v = localStorage.getItem(THEME_KEY);
+        if (isThemeChoice(v)) return v;
+        // Older versions kept the choice in sessionStorage by mistake (it then held for one page only): take it over.
+        const old = sessionStorage.getItem(THEME_KEY);
+        if (isThemeChoice(old)) {
+            localStorage.setItem(THEME_KEY, old);
+            sessionStorage.removeItem(THEME_KEY);
+            return old;
+        }
+    } catch (_) { /* storage unavailable: follow the OS */ }
+    return null;
+}
+
+function applyTheme(pref) {
+    if (isThemeChoice(pref)) document.documentElement.dataset.theme = pref;
+    else delete document.documentElement.dataset.theme;
+}
 
 export function getThemePref() {
-    const v = sessionStorage.getItem(THEME_KEY);
-    return v === "light" || v === "dark" ? v : "system";
+    return readStoredTheme() || "system";
 }
 
 export function setThemePref(pref) {
-    if (pref === "light" || pref === "dark") {
-        sessionStorage.setItem(THEME_KEY, pref);
-        document.documentElement.dataset.theme = pref;
-    } else {
-        sessionStorage.removeItem(THEME_KEY);
-        delete document.documentElement.dataset.theme;
-    }
+    try {
+        if (isThemeChoice(pref)) localStorage.setItem(THEME_KEY, pref); else localStorage.removeItem(THEME_KEY);
+    } catch (_) { /* cannot be remembered: it still applies to this page */ }
+    applyTheme(pref);
 }
 
 const THEME_ORDER = ["light", "system", "dark"]; // switch positions, left to right
@@ -1057,6 +1075,12 @@ export function wireTheme() {
         sync();
     };
     buttons.forEach((b) => b.addEventListener("click", () => choose(b.dataset.themePref)));
+    // Another tab changed it: follow along here too.
+    window.addEventListener("storage", (e) => {
+        if (e.key !== THEME_KEY && e.key !== null) return;
+        applyTheme(getThemePref());
+        sync();
+    });
     sw.addEventListener("keydown", (e) => {
         const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1
             : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
@@ -1066,6 +1090,7 @@ export function wireTheme() {
         choose(THEME_ORDER[i]);
         buttons[i].focus();
     });
+    applyTheme(getThemePref()); // (a choice taken over from sessionStorage above was not seen by theme-init.js)
     sync();
 }
 

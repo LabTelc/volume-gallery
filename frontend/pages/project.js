@@ -10,6 +10,7 @@ import { renderMarkdown } from "../js/report-markdown.js";
 import { wireShortcodes } from "../js/report-shortcodes-ui.js";
 import { wrapSelection, prefixLines, insertText, insertDisplayMath, imageMarkdown } from "../js/markdown-edit.js";
 import { buildAnchors, mapScroll } from "../js/scroll-sync.js";
+import { openTiffExportDialog } from "../js/tiff-export.js";
 
 await requireLogin();
 const role = getRole();
@@ -90,7 +91,10 @@ function renderTop() {
   $("subtitle").textContent = p.description || "";
   const buttons = [];
   if (isEditor && !isGuest) buttons.push(`<a href="/upload.html?project=${p.id}"><button type="button">Add dataset</button></a>`);
-  if (isEditor && !state.editing) buttons.push(`<button type="button" class="primary" id="edit-btn">Edit report</button>`);
+  if (isEditor && !state.editing) {
+    buttons.push(`<a href="/manage.html?id=${p.id}&kind=project"><button type="button" title="Thumbnail, access and share links of this project">Manage</button></a>`);
+    buttons.push(`<button type="button" class="primary" id="edit-btn">Edit report</button>`);
+  }
   $("top-actions").innerHTML = buttons.join("");
   $("edit-btn")?.addEventListener("click", startEditing);
 }
@@ -125,17 +129,27 @@ function renderDatasets() {
   $("datasets-section").innerHTML = `<h2>Datasets${list.length ? ` <span class="dim">(${list.length})</span>` : ""}</h2>` + (list.length
     ? `<div class="dataset-list">${list.map((d) => {
         const ready = d.status === "ready";
-        return `<${ready ? "a" : "div"} class="dataset-row${ready ? "" : " not-ready"}"${ready ? ` href="${viewerUrl(d)}"` : ""}>
-          <span class="dataset-thumb">${d.has_thumbnail ? `<img alt="" data-thumb="${d.type}-${d.id}" />` : SWATCH[d.type]}</span>
-          <span class="dataset-info">
-            <strong>${escapeHtml(d.title)}</strong>
-            ${d.description ? `<span class="dim dataset-desc">${escapeHtml(d.description)}</span>` : ""}
-          </span>
-          <span class="dim dataset-kind">${KIND_LABEL[d.type]}${ready ? "" : ` \u00b7 ${escapeHtml(d.status)}`}</span>
-        </${ready ? "a" : "div"}>`;
+        // A volume can be downloaded as a TIFF stack (signed-in people only: a share-link guest has no Processing page).
+        const tiff = ready && d.type === "volume" && !isGuest
+          ? `<button type="button" class="dataset-action" data-tiff="${d.id}" title="Download all slices as TIFF files in a ZIP (choose the resolution)">TIFF stack</button>` : "";
+        return `<div class="dataset-row${ready ? "" : " not-ready"}">
+          <${ready ? "a" : "div"} class="dataset-link"${ready ? ` href="${viewerUrl(d)}"` : ""}>
+            <span class="dataset-thumb">${d.has_thumbnail ? `<img alt="" data-thumb="${d.type}-${d.id}" />` : SWATCH[d.type]}</span>
+            <span class="dataset-info">
+              <strong>${escapeHtml(d.title)}</strong>
+              ${d.description ? `<span class="dim dataset-desc">${escapeHtml(d.description)}</span>` : ""}
+            </span>
+            <span class="dim dataset-kind">${KIND_LABEL[d.type]}${ready ? "" : ` \u00b7 ${escapeHtml(d.status)}`}</span>
+          </${ready ? "a" : "div"}>
+          ${tiff}
+        </div>`;
       }).join("")}</div>`
     : `<p class="dim">${isEditor ? "This project has no datasets yet. Use <strong>Add dataset</strong>." : "This project has no datasets."}</p>`);
   hydrateThumbnails();
+  $("datasets-section").querySelectorAll("[data-tiff]").forEach((btn) => btn.addEventListener("click", () => {
+    const d = list.find((x) => x.type === "volume" && x.id === Number(btn.dataset.tiff));
+    if (d) openTiffExportDialog(d);
+  }));
 }
 
 // A thumbnail is fetched with the sign-in (an <img> cannot send the guest token), like a report image.

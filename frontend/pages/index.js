@@ -3,8 +3,9 @@ import { api, requireLogin, getRole, getUsername, renderShell, wireLogout } from
 import { pageHint } from "../js/help.js";
 import { makeDescriptionExpandable } from "../js/description.js";
 import {
-  escapeHtml, compareNames, folderIndex, openEditDialog, openFolderDialog, openMoveDialog,
+  escapeHtml, compareNames, folderIndex, openEditDialog, openFolderDialog,
 } from "../js/organize.js";
+import { openTiffExportDialog } from "../js/tiff-export.js";
 
 await requireLogin();
 const role = getRole();
@@ -158,21 +159,40 @@ const thumbCache = new Map();
 
 const KIND_NAME = { volume: "CT volume", mesh: "mesh", pointcloud: "point cloud" };
 
-// The button that unpacks / packs a project, and the datasets listed under an unpacked one: each a link straight
-// to its viewer, with a small thumbnail when it has one.
-function unpackButton(v) {
-  if (v.asset_type !== "project" || !(v.datasets || []).length) return "";
-  const open = unpacked.has(v.id);
-  return `<button type="button" data-unpack="${v.id}" aria-expanded="${open}" title="${open ? "Hide" : "Show"} the datasets of this project">${open ? "\u25BE Pack" : "\u25B8 Unpack"} (${v.datasets.length})</button>`;
+// Unpacking a project shows its datasets: in the list as rows right under it (the chevron at the left of the row opens
+// and closes them), in the squares as small squares inside the project's own card. No words: the icon says it.
+const CHEVRON = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>`;
+const GRID_OPEN = `<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="0.8"/><rect x="9" y="2" width="5" height="5" rx="0.8"/><rect x="2" y="9" width="5" height="5" rx="0.8"/><rect x="9" y="9" width="5" height="5" rx="0.8"/></svg>`;
+const GRID_CLOSE = `<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1.2"/><path d="M6 6l4 4M10 6l-4 4"/></svg>`;
+
+const hasDatasets = (v) => v.asset_type === "project" && (v.datasets || []).length > 0;
+const isUnpacked = (v) => hasDatasets(v) && unpacked.has(v.id);
+const toggleLabel = (v) => `${isUnpacked(v) ? "Hide" : "Show"} the ${v.datasets.length} ${v.datasets.length === 1 ? "dataset" : "datasets"} of this project`;
+
+/** The chevron at the left of a list row (an empty slot of the same width for everything else, so rows line up). */
+function rowToggle(v) {
+  if (!hasDatasets(v)) return `<span class="unpack-toggle spacer" aria-hidden="true"></span>`;
+  const open = isUnpacked(v);
+  return `<button type="button" class="unpack-toggle${open ? " open" : ""}" data-unpack="${v.id}" aria-expanded="${open}" title="${toggleLabel(v)}" aria-label="${toggleLabel(v)}">${CHEVRON}</button>`;
 }
 
+/** The toggle at the bottom right of a project's card. */
+function cardToggle(v) {
+  if (!hasDatasets(v)) return "";
+  const open = isUnpacked(v);
+  return `<button type="button" class="card-toggle${open ? " open" : ""}" data-unpack="${v.id}" aria-expanded="${open}" title="${toggleLabel(v)}" aria-label="${toggleLabel(v)}">${open ? GRID_CLOSE : GRID_OPEN}</button>`;
+}
+
+const datasetTip = (d) => [d.title, KIND_NAME[d.type] || d.type, d.status !== "ready" ? d.status : ""].filter(Boolean).join(" \u00b7 ");
+
+/** The datasets of an unpacked project as rows under its list row: each a link straight to its viewer. */
 function renderChildren(v) {
-  if (v.asset_type !== "project" || !unpacked.has(v.id) || !(v.datasets || []).length) return "";
+  if (prefs.layout === "squares" || !isUnpacked(v)) return "";
   return `<div class="project-children" data-children-of="${v.id}">${v.datasets.map((d) => {
     const ready = d.status === "ready";
     const key = `${d.type}:${d.id}`;
     const cached = thumbCache.get(key);
-    return `<${ready ? "a" : "div"} class="child-row${ready ? "" : " not-ready"}"${ready ? ` href="/viewers/${d.type}.html?id=${d.id}"` : ""}>
+    return `<${ready ? "a" : "div"} class="child-row${ready ? "" : " not-ready"}"${ready ? ` href="/viewers/${d.type}.html?id=${d.id}" draggable="false"` : ""}>
       <span class="child-thumb" ${d.has_thumbnail ? `data-thumb="${key}"` : ""}>${cached ? `<img src="${cached}" alt="" />` : getSwatchText(d.type)}</span>
       <span class="child-title">${escapeHtml(d.title)}</span>
       <span class="dim child-kind">${KIND_NAME[d.type] || d.type}</span>
@@ -180,6 +200,28 @@ function renderChildren(v) {
     </${ready ? "a" : "div"}>`;
   }).join("")}</div>`;
 }
+
+/** The datasets of an unpacked project as small squares inside its card. */
+function renderMiniSquares(v) {
+  const n = v.datasets.length;
+  // as few columns as let all of them fit in the card without scrolling (the area is a little wider than tall)
+  const cols = n <= 2 ? 2 : n <= 6 ? 3 : n <= 12 ? 4 : n <= 15 ? 5 : 6;
+  return `<div class="card-children cols-${cols}" data-children-of="${v.id}">${v.datasets.map((d) => {
+    const ready = d.status === "ready";
+    const key = `${d.type}:${d.id}`;
+    const cached = thumbCache.get(key);
+    const tag = ready ? "a" : "div";
+    return `<${tag} class="mini${ready ? "" : " not-ready"}${d.has_thumbnail ? " with-thumb" : ""}"${ready ? ` href="/viewers/${d.type}.html?id=${d.id}" draggable="false"` : ""} title="${escapeHtml(datasetTip(d))}">
+      <span class="mini-thumb" ${d.has_thumbnail ? `data-thumb="${key}"` : ""}>${cached ? `<img src="${cached}" alt="" />` : getSwatchText(d.type)}</span>
+      <span class="mini-title">${escapeHtml(d.title)}</span>
+      ${d.status === "processing" ? `<span class="mini-state"><span class="mini-spinner"></span></span>` : d.status === "failed" ? `<span class="mini-state failed">!</span>` : ""}
+    </${tag}>`;
+  }).join("")}</div>`;
+}
+
+// A TIFF stack is offered here only for a volume shared on its own: a volume of a project the person can see gets
+// it in the project's list of datasets (project.html).
+const tiffOk = (v) => v.asset_type === "volume" && v.status === "ready" && v.project_id == null;
 
 function renderRow(v, { showPath = false } = {}) {
   const viewable = isViewable(v);
@@ -190,7 +232,8 @@ function renderRow(v, { showPath = false } = {}) {
   const path = showPath && v.folder_id != null ? state.idx.pathOf(v.folder_id) : "";
   const cached = thumbCache.get(`${v.asset_type}:${v.id}`);
   return `
-    <div class="asset-row" data-asset-row="${v.id}" data-kind="${v.asset_type}" draggable="true">
+    <div class="asset-row${viewable ? " openable" : ""}" data-asset-row="${v.id}" data-kind="${v.asset_type}" draggable="true">
+      ${rowToggle(v)}
       <div class="swatch" ${v.has_thumbnail ? `data-thumb="${v.asset_type}:${v.id}"` : ""}>${
         cached ? `<img src="${cached}" alt="" />` : swatch
       }</div>
@@ -212,9 +255,8 @@ function renderRow(v, { showPath = false } = {}) {
         ${latestLogLine(v)}
       </div>
       <div class="actions">
-        ${unpackButton(v)}
         ${viewable ? `<a href="${hrefOf(v)}"><button>Open</button></a>` : ""}
-        <button type="button" data-move="${v.id}" data-kind="${v.asset_type}" title="Put it into one of your own folders">Folder</button>
+        ${tiffOk(v) ? `<button type="button" data-tiff="${v.id}" title="Download all slices as TIFF files in a ZIP (choose the resolution)">TIFF stack</button>` : ""}
         ${isEditor ? `<button data-edit="${v.id}" data-kind="${v.asset_type}">Edit</button>` : ""}
         ${isEditor ? `<button data-manage="${v.id}" data-kind="${v.asset_type}">Manage</button>` : ""}
       </div>
@@ -229,15 +271,16 @@ function renderCard(v, { showPath = false } = {}) {
   const path = showPath && v.folder_id != null ? state.idx.pathOf(v.folder_id) : "";
   const kind = { project: "project", volume: "CT volume", mesh: "mesh", pointcloud: "point cloud" }[v.asset_type] || v.asset_type;
   const tip = [v.title, v.description, path ? `in ${path}` : "", (v.tags || []).join(", ")].filter(Boolean).join("\n");
+  const open = isUnpacked(v); // the card holds its datasets as small squares instead of its picture
+  const cls = ["asset-card", open ? "unpacked" : v.has_thumbnail ? "with-thumb" : "", hasDatasets(v) ? "has-toggle" : ""].filter(Boolean).join(" ");
   return `
-    <div class="asset-card${v.has_thumbnail ? " with-thumb" : ""}" data-asset-row="${v.id}" data-kind="${v.asset_type}" draggable="true" title="${escapeHtml(tip)}">
-      <div class="card-thumb" ${v.has_thumbnail ? `data-thumb="${v.asset_type}:${v.id}"` : ""}>${
+    <div class="${cls}" data-asset-row="${v.id}" data-kind="${v.asset_type}" draggable="true" title="${escapeHtml(tip)}">
+      ${open ? renderMiniSquares(v) : `<div class="card-thumb" ${v.has_thumbnail ? `data-thumb="${v.asset_type}:${v.id}"` : ""}>${
         cached ? `<img src="${cached}" alt="" />` : getSwatchText(v.asset_type)
-      }</div>
-      ${statusBadge(v) ? `<div class="card-badges">${statusBadge(v)}</div>` : ""}
+      }</div>`}
+      ${statusBadge(v) && !open ? `<div class="card-badges">${statusBadge(v)}</div>` : ""}
       <div class="card-actions">
-        ${unpackButton(v)}
-        <button type="button" data-move="${v.id}" data-kind="${v.asset_type}" title="Put it into one of your own folders">Folder</button>
+        ${tiffOk(v) ? `<button type="button" data-tiff="${v.id}" title="Download all slices as TIFF files in a ZIP (choose the resolution)">TIFF</button>` : ""}
         ${isEditor ? `<button type="button" data-edit="${v.id}" data-kind="${v.asset_type}">Edit</button>` : ""}
         ${isEditor ? `<button type="button" data-manage="${v.id}" data-kind="${v.asset_type}">Manage</button>` : ""}
       </div>
@@ -250,6 +293,7 @@ function renderCard(v, { showPath = false } = {}) {
         <div class="card-sub">${escapeHtml(kind)}${v.asset_type === "project" ? ` \u00b7 ${v.dataset_count}` : ""}${v.asset_type === "volume" && v.has_mesh ? " \u00b7 mesh" : ""}</div>
         ${latestLogLine(v)}
       </div>
+      ${cardToggle(v)}
     </div>`;
 }
 
@@ -282,6 +326,7 @@ function renderFolderCard(f, count, preview = []) {
 function renderFolderRow(f, count) {
   return `
     <div class="folder-row" data-folder-row="${f.id}" draggable="true">
+      <span class="unpack-toggle spacer" aria-hidden="true"></span>
       <div class="swatch" aria-hidden="true">\u{1F4C1}</div>
       <div class="meta">
         <div class="title"><a href="${folderHref(f.id)}" data-open-folder="${f.id}">${escapeHtml(f.name)}</a></div>
@@ -399,7 +444,7 @@ function render() {
     html += here.map((a) => item(a) + renderChildren(a)).join("");
     if (!subfolders.length && !here.length) {
       html += `<div class="empty-state">${state.folder == null ? "Nothing here." : "This folder is empty."}${
-        state.folder != null ? " Drag items onto the folder, or use Folder on an item to put it here." : ""}</div>`;
+        state.folder != null ? " Drag items onto the folder in the path above (or onto a folder in the list) to put them here." : ""}</div>`;
     }
   } else if (prefs.view === "by-type" && !searching) {
     for (const kind of Object.keys(TYPE_TITLES)) {
@@ -501,10 +546,10 @@ function wireList(listEl) {
       render();
     });
   });
-  listEl.querySelectorAll("[data-move]").forEach((btn) => {
+  listEl.querySelectorAll("[data-tiff]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const item = state.assets.find((a) => a.asset_type === btn.dataset.kind && a.id === Number(btn.dataset.move));
-      if (item) openMoveDialog({ api, itemType: item.asset_type, item, idx: state.idx, onSaved: load });
+      const item = state.assets.find((a) => a.asset_type === "volume" && a.id === Number(btn.dataset.tiff));
+      if (item) openTiffExportDialog(item);
     });
   });
   listEl.querySelectorAll("[data-edit]").forEach((btn) => {
@@ -574,6 +619,38 @@ function wireList(listEl) {
     });
   }
 }
+
+// The list layout: a click anywhere on a row opens it (a project its page, a dataset its viewer, a folder its
+// contents), as the title link would. Buttons, links, tags and the description keep their own clicks, selecting text
+// opens nothing, and Ctrl / Cmd / Shift or the middle button opens it in a new tab.
+function rowTarget(e) {
+  if (prefs.layout !== "list") return null;
+  if (e.target.closest("a, button, input, select, textarea, label, .desc-expandable, [data-tag]")) return null;
+  if (window.getSelection()?.toString()) return null;
+  const row = e.target.closest(".asset-row, .folder-row");
+  if (!row) return null;
+  if (row.dataset.folderRow) return { folder: Number(row.dataset.folderRow) };
+  const item = state.assets.find((a) => a.asset_type === row.dataset.kind && a.id === Number(row.dataset.assetRow));
+  return item && isViewable(item) ? { href: hrefOf(item) } : null;
+}
+const listRoot = document.getElementById("list");
+listRoot.addEventListener("click", (e) => {
+  if (e.button !== 0) return;
+  const t = rowTarget(e);
+  if (!t) return;
+  const newTab = e.ctrlKey || e.metaKey || e.shiftKey;
+  if (t.folder != null) {
+    if (newTab) window.open(folderHref(t.folder), "_blank", "noopener"); else openFolder(t.folder);
+  } else if (newTab) window.open(t.href, "_blank", "noopener");
+  else window.location.href = t.href;
+});
+listRoot.addEventListener("auxclick", (e) => {
+  if (e.button !== 1) return;
+  const t = rowTarget(e);
+  if (!t) return;
+  e.preventDefault();
+  window.open(t.folder != null ? folderHref(t.folder) : t.href, "_blank", "noopener");
+});
 
 document.getElementById("search").addEventListener("input", (e) => { state.search = e.target.value; render(); });
 for (const [id, key] of [["f-type", "type"], ["f-sort", "sort"], ["f-view", "view"]]) {

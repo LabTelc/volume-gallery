@@ -83,8 +83,8 @@ function overview(role, branding) {
       <li><strong>MSH</strong>: a 3D mesh model.</li>
       <li><strong>PTS</strong>: a point cloud.</li>
     </ul>
-    <p>Click a title or <strong>Open</strong> to view an item. ${empty}</p>
-    <p>Above the list you can <strong>search</strong> (title, description, slug and tags), show only one kind of item, and <strong>sort</strong> by newest, oldest, name, type or status. <strong>Organise</strong> chooses how the list is laid out: <em>Folders</em> (the default) shows one folder at a time with a path above it, <em>Flat list</em> shows everything in one list, and <em>Grouped by type</em> separates volumes, meshes and point clouds. <strong>Layout</strong> switches between <em>List</em> (rows with a description and tags) and <em>Squares</em> (a card per item with its thumbnail, filling the width of the page; the title is the link, and Report, Edit and Manage appear when you point at a card). A search always looks through every folder. Click a tag on an item, or in the tag bar, to show only the items that have it; click it again to undo. Your choices are remembered in this browser.</p>
+    <p>Click a title or <strong>Open</strong> to view an item; in the <em>List</em> layout a click anywhere on its row does the same (Ctrl or \u2318 opens it in a new tab). ${empty}</p>
+    <p>Above the list you can <strong>search</strong> (title, description, slug and tags), show only one kind of item, and <strong>sort</strong> by newest, oldest, name, type or status. <strong>Organise</strong> chooses how the list is laid out: <em>Folders</em> (the default) shows one folder at a time with a path above it, <em>Flat list</em> shows everything in one list, and <em>Grouped by type</em> separates volumes, meshes and point clouds. <strong>Layout</strong> switches between <em>List</em> (rows with a description and tags) and <em>Squares</em> (a card per item with its thumbnail, filling the width of the page; the title is the link, and Edit and Manage appear when you point at a card). A project\u2019s datasets can be shown without opening it: in the list, the arrow at the left of its row lists them under it; in the squares, the button at the bottom right of its card shows them as small squares inside the card (press it again to see the project\u2019s picture). Each opens its viewer. A search always looks through every folder. Click a tag on an item, or in the tag bar, to show only the items that have it; click it again to undo. Your choices are remembered in this browser.</p>
     <p>An item that is still being prepared shows a <em>processing</em> badge and cannot be opened until it is done. The list updates by itself. A <em>failed</em> item shows the reason in red${role === "reader" ? "; ask an editor to upload it again" : ""}.</p>`;
 }
 
@@ -218,7 +218,7 @@ function processingHelp(role) {
     : " You see the tasks of the volumes you can see.";
   return `<p><strong>Processing</strong> in the side menu lists work the server does on volumes in the background. For now that is making a <strong>TIFF stack</strong>.</p>
     <ul>
-      <li>On a volume\u2019s report page, choose <strong>Download as TIFF stack</strong> and pick the quality. Level 0 is the full resolution; each level after it halves every side of the volume, so the stack is about eight times smaller. The sizes are shown before you ask.</li>
+      <li>Press <strong>TIFF stack</strong> next to the volume in its project\u2019s list of datasets (or, for a volume shared with you on its own, on its row or card in the gallery) and pick the quality. Level 0 is the full resolution; each level after it halves every side of the volume, so the stack is about eight times smaller. The sizes are shown before you ask.</li>
       <li>The server decodes the volume into one TIFF file per slice, packs them into a ZIP and keeps it for a limited time (set by the administrator, a day unless changed). A big volume takes a while: leave the page, the task goes on, and the Processing page shows its progress.</li>
       <li>When the task is <strong>ready</strong>, press <strong>Download</strong>. After the retention time the result is deleted and the task shows as expired; ask for it again if you still need it. Asking for a stack that is already made or being made gives you that one.</li>
       <li>The ZIP also holds <code>metadata.json</code> with the dimensions, data type and voxel size. The voxel size is in the TIFF files too, when the volume\u2019s unit is a length.${edit}</li>
@@ -334,7 +334,7 @@ const PAGE_HINTS = {
   gallery: {
     topic: "overview",
     text: (role) => role === "reader"
-      ? "The projects shared with you, and datasets shared with you on their own. Search, sort or filter by tag; click a title or Open to view one. Folder puts an item into one of your own folders (only you see them)."
+      ? "The projects shared with you, and datasets shared with you on their own. Search, sort or filter by tag; click a title or Open to view one; the arrow (or, in the squares, the button at the bottom of a card) shows a project\u2019s datasets. Drag an item onto a folder to put it into one of your own folders (only you see them)."
       : "Every project. A project holds a report, attachments and datasets (volumes, meshes, point clouds). Search, sort and filter by tag; organise them in your own folders (only you see them); click a title or Open to view one, Edit to rename it or change its description and tags, Manage for its thumbnail, access and share links. Items still processing update by themselves.",
   },
   upload: {
@@ -359,7 +359,7 @@ const PAGE_HINTS = {
     topic: "reports",
     text: (role) => role === "reader"
       ? "The datasets of this project, what the editors wrote about it, and the files attached to it."
-      : "Edit report writes the text (markdown, images, LaTeX formulas); Attach files adds any files to the project; Add dataset puts a volume, mesh or point cloud into it.",
+      : "Edit report writes the text (markdown, images, LaTeX formulas); Manage, next to it, opens the project's thumbnail, access and share links; TIFF stack beside a volume asks for its slices as TIFF files; Attach files adds any files to the project; Add dataset puts a volume, mesh or point cloud into it.",
   },
   account: {
     topic: "account",

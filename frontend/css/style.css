@@ -923,6 +923,8 @@ button.tag-chip.active { border-color: var(--accent); color: var(--accent); }
 .folder-row .actions { display: flex; gap: 0.5em; flex-shrink: 0; }
 .drop-target { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--row-hover); }
 .asset-row[draggable="true"], .folder-row[draggable="true"] { cursor: grab; }
+/* the whole row opens the item (pages/index.js); it can still be dragged onto a folder */
+#list:not(.gallery-grid) .asset-row.openable, #list:not(.gallery-grid) .folder-row { cursor: pointer; }
 .dragging { opacity: 0.45; }
 
 .group-head {
@@ -1262,10 +1264,12 @@ td { vertical-align: middle; }
 .project-datasets { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.9em 1.1em; }
 .project-datasets h2 { margin: 0 0 0.5em; }
 .dataset-list { display: flex; flex-direction: column; }
-.dataset-row { display: flex; align-items: center; gap: 0.8em; padding: 0.4em 0.3em; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+.dataset-row { display: flex; align-items: center; gap: 0.6em; border-top: 1px solid var(--line); }
 .dataset-row:first-child { border-top: none; }
-a.dataset-row:hover { background: var(--row-hover); }
-.dataset-row.not-ready { opacity: 0.6; }
+.dataset-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.8em; padding: 0.4em 0.3em; color: inherit; text-decoration: none; }
+a.dataset-link:hover { background: var(--row-hover); }
+.dataset-row.not-ready .dataset-link { opacity: 0.6; }
+.dataset-action { flex: 0 0 auto; font-size: 0.85em; padding: 0.25em 0.7em; }
 .dataset-thumb { flex: 0 0 auto; width: 44px; height: 44px; border-radius: var(--radius); background: var(--panel-raised); border: 1px solid var(--line);
   display: flex; align-items: center; justify-content: center; font-size: 0.7em; font-family: var(--mono); color: var(--text-dim); overflow: hidden; }
 .dataset-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -1276,8 +1280,61 @@ a.dataset-row:hover { background: var(--row-hover); }
 .report-sheet .sheet-title { font-size: 0.8em; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); }
 .attachments-block { margin-top: 2em; padding-top: 1em; border-top: 1px solid var(--line); }
 
-/* --- gallery: the datasets of an unpacked project, under its row / card --- */
-.project-children { margin: -0.3em 0 0.7em 1.4em; padding-left: 0.8em; border-left: 2px solid var(--accent-dim); }
+/* --- gallery: unpacking a project. In the list a chevron at the left of the row opens its datasets as rows under
+   it; in the squares the project's card holds them as small squares. --- */
+.unpack-toggle {
+  flex: 0 0 auto; width: 26px; height: 26px; padding: 0; margin-right: -0.4em;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: none; border: 1px solid transparent; border-radius: var(--radius); color: var(--text-dim);
+}
+.unpack-toggle:hover { color: var(--accent); border-color: var(--line); background: var(--panel); }
+.unpack-toggle svg { transition: transform 0.15s; }
+.unpack-toggle.open { color: var(--accent); }
+.unpack-toggle.open svg { transform: rotate(90deg); }
+.unpack-toggle.spacer { visibility: hidden; }
+.project-children { margin: -0.3em 0 0.7em calc(26px + 0.6em + 24px); padding-left: 0.8em; border-left: 2px solid var(--accent-dim); }
+@media (max-width: 800px) { .project-children { margin-left: calc(26px + 0.4em); } }
+
+.card-toggle {
+  position: absolute; right: 0.5em; bottom: 0.55em; z-index: 2; width: 30px; height: 30px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text-dim);
+}
+.card-toggle:hover, .card-toggle.open { color: var(--accent); border-color: var(--accent-dim); }
+.asset-card.has-toggle .card-info { padding-right: calc(30px + 1em); }
+.asset-card.unpacked { background: var(--panel); border-color: var(--accent-dim); }
+.card-children {
+  position: absolute; top: 0.5em; left: 0.5em; right: 0.5em; bottom: 3.3em; z-index: 2;
+  display: grid; gap: 0.35em; align-content: start; overflow-y: auto;
+}
+.card-children.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.card-children.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.card-children.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.card-children.cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.card-children.cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.card-children .mini {
+  position: relative; height: 0; padding-bottom: 100%; min-width: 0; overflow: hidden; display: block;   /* a square */
+  border: 1px solid var(--line); border-radius: calc(var(--radius) * 0.8); color: inherit; text-decoration: none;
+  background: linear-gradient(135deg, var(--swatch-a), var(--swatch-b));
+}
+.card-children a.mini:hover, .card-children a.mini:focus-visible { border-color: var(--accent); outline: none; }
+.card-children .mini.not-ready { opacity: 0.6; }
+.mini-thumb {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-family: var(--mono); font-size: 0.72em; color: var(--text-dim);
+}
+.mini-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mini-title {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 0.15em 0.35em; font-size: 0.68em; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: linear-gradient(to top, var(--panel), transparent);
+}
+.mini.with-thumb .mini-title { color: #fff; background: linear-gradient(to top, rgba(0, 0, 0, 0.8), rgba(0, 0, 0, 0)); }
+.card-children:is(.cols-4, .cols-5, .cols-6) .mini-title { display: none; }   /* too small to read: the name is in the tooltip */
+.mini-state {
+  position: absolute; top: 0.2em; right: 0.2em; min-width: 1.2em; height: 1.2em; padding: 0 0.2em; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center; background: var(--panel); font-size: 0.7em; font-weight: 700;
+}
+.mini-state.failed { color: var(--danger); }
 .child-row { display: flex; align-items: center; gap: 0.7em; padding: 0.3em 0.4em; color: inherit; text-decoration: none; border-radius: var(--radius); }
 a.child-row:hover { background: var(--row-hover); }
 .child-row.not-ready { opacity: 0.6; }

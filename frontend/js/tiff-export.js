@@ -1,7 +1,7 @@
 // "Download as TIFF stack": a dialog to choose the quality (the resolution level the stack is made of) and ask the
 // server for it. The stack is not made in the browser: the server decodes the volume's bricks into TIFF slices, packs
 // them into a ZIP and keeps it for a while; the Processing page shows it and offers the download when it is ready.
-// Used by the report page and the viewer.
+// Used by the project page (beside each volume) and the gallery (a volume shared on its own).
 import { api, escapeHtml, formatBytes } from "./api.js";
 import { openModal } from "./organize.js";
 import { levelLabel, formatVoxelSize, pickDefaultLevel } from "./task-format.js";
