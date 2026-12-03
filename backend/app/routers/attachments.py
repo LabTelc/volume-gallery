@@ -7,12 +7,15 @@ PATCH  /api/projects/{id}/attachments/{aid}                rename it or change i
 DELETE /api/projects/{id}/attachments/{aid}                remove it (editor)
 GET    /api/projects/{id}/attachments/{aid}/download-url   a short-lived link; the file itself is at
 GET    /api/projects/{id}/attachment-file/{token}/{aid}
+GET    /api/projects/{id}/attachments/{aid}/preview-url    the same for showing the file in the browser (only for the types
+GET    /api/projects/{id}/attachment-preview/{token}/{aid} that AttachmentRead.preview names; 415 for the others)
 GET    /api/projects/{id}/attachments-zip-url              a short-lived link to all the files in one ZIP; the ZIP itself is at
 GET    /api/projects/{id}/attachments-zip/{token}          (made while it is sent: nothing is kept, the download starts at once)
 
 The files are kept in <projects>/<slug>/attachments/<id>__<name>: they go with the project when it is deleted and
 count in its disk usage. Downloads follow the project's rules (like a mesh): whoever can see the project may take
-them, a share link only when it allows downloads. They are always sent as a download, never opened by the browser.
+them, a share link only when it allows downloads. They are sent as a download, never opened by the browser, except for the preview of a few harmless types
+(images, PDF, text, audio, video): see downloads.file_preview.
 """
 import re
 import time
@@ -28,7 +31,7 @@ from .. import audit, workdir
 from ..config import settings
 from ..database import get_session
 from ..deps import get_current_user, require_editor
-from ..downloads import content_disposition, file_download
+from ..downloads import content_disposition, file_download, file_preview, preview_type
 from ..models import Project, ProjectAttachment, User
 from ..schemas import AttachmentRead, AttachmentUpdate, FileAccessUrl
 from ..security import create_file_token
@@ -57,6 +60,7 @@ def _read(att: ProjectAttachment, names: dict) -> AttachmentRead:
         id=att.id, filename=att.filename, size=att.size, content_type=att.content_type or "",
         description=att.description or "", created_at=created.isoformat() if created else "",
         created_by_name=names.get(att.created_by),
+        preview=(preview_type(att.filename) or ("",))[0],
     )
 
 
@@ -180,6 +184,38 @@ def attachment_file(project_id: int, token: str, attachment_id: int, session: Se
     return file_download(attachments_dir(project.slug) / att.stored_name,
                          (project.slug, ATTACHMENTS_DIR, att.stored_name), att.filename,
                          prefix=settings.PROJECT_ACCEL_PREFIX)
+
+
+_PREVIEW_KIND = "project-attachment-preview"   # a token for a download does not open the preview, nor the other way round
+
+
+@router.get("/{project_id}/attachments/{attachment_id}/preview-url", response_model=FileAccessUrl)
+def attachment_preview_url(
+    project_id: int, attachment_id: int,
+    session: Session = Depends(get_session), user: User = Depends(get_current_user),
+):
+    visible_project(session, user, project_id)
+    att = _get(session, project_id, attachment_id)
+    _require_download(user)   # seeing the content is as good as taking it
+    if preview_type(att.filename) is None:
+        raise HTTPException(status_code=415, detail="This kind of file cannot be previewed")
+    token = create_file_token(subject=user.username, user=user, asset_id=project_id, kind=_PREVIEW_KIND)
+    return FileAccessUrl(
+        url=f"/api/projects/{project_id}/attachment-preview/{token}/{attachment_id}",
+        expires_in_minutes=settings.FILE_TOKEN_EXPIRE_MINUTES,
+    )
+
+
+@router.get("/{project_id}/attachment-preview/{token}/{attachment_id}")
+def attachment_preview(project_id: int, token: str, attachment_id: int, session: Session = Depends(get_session)):
+    _check_file_token(token, project_id, _PREVIEW_KIND)
+    att = _get(session, project_id, attachment_id)
+    project = session.get(Project, project_id)
+    if project is None or not att.stored_name:
+        raise HTTPException(status_code=404, detail="Not found")
+    return file_preview(attachments_dir(project.slug) / att.stored_name,
+                        (project.slug, ATTACHMENTS_DIR, att.stored_name), att.filename,
+                        prefix=settings.PROJECT_ACCEL_PREFIX)
 
 
 # ---------------------------------------------------------------------------------------------- all files as a ZIP

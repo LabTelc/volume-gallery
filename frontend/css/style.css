@@ -1082,6 +1082,13 @@ button.tag-chip.active { border-color: var(--accent); color: var(--accent); }
 .attach-main { flex: 1 1 auto; min-width: 0; }
 .attach-name { font-weight: 600; overflow-wrap: anywhere; }
 .attach-row .actions { display: flex; gap: 0.5em; flex-shrink: 0; }
+.preview-modal { width: min(1000px, calc(100vw - 2em)); max-height: calc(100vh - 2em); display: flex; flex-direction: column; }
+.preview-head { display: flex; align-items: center; justify-content: space-between; gap: 1em; margin-bottom: 0.8em; }
+.preview-title { overflow-wrap: anywhere; }
+.preview-stage { overflow: auto; min-height: 0; display: flex; justify-content: center; }
+.preview-stage img, .preview-stage video { max-width: 100%; max-height: calc(100vh - 9em); object-fit: contain; }
+.preview-stage audio { width: 100%; }
+.preview-stage pre { margin: 0; width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85em; }
 .attach-add { display: flex; align-items: center; flex-wrap: wrap; gap: 0.8em; margin-top: 0.9em; }
 @media (max-width: 1000px) {
   .attach-row { flex-wrap: wrap; }

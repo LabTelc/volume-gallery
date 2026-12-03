@@ -902,6 +902,10 @@ export const api = {
         return request(`/api/projects/${projectId}/attachments/${attachmentId}/download-url`);
     },
     // All the files of a project in one ZIP (made while it downloads): resolves with {url} for startDownload()
+    // A short-lived link to show the file in the browser (only when the attachment's `preview` is not empty).
+    attachmentPreviewUrl(projectId, attachmentId) {
+        return request(`/api/projects/${projectId}/attachments/${attachmentId}/preview-url`);
+    },
     attachmentsZipAccessUrl(projectId) {
         return request(`/api/projects/${projectId}/attachments-zip-url`);
     },

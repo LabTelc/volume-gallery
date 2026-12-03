@@ -667,6 +667,7 @@ class AttachmentRead(BaseModel):
     description: str = ""
     created_at: str
     created_by_name: Optional[str] = None
+    preview: str = ""   # image, pdf, audio, video or text when the browser may show the file ("" = download only)
 
 
 class AttachmentUpdate(BaseModel):

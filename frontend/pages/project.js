@@ -3,7 +3,7 @@
 // Everybody who can see the PROJECT reads it (somebody who was given just one dataset never gets here); editors and
 // administrators edit the text, manage the attachments and add datasets.
 import {
-  api, requireLogin, getRole, getUsername, renderShell, wireLogout, escapeHtml, formatBytes, startDownload,
+  api, requireLogin, getRole, getUsername, renderShell, wireLogout, escapeHtml, formatBytes, startDownload, safeUrl,
 } from "../js/api.js";
 import { pageHint } from "../js/help.js";
 import { renderMarkdown } from "../js/report-markdown.js";
@@ -685,6 +685,7 @@ function renderAttachments() {
         <div class="dim">${formatBytes(a.size)} \u00b7 ${escapeHtml(new Date(a.created_at).toLocaleDateString())}${a.description ? ` \u00b7 ${escapeHtml(a.description)}` : ""}</div>
       </div>
       <div class="actions">
+        ${a.preview ? `<button type="button" data-preview="${a.id}" ${canTake ? "" : 'disabled title="This share link does not allow downloads"'}>Preview</button>` : ""}
         <button type="button" data-get="${a.id}" ${canTake ? "" : 'disabled title="This share link does not allow downloads"'}>Download</button>
         ${isEditor ? `<button type="button" data-describe="${a.id}">Edit details</button><button type="button" data-drop="${a.id}">Delete</button>` : ""}
       </div>
@@ -736,6 +737,17 @@ $("attachments-section").addEventListener("click", async (e) => {
     setTimeout(() => { zip.disabled = !state.report.can_download; }, 3000);
     return;
   }
+  const preview = e.target.closest("[data-preview]");
+  if (preview) {
+    preview.disabled = true;
+    try {
+      await openPreview(state.report.attachments.find((a) => a.id === Number(preview.dataset.preview)));
+    } catch (err) {
+      showError(err.message);
+    }
+    preview.disabled = !state.report.can_download;
+    return;
+  }
   const get = e.target.closest("[data-get]");
   const describe = e.target.closest("[data-describe]");
   const drop = e.target.closest("[data-drop]");
@@ -763,6 +775,52 @@ $("attachments-section").addEventListener("click", async (e) => {
     if (get) get.disabled = false;
   }
 });
+
+// Shows an attachment without downloading it: images, audio, video and text in a dialog, a PDF in a new tab
+// (the page may not be framed, so the browser's own PDF viewer gets a tab of its own).
+const PREVIEW_TEXT_LIMIT = 256 * 1024;
+
+async function openPreview(att) {
+  if (!att || !att.preview) return;
+  const access = await api.attachmentPreviewUrl(projectId, att.id);
+  const url = safeUrl(access && access.url);
+  if (!url) throw new Error("The server returned an invalid preview link.");
+  if (att.preview === "pdf") {
+    window.open(url, "_blank", "noopener");
+    return;
+  }
+  let body;
+  if (att.preview === "image") {
+    body = Object.assign(document.createElement("img"), {src: url, alt: att.filename});
+  } else if (att.preview === "audio" || att.preview === "video") {
+    body = Object.assign(document.createElement(att.preview), {src: url, controls: true});
+  } else {
+    const res = await fetch(url, {credentials: "same-origin", headers: {Range: `bytes=0-${PREVIEW_TEXT_LIMIT - 1}`}});
+    if (!res.ok) throw new Error(`Could not load the file (${res.status})`);
+    const text = await res.text();
+    body = document.createElement("pre");
+    body.textContent = text.slice(0, PREVIEW_TEXT_LIMIT) + (res.status === 206 || text.length > PREVIEW_TEXT_LIMIT ? "\n\n\u2026 (only the start of the file is shown)" : "");
+  }
+  body.classList.add("preview-body");
+
+  const backdrop = document.createElement("div");
+  backdrop.className = "modal-backdrop";
+  backdrop.innerHTML = `<div class="modal preview-modal" role="dialog" aria-modal="true" aria-label="Preview">
+    <div class="preview-head"><strong class="preview-title"></strong><button type="button" class="preview-close">Close</button></div>
+    <div class="preview-stage"></div></div>`;
+  backdrop.querySelector(".preview-title").textContent = att.filename;
+  backdrop.querySelector(".preview-stage").append(body);
+  const close = () => {
+    document.removeEventListener("keydown", onKey);
+    backdrop.remove();   // (also stops audio and video)
+  };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(); });
+  backdrop.querySelector(".preview-close").addEventListener("click", close);
+  document.addEventListener("keydown", onKey);
+  document.body.append(backdrop);
+  backdrop.querySelector(".preview-close").focus();
+}
 
 async function reloadAttachments() {
   state.report.attachments = await api.listAttachments(projectId);

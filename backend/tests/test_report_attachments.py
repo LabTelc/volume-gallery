@@ -290,6 +290,39 @@ class TestAttachments:
         assert not [k for k in labels if k == "Other files"]
 
 
+class TestAttachmentPreview:
+    def _preview(self, client, auth, user, project, att):
+        link = client.get(f"/api/projects/{project.id}/attachments/{att['id']}/preview-url", headers=auth(user))
+        return link, (client.get(link.json()["url"]) if link.status_code == 200 else None)
+
+    def test_a_safe_type_is_shown_inline_under_the_type_the_server_picks(self, client, make_project, editor, auth):
+        project = make_project()
+        img = attach(client, auth(editor), project.id, "pic.png", png()).json()
+        txt = attach(client, auth(editor), project.id, "notes.txt", b"hello").json()
+        assert (img["preview"], txt["preview"]) == ("image", "text")
+        _, res = self._preview(client, auth, editor, project, img)
+        assert res.status_code == 200 and res.headers["content-type"] == "image/png"
+        assert res.headers["content-disposition"].startswith("inline;")
+        assert res.headers["x-content-type-options"] == "nosniff" and "sandbox" in res.headers["content-security-policy"]
+        _, res = self._preview(client, auth, editor, project, txt)
+        assert res.headers["content-type"].startswith("text/plain") and res.content == b"hello"
+
+    def test_script_carrying_and_unknown_types_are_not_previewed(self, client, make_project, editor, auth):
+        project = make_project()
+        for name in ("page.html", "drawing.svg", "data.bin", "noext"):
+            att = attach(client, auth(editor), project.id, name, b"<script>alert(1)</script>").json()
+            assert att["preview"] == ""
+            link, _ = self._preview(client, auth, editor, project, att)
+            assert link.status_code == 415
+
+    def test_a_download_link_does_not_open_the_preview(self, client, make_project, editor, auth):
+        project = make_project()
+        att = attach(client, auth(editor), project.id, "notes.txt").json()
+        url = client.get(f"/api/projects/{project.id}/attachments/{att['id']}/download-url", headers=auth(editor)).json()["url"]
+        token = url.split("/")[-2]
+        assert client.get(f"/api/projects/{project.id}/attachment-preview/{token}/{att['id']}").status_code in (401, 403)
+
+
 class TestAttachmentsZip:
     def zip_of(self, client, headers, project):
         link = client.get(f"/api/projects/{project.id}/attachments-zip-url", headers=headers)
