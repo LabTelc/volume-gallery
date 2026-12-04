@@ -17,6 +17,13 @@ export function formatVoxelSize(size, unit) {
   return (same ? num(size[0]) : size.slice(0, 3).map(num).join(" \u00d7 ")) + u;
 }
 
+/** "isotropic voxel size 10 \u00b5m" (all three sides equal) or "voxel size 10 \u00d7 10 \u00d7 20 \u00b5m"; "" without a size. */
+export function describeVoxelSize(size, unit) {
+  const text = formatVoxelSize(size, unit);
+  if (!text) return "";
+  return `${size[0] === size[1] && size[1] === size[2] ? "isotropic voxel size" : "voxel size"} ${text}`;
+}
+
 /** The level a person most likely wants: the finest whose stack is at most `limit` bytes and may be requested;
  *  when none is, the coarsest that may be. null when nothing may be requested. */
 export function pickDefaultLevel(levels, limit = 1024 ** 3) {

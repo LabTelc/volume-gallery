@@ -1300,6 +1300,19 @@ td { vertical-align: middle; }
 .dataset-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.8em; padding: 0.4em 0.3em; color: inherit; text-decoration: none; }
 a.dataset-link:hover { background: var(--row-hover); }
 .dataset-row.not-ready .dataset-link { opacity: 0.6; }
+.dataset-kind .status-badge {
+  display: inline-flex; align-items: center; gap: 0.4em; margin-left: 0.6em;
+  font-size: 0.9em; font-family: var(--mono); padding: 0.15em 0.55em;
+  border-radius: var(--radius); border: 1px solid var(--line);
+}
+.dataset-kind .status-badge.processing { color: var(--accent); border-color: var(--accent-dim); }
+.dataset-kind .status-badge.failed { color: var(--danger); border-color: var(--danger); }
+.dataset-kind .status-badge .mini-spinner {
+  width: 9px; height: 9px; border-radius: 50%;
+  border: 1.5px solid rgba(232, 163, 61, 0.3); border-top-color: var(--accent);
+  animation: vg-spin-badge 0.7s linear infinite;
+}
+@keyframes vg-spin-badge { to { transform: rotate(360deg); } }
 .dataset-action { flex: 0 0 auto; font-size: 0.85em; padding: 0.25em 0.7em; }
 .dataset-thumb { flex: 0 0 auto; width: 44px; height: 44px; border-radius: var(--radius); background: var(--panel-raised); border: 1px solid var(--line);
   display: flex; align-items: center; justify-content: center; font-size: 0.7em; font-family: var(--mono); color: var(--text-dim); overflow: hidden; }

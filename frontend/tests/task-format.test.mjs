@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { levelLabel, formatVoxelSize, pickDefaultLevel, timeLeft, taskPercent, taskTitle, lastLogMessage } from "../js/task-format.js";
+import { levelLabel, formatVoxelSize, describeVoxelSize, pickDefaultLevel, timeLeft, taskPercent, taskTitle, lastLogMessage } from "../js/task-format.js";
 
 test("level labels", () => {
   assert.equal(levelLabel(0), "Full resolution");
@@ -51,4 +51,10 @@ test("titles and failure reasons", () => {
   assert.equal(taskTitle({ kind: "something_new", params: {} }), "something_new");
   assert.equal(lastLogMessage({ status_log: ["12:00:01  Queued", "12:00:09  Failed: no space"] }), "Failed: no space");
   assert.equal(lastLogMessage({ status_log: [] }), "");
+});
+
+test("describeVoxelSize says whether the voxel is isotropic", () => {
+  assert.equal(describeVoxelSize([10, 10, 10], "um"), "isotropic voxel size 10 \u00b5m");
+  assert.equal(describeVoxelSize([10, 10, 20], "um"), "voxel size 10 \u00d7 10 \u00d7 20 \u00b5m");
+  assert.equal(describeVoxelSize(null, "um"), "");
 });

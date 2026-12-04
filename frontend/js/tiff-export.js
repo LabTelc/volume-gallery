@@ -4,7 +4,7 @@
 // Used by the project page (beside each volume) and the gallery (a volume shared on its own).
 import { api, escapeHtml, formatBytes } from "./api.js";
 import { openModal } from "./organize.js";
-import { levelLabel, formatVoxelSize, pickDefaultLevel } from "./task-format.js";
+import { levelLabel, describeVoxelSize, pickDefaultLevel } from "./task-format.js";
 
 const STATE_NOTE = { queued: "waiting to be prepared", running: "being prepared", ready: "already prepared" };
 
@@ -42,7 +42,7 @@ export async function openTiffExportDialog(volume) {
         <input type="radio" name="tiff-level" value="${l.level}" ${l.allowed ? "" : "disabled"} ${l.level === chosen ? "checked" : ""} />
         <span class="tiff-level-main">
           <strong>${levelLabel(l.level)}</strong>
-          <span class="dim">${w} \u00d7 ${h} voxels, ${d} slices${l.voxel_size ? ` \u00b7 voxel ${escapeHtml(formatVoxelSize(l.voxel_size, options.unit))}` : ""}</span>
+          <span class="dim">${w} \u00d7 ${h} voxels, ${d} slices${l.voxel_size ? ` \u00b7 ${escapeHtml(describeVoxelSize(l.voxel_size, options.unit))}` : ""}</span>
         </span>
         <span class="tiff-level-size">${formatBytes(l.bytes)}${note ? `<span class="dim"> \u00b7 ${escapeHtml(note)}</span>` : ""}</span>
       </label>`;

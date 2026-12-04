@@ -109,23 +109,32 @@ document.getElementById("shell").innerHTML = `
         </div>
 
         <div class="field" id="tiff-spacing-field">
-          <label>Voxel size (\u00b5m)</label>
-          <label class="cd-toggle" style="margin-bottom:0.5rem"><input type="checkbox" id="spacing_same" checked> Same in X, Y and Z</label>
-          <div id="spacing-grid" style="display:grid; grid-template-columns:1fr; gap:0.75rem;">
-            <div>
-              <label for="spacing_x" id="spacing_x_label" style="font-size:0.8rem; opacity:0.8;">Voxel size (\u00b5m)</label>
-              <input id="spacing_x" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" />
+          <div class="spacing-head">
+            <label for="spacing_x">Voxel size</label>
+            <label class="switch" title="On: one voxel size for X, Y and Z. Off: a size for each axis (e.g. a different slice thickness)">
+              <input type="checkbox" id="spacing_same" role="switch" checked>
+              <span class="switch-track" aria-hidden="true"></span>
+              <span>Isotropic</span>
+            </label>
+          </div>
+          <div id="spacing-grid" class="spacing-grid">
+            <div class="spacing-axis">
+              <span class="spacing-axis-name" id="spacing_x_label" aria-hidden="true"></span>
+              <input id="spacing_x" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" aria-describedby="spacing-hint" />
+              <span class="spacing-unit">\u00b5m</span>
             </div>
-            <div id="spacing_y_wrap" hidden>
-              <label for="spacing_y" style="font-size:0.8rem; opacity:0.8;">Y (\u00b5m)</label>
-              <input id="spacing_y" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" />
+            <div class="spacing-axis" id="spacing_y_wrap" hidden>
+              <span class="spacing-axis-name">Y</span>
+              <input id="spacing_y" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" aria-label="Voxel size Y" />
+              <span class="spacing-unit">\u00b5m</span>
             </div>
-            <div id="spacing_z_wrap" hidden>
-              <label for="spacing_z" style="font-size:0.8rem; opacity:0.8;">Z (\u00b5m)</label>
-              <input id="spacing_z" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" />
+            <div class="spacing-axis" id="spacing_z_wrap" hidden>
+              <span class="spacing-axis-name">Z</span>
+              <input id="spacing_z" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" aria-label="Voxel size Z" />
+              <span class="spacing-unit">\u00b5m</span>
             </div>
           </div>
-          <div class="field-hint">Physical voxel size in micrometers (\u00b5m). Untick \u201cSame in X, Y and Z\u201d when they differ, e.g. for the slice thickness (Z).</div>
+          <div class="field-hint" id="spacing-hint"></div>
         </div>
       </div>
 
@@ -392,15 +401,19 @@ let slugEdited = false;
 slugInput.addEventListener("input", () => { slugEdited = slugInput.value.trim() !== ""; });
 titleInput.addEventListener("input", () => { if (!slugEdited) slugInput.value = slugify(titleInput.value); });
 
-// ---- voxel size: one value for all three axes unless the person unticks the box
+// ---- voxel size: isotropic (one value for all three axes) unless the switch is turned off
 const spacingSame = document.getElementById("spacing_same");
 function syncSpacing() {
-    const same = spacingSame.checked;
-    document.getElementById("spacing_y_wrap").hidden = same;
-    document.getElementById("spacing_z_wrap").hidden = same;
-    document.getElementById("spacing-grid").style.gridTemplateColumns = same ? "1fr" : "repeat(3, 1fr)";
-    document.getElementById("spacing_x_label").textContent = same ? "Voxel size (\u00b5m)" : "X (\u00b5m)";
-    if (same) { spacingInputs[1].value = spacingInputs[0].value; spacingInputs[2].value = spacingInputs[0].value; }
+    const iso = spacingSame.checked;
+    document.getElementById("spacing_y_wrap").hidden = iso;
+    document.getElementById("spacing_z_wrap").hidden = iso;
+    document.getElementById("spacing-grid").classList.toggle("per-axis", !iso);
+    document.getElementById("spacing_x_label").textContent = iso ? "" : "X";
+    spacingInputs[0].setAttribute("aria-label", iso ? "Voxel size (X, Y and Z)" : "Voxel size X");
+    document.getElementById("spacing-hint").textContent = iso
+        ? "Physical size of one voxel, the same along X, Y and Z. Turn off \u201cIsotropic\u201d when they differ, e.g. for the slice thickness (Z)."
+        : "Physical size of one voxel along each axis.";
+    if (iso) { spacingInputs[1].value = spacingInputs[0].value; spacingInputs[2].value = spacingInputs[0].value; }
 }
 spacingSame.addEventListener("change", syncSpacing);
 spacingInputs[0].addEventListener("input", () => { if (spacingSame.checked) syncSpacing(); });

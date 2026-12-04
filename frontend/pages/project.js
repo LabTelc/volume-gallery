@@ -124,6 +124,31 @@ const viewerUrl = (d) => `${VIEWERS[d.type]}?id=${d.id}`;
 
 const SWATCH = { volume: "CT", mesh: "MSH", pointcloud: "PTS" };
 
+// "processing" (with a spinner), "failed" or "incomplete upload" for a dataset that is not ready yet, like the gallery's list.
+function datasetBadge(d) {
+  if (d.status === "processing") return `<span class="status-badge processing"><span class="mini-spinner"></span>processing</span>`;
+  if (d.status === "failed") return `<span class="status-badge failed">failed</span>`;
+  if (d.status !== "ready") return `<span class="status-badge" title="The upload was not completed">incomplete upload</span>`;
+  return "";
+}
+
+let datasetPollTimer = null;
+
+// While a dataset is processing the list is refreshed, so that the badge goes away when it is done.
+function pollDatasets() {
+  clearTimeout(datasetPollTimer);
+  if (!(state.project?.datasets || []).some((d) => d.status === "processing")) return;
+  datasetPollTimer = setTimeout(async () => {
+    try {
+      state.project = await api.getProject(projectId);
+      renderDatasets();
+    } catch (_) {
+      // (try again on the next round)
+    }
+    pollDatasets();
+  }, 3000);
+}
+
 function renderDatasets() {
   const list = state.project.datasets || [];
   $("datasets-section").innerHTML = `<h2>Datasets${list.length ? ` <span class="dim">(${list.length})</span>` : ""}</h2>` + (list.length
@@ -139,13 +164,14 @@ function renderDatasets() {
               <strong>${escapeHtml(d.title)}</strong>
               ${d.description ? `<span class="dim dataset-desc">${escapeHtml(d.description)}</span>` : ""}
             </span>
-            <span class="dim dataset-kind">${KIND_LABEL[d.type]}${ready ? "" : ` \u00b7 ${escapeHtml(d.status)}`}</span>
+            <span class="dim dataset-kind">${KIND_LABEL[d.type]}${datasetBadge(d)}</span>
           </${ready ? "a" : "div"}>
           ${tiff}
         </div>`;
       }).join("")}</div>`
     : `<p class="dim">${isEditor ? "This project has no datasets yet. Use <strong>Add dataset</strong>." : "This project has no datasets."}</p>`);
   hydrateThumbnails();
+  pollDatasets();
   $("datasets-section").querySelectorAll("[data-tiff]").forEach((btn) => btn.addEventListener("click", () => {
     const d = list.find((x) => x.type === "volume" && x.id === Number(btn.dataset.tiff));
     if (d) openTiffExportDialog(d);
