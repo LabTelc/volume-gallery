@@ -122,6 +122,14 @@ class VolumeRead(AssetRead):
     mesh_status: Optional[AssetStatus] = None
     mesh_status_log: List[str] = []
     num_lod_levels: Optional[int] = None
+    # Set for a volume made by the Filter layout's "Create dataset": the volume it was made from (None when that was
+    # deleted or the reader may not see it) and the names of the filters that were applied.
+    derived_from_id: Optional[int] = None
+    derived_from_title: Optional[str] = None
+    derived_filters: List[str] = []
+    derived_level: Optional[int] = None
+    # whether the signed-in person may delete this volume although they are not an editor (they made it)
+    can_delete: bool = False
 
 
 class AssetUpdate(BaseModel):
@@ -214,6 +222,16 @@ class PointCloudRead(AssetRead):
 class AccessGrant(BaseModel):
     user_id: int
     can_download: bool = False
+    can_process: bool = False   # projects only: may also make filtered copies of the project's volumes
+
+
+class ProjectGrantRead(UserRead):
+    """A person with access to a project, and whether an editor also allowed them to make filtered copies."""
+    can_process: bool = False
+
+
+class ProcessGrant(BaseModel):
+    can_process: bool
 
 
 class GrantedUserRead(BaseModel):
@@ -703,6 +721,7 @@ class ReportWrite(BaseModel):
 # ---------- processing tasks ----------
 
 class TaskRead(BaseModel):
+    mine: bool = False   # the signed-in person asked for it (a reader may stop their own filtered copy)
     id: int
     kind: str
     volume_id: int                   # 0 for a task of a project
@@ -764,3 +783,53 @@ class ReportPdfFont(BaseModel):
 class ReportPdfFonts(BaseModel):
     default: str
     fonts: List[ReportPdfFont]
+
+
+# ---------- filtered copies of a volume ----------
+
+class FilterVolumeLevel(BaseModel):
+    level: int
+    dimensions: List[int]
+    voxel_size: List[float]
+    estimated_bytes: int             # the new volume on the data disk (an estimate, on the safe side)
+    scratch_bytes: int               # what the processing disk holds while it is made
+    allowed: bool = True
+    reason: Optional[str] = None     # why this level is not allowed for this person right now
+
+
+class FilterQuota(BaseModel):
+    """What the person may still use, in bytes (None: no limit)."""
+    user_limit: Optional[int] = None
+    user_used: int = 0
+    project_limit: Optional[int] = None
+    project_used: int = 0
+    max_single: Optional[int] = None
+    free_data: int = 0
+    free_scratch: int = 0
+    reserve: int = 0                 # what must stay free
+    shared_disk: bool = False        # the processing folder is on the data disk: one pool of free space
+    active: int = 0                  # copies waiting or running on the server
+    max_active: Optional[int] = None
+
+
+class FilterVolumeOptions(BaseModel):
+    volume_id: int
+    title: str
+    data_type: str
+    can_process: bool                # this person may make filtered copies of this volume
+    default_level: int
+    levels: List[FilterVolumeLevel]
+    quota: FilterQuota
+    slice_axis: str = "z"
+
+
+class FilterWindow(BaseModel):
+    center: float
+    width: float = Field(gt=0)
+
+
+class FilterVolumeRequest(BaseModel):
+    chain: dict                      # serializeChain() of the Filter layout: {v, items, source}
+    level: int = Field(ge=0, le=64)
+    title: Optional[str] = Field(default=None, max_length=120)   # empty: <title>_(<filters>)
+    window: Optional[FilterWindow] = None                        # the window on the screen (strengths are relative to it)

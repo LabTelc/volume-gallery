@@ -10,6 +10,8 @@
 
 import { AXES, AXIS_INFO } from "./geometry.js";
 import { edgeModel } from "./filter-heavy-kernels.js";
+import { canUseFilter } from "./filter-dataset.js";
+import { mountDatasetSection } from "./filter-dataset-ui.js";
 import {
   ANALYSES, ANALYSIS_BLEND, CATEGORIES, DISPLAY_EFFECTS, FILTERS, RING_UNAVAILABLE, SOURCE, TIERS, filterDef,
   resolveAnalysis, resolveSource,
@@ -144,12 +146,18 @@ export function mountFilterPanel(root, ctl) {
       <div class="ctl-eyebrow ctl-subhead">Display effects</div>
       <div class="filter-note">Applied while drawing, after the window; not reorderable.</div>
       <div data-role="effects"></div>
-    </div>`;
+    </div>
+    <div class="filter-sec" data-role="dataset" hidden></div>`;
   const q = (role) => root.querySelector(`[data-role="${role}"]`);
   const chainEl = q("chain");
   const sourceEl = q("source");
   const analysisEl = q("analysis");
   const effectsEl = q("effects");
+  // "New dataset": the chain applied to the whole volume on the server (everybody who may be in this layout sees it; the server
+  // says whether they may make one)
+  const datasetEl = q("dataset");
+  const dataset = ctl.views?.dataset && canUseFilter(ctl.views.dataset.role) ? mountDatasetSection(datasetEl, ctl) : null;
+  datasetEl.hidden = !dataset;
 
   // ----------------------------------------------------------------------------------------- the top
   root.querySelector(".filter-axes").addEventListener("click", (e) => {
@@ -544,6 +552,7 @@ export function mountFilterPanel(root, ctl) {
 
   // ----------------------------------------------------------------------------------------- small things
   function refresh() {
+    dataset?.update();
     const st = ctl.state;
     for (const b of root.querySelectorAll(".filter-axes [data-axis]")) {
       const on = b.dataset.axis === st.filterAxis;
@@ -604,6 +613,6 @@ export function mountFilterPanel(root, ctl) {
     refresh,
     refreshSource,
     refreshHeavy,
-    destroy() { drag = null; root.replaceChildren(); },
+    destroy() { drag = null; dataset?.destroy(); root.replaceChildren(); },
   };
 }

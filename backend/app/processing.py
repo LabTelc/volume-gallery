@@ -34,11 +34,14 @@ from .database import engine
 from . import report_store
 from .helpers import report_pdf, tiff_export
 from .helpers.slices import SliceError
-from .models import ProcessingTask, Project, ProjectAttachment, ProjectImage, ProjectReport, TaskStatus, User
+from .models import AssetStatus, ProcessingTask, Project, ProjectAttachment, ProjectImage, ProjectReport, TaskStatus, User, Volume
 from .utils import _now, get_utc_now
 
 KIND_TIFF = "tiff_export"
 KIND_REPORT_PDF = "report_pdf"
+KIND_FILTER_VOLUME = "filter_volume"   # a new volume made by filtering every slice of another (helpers/filter_volume.py)
+#: Kinds whose result is not a file to download: the new volume stays; the task row only records how it was made.
+DATASET_KINDS = (KIND_FILTER_VOLUME,)
 EXPORTS_DIR = "exports"
 ACTIVE = (TaskStatus.queued, TaskStatus.running)
 FORGET_AFTER = timedelta(days=30)   # how long the rows of expired and failed tasks stay in the list
@@ -201,9 +204,83 @@ def _run_report_pdf(session: Session, task: ProcessingTask, progress: Callable[[
     task.download_name = report_pdf.download_name(project.slug)
 
 
+def _run_filter_volume(session: Session, task: ProcessingTask, progress: Callable[[int, int], None]) -> None:
+    """Filters every slice of a volume and packs the result as the new volume the task's row (volume_id) stands for."""
+    from . import filter_budget, workdir
+    from .helpers import filter_volume, slice_filters
+    from .routers.volumes import _invalidate_volume_cache
+
+    params = params_of(task)
+    target = session.get(Volume, task.volume_id)
+    if target is None:
+        raise TaskCancelled()
+    source = session.get(Volume, int(params.get("source_volume_id") or 0))
+    if source is None or source.status != AssetStatus.ready:
+        raise TaskError("The volume this copy is made from is gone or no longer ready")
+    try:
+        chain = slice_filters.clean_chain(params.get("chain"))
+    except slice_filters.ChainError as exc:
+        raise TaskError(str(exc)) from exc
+    level = int(params.get("level", 0))
+    out_dir = settings.VOLUMES_DIR / target.slug
+    scratch = workdir.work_dir_for("volumes", target.slug, out_dir)
+
+    def log(message: str) -> None:
+        print(f"[Task {task.id}] {message}")
+        if message.startswith("Filtered "):
+            add_log(task, message)
+            session.add(task)
+            session.commit()
+
+    add_log(task, f"Filtering level {level} of '{source.title}' with {', '.join(slice_filters.describe(chain)) or 'no filter'}")
+    session.add(task)
+    session.commit()
+    try:
+        result = filter_volume.run_filter(
+            settings.VOLUMES_DIR / source.slug, level, chain, out_dir=out_dir, scratch_dir=scratch, window=params.get("window"),
+            threads=settings.FILTER_THREADS, progress=progress,
+            guard=filter_budget.make_guard(out_dir, int(params.get("estimated_bytes") or 0)), log=log,
+        )
+    except slice_filters.ChainError as exc:
+        raise TaskError(str(exc)) from exc
+    except SliceError as exc:
+        raise TaskError(str(exc)) from exc
+    session.refresh(target)
+    target.num_lod_levels = result["max_lod"]
+    target.status = AssetStatus.ready
+    target.status_log = (target.status_log or "") + f"{_now()}  Ready\n"
+    session.add(target)
+    task.result_bytes = int(result["bytes"])
+    _invalidate_volume_cache(target.id)
+
+
+def discard_dataset(session: Session, task: ProcessingTask, reason: Optional[str] = None) -> None:
+    """What a filtered copy that did not finish leaves behind. With a `reason` (it failed) the volume stays in the
+    list as failed, its files removed; without (it was stopped) the volume is deleted as if it had never been made."""
+    from . import workdir
+
+    if task.kind != KIND_FILTER_VOLUME:
+        return
+    volume = session.get(Volume, task.volume_id)
+    folder = settings.VOLUMES_DIR / task.volume_slug
+    workdir.discard_job("volumes", task.volume_slug)
+    if volume is None:
+        shutil.rmtree(folder, ignore_errors=True)
+        return
+    shutil.rmtree(folder, ignore_errors=True)
+    if reason is None:
+        session.delete(volume)
+        return
+    folder.mkdir(parents=True, exist_ok=True)  # (the folder keeps the slug for the failed row)
+    volume.status = AssetStatus.failed
+    volume.status_log = (volume.status_log or "") + f"{_now()}  Failed: {reason}\n"
+    session.add(volume)
+
+
 RUNNERS: Dict[str, Callable[[Session, ProcessingTask, Callable[[int, int], None]], None]] = {
     KIND_TIFF: _run_tiff_export,
     KIND_REPORT_PDF: _run_report_pdf,
+    KIND_FILTER_VOLUME: _run_filter_volume,
 }
 
 
@@ -243,11 +320,13 @@ def run_task(task_id: int) -> None:
             runner(session, task, progress)
             task.status = TaskStatus.ready
             task.finished_at = get_utc_now()
-            task.expires_at = task.finished_at + timedelta(hours=settings.EXPORT_RETENTION_HOURS)
+            task.expires_at = None if task.kind in DATASET_KINDS else task.finished_at + timedelta(hours=settings.EXPORT_RETENTION_HOURS)
             task.progress_done = task.progress_total = max(task.progress_total, task.progress_done)
             add_log(task, f"Ready ({fmt_bytes(task.result_bytes or 0)})")
         except TaskCancelled:
             remove_result(task)
+            discard_dataset(session, task)
+            session.commit()
             print(f"[Task {task_id}] cancelled")
             return
         except Exception as exc:  # noqa: BLE001 - the message is the point: it is shown to the person
@@ -256,6 +335,7 @@ def run_task(task_id: int) -> None:
                 return
             task = session.get(ProcessingTask, task_id)
             remove_result(task)
+            discard_dataset(session, task, str(exc) if isinstance(exc, TaskError) else f"{type(exc).__name__}: {exc}")
             task.status = TaskStatus.failed
             task.finished_at = get_utc_now()
             add_log(task, f"Failed: {exc}" if isinstance(exc, TaskError) else f"Failed: {type(exc).__name__}: {exc}")
@@ -294,6 +374,11 @@ def cleanup_expired(now: Optional[datetime] = None) -> int:
             if ended is not None and now - ended > FORGET_AFTER:
                 remove_result(task)
                 session.delete(task)
+        for task in session.exec(select(ProcessingTask).where(
+                ProcessingTask.kind.in_(DATASET_KINDS), ProcessingTask.status == TaskStatus.ready)).all():
+            ended = aware(task.finished_at) or aware(task.created_at)
+            if ended is not None and now - ended > FORGET_AFTER:   # (only the record: the new volume stays)
+                session.delete(task)
         session.commit()
         owned = {(str(folder_of(t)), t.result_name) for t in session.exec(select(ProcessingTask)).all() if t.result_name}
     sweep_orphans(owned)
@@ -331,6 +416,7 @@ def recover_interrupted(live_ids: Optional[set] = None) -> None:
             if task.id in live_ids:
                 continue
             remove_result(task)
+            discard_dataset(session, task, "processing was interrupted by a server restart")
             task.status = TaskStatus.failed
             task.finished_at = get_utc_now()
             add_log(task, "Failed: processing was interrupted by a server restart. Request it again.")

@@ -17,7 +17,8 @@ const KIND = {
     label: "Project",
     get: (id) => api.getProject(id),
     listAccess: (id) => api.listProjectAccess(id),
-    grantAccess: (id, userId) => api.grantProjectAccess(id, userId),
+    // (the third argument is whether the person may also make filtered copies of the project's volumes)
+    grantAccess: (id, userId, canProcess) => api.grantProjectAccess(id, userId, canProcess),
     revokeAccess: (id, userId) => api.revokeProjectAccess(id, userId),
     // A project that still has datasets is deleted together with them (the page asks first).
     del: (id, item) => api.deleteProject(id, (item?.dataset_count ?? 0) > 0),
@@ -168,7 +169,7 @@ async function load() {
       <thead>
         <tr>
           <th>User</th>
-          ${kind === "mesh" ? "<th>Can download</th>" : ""}
+          ${kind === "mesh" ? "<th>Can download</th>" : kind === "project" ? `<th title="Filtered copies: the Filter layout's Create dataset makes a new volume in this project. Editors always may.">Can create filtered datasets</th>` : ""}
           <th></th>
         </tr>
       </thead>
@@ -176,7 +177,13 @@ async function load() {
         ${granted
           .map(
             (u) => `<tr>
-              <td>${escapeHtml(u.username)}</td>${kind === "mesh" ? `
+              <td>${escapeHtml(u.username)}</td>${kind === "project" ? `
+              <td>
+                <label class="cd-toggle">
+                  <input type="checkbox" data-cd-toggle="${u.id}" ${u.can_process ? "checked" : ""}>
+                  may create datasets
+                </label>
+              </td>` : kind === "mesh" ? `
               <td>
                 <label class="cd-toggle">
                   <input type="checkbox" data-cd-toggle="${u.id}" ${u.can_download ? "checked" : ""}>
@@ -186,7 +193,7 @@ async function load() {
               <td><button class="danger" data-revoke="${u.id}">Remove access</button></td>
             </tr>`
           )
-          .join("") || `<tr><td colspan="${kind === "mesh" ? 3 : 2}" class="dim">Nobody has been given access yet.</td></tr>`}
+          .join("") || `<tr><td colspan="${kind === "mesh" || kind === "project" ? 3 : 2}" class="dim">Nobody has been given access yet.</td></tr>`}
       </tbody>
     </table>
 
@@ -198,7 +205,7 @@ async function load() {
               <select id="grant-select">
                 ${readerCandidates.map((u) => `<option value="${u.id}">${escapeHtml(u.username)}</option>`).join("")}
               </select>
-              ${kind === "mesh" ? `<label class="cd-toggle"><input type="checkbox" id="grant-cd"> download</label>` : ""}
+              ${kind === "mesh" ? `<label class="cd-toggle"><input type="checkbox" id="grant-cd"> download</label>` : kind === "project" ? `<label class="cd-toggle" title="Lets the person make filtered copies of the project's volumes"><input type="checkbox" id="grant-cd"> may create datasets</label>` : ""}
               <button id="grant-btn" class="primary">Give access</button>
             </div>
           </div>`

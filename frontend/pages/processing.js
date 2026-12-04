@@ -3,7 +3,7 @@
 // A task is queued, running, ready (its file can be downloaded until it expires), failed or expired.
 import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, escapeHtml, formatBytes, startDownload } from "../js/api.js";
 import { pageHint } from "../js/help.js";
-import { taskTitle, taskPercent, timeLeft, lastLogMessage } from "../js/task-format.js";
+import { taskTitle, taskPercent, timeLeft, lastLogMessage, isDatasetTask } from "../js/task-format.js";
 
 await requireLogin();
 const role = getRole();
@@ -37,6 +37,9 @@ let tasks = [];
 let timer = null;
 const highlight = /^#task-(\d+)$/.exec(window.location.hash)?.[1];
 
+// Editors stop and delete any task; somebody who asked for a filtered dataset only that one
+const canStop = (t) => isEditor || (isDatasetTask(t) && t.mine);
+
 function renderTask(t) {
   const pct = taskPercent(t);
   const active = t.status === "queued" || t.status === "running";
@@ -46,6 +49,8 @@ function renderTask(t) {
         <div class="task-progress-bar${pct == null ? " indeterminate" : ""}" ${pct != null ? `style="width:${pct}%"` : ""}></div>
       </div>
       <div class="dim">${t.status === "queued" ? "Waiting for its turn" : `${pct ?? 0}% (${t.progress_done} of ${t.progress_total} slices)`}</div>`;
+  } else if (t.status === "ready" && isDatasetTask(t)) {
+    state = `<div class="dim">${formatBytes(t.result_bytes || 0)} on disk \u00b7 made from \u201c${escapeHtml(t.params.source_title || "")}\u201d</div>`;
   } else if (t.status === "ready") {
     state = `<div class="dim">${formatBytes(t.result_bytes || 0)} \u00b7 ${escapeHtml(timeLeft(t.expires_at))}</div>`;
   } else if (t.status === "failed") {
@@ -57,13 +62,14 @@ function renderTask(t) {
     <div class="asset-row task-row${highlight && Number(highlight) === t.id ? " highlight" : ""}" data-task="${t.id}" id="task-${t.id}">
       <div class="meta">
         <div class="title">${escapeHtml(taskTitle(t))} <span class="status-badge ${t.status === "failed" ? "failed" : active ? "processing" : ""}">${active ? `<span class="mini-spinner"></span>` : ""}${STATUS[t.status] || t.status}</span></div>
-        <div class="slug"><a href="/report.html?id=${t.volume_id}">${escapeHtml(t.volume_title || t.volume_slug)}</a>${t.created_by_name ? ` \u00b7 asked by ${escapeHtml(t.created_by_name)}` : ""} \u00b7 ${escapeHtml(new Date(t.created_at).toLocaleString())}</div>
+        <div class="slug"><a href="${isDatasetTask(t) ? `/viewers/volume.html?id=${t.volume_id}` : `/report.html?id=${t.volume_id}`}">${escapeHtml(t.volume_title || t.volume_slug)}</a>${t.created_by_name ? ` \u00b7 asked by ${escapeHtml(t.created_by_name)}` : ""} \u00b7 ${escapeHtml(new Date(t.created_at).toLocaleString())}</div>
         ${state}
       </div>
       <div class="actions">
-        ${t.status === "ready" ? `<button type="button" class="primary" data-download="${t.id}">Download</button>` : ""}
-        ${isEditor && t.status !== "queued" ? `<button type="button" data-delete="${t.id}">${active ? "Stop" : "Delete"}</button>` : ""}
-        ${isEditor && t.status === "queued" ? `<button type="button" data-delete="${t.id}">Remove</button>` : ""}
+        ${t.status === "ready" && isDatasetTask(t) ? `<a class="primary" href="/viewers/volume.html?id=${t.volume_id}">Open</a>` : t.status === "ready" ? `<button type="button" class="primary" data-download="${t.id}">Download</button>` : ""}
+        ${t.status === "ready" && isDatasetTask(t) && canStop(t) ? `<button type="button" class="danger" data-drop-dataset="${t.id}" title="Delete the new dataset itself">Delete dataset</button>` : ""}
+        ${canStop(t) && t.status !== "queued" ? `<button type="button" data-delete="${t.id}">${active ? "Stop" : isDatasetTask(t) ? "Remove from list" : "Delete"}</button>` : ""}
+        ${canStop(t) && t.status === "queued" ? `<button type="button" data-delete="${t.id}">Remove</button>` : ""}
       </div>
     </div>`;
 }
@@ -91,7 +97,16 @@ async function load() {
 listEl.addEventListener("click", async (e) => {
   const download = e.target.closest("[data-download]");
   const del = e.target.closest("[data-delete]");
+  const dropDataset = e.target.closest("[data-drop-dataset]");
   try {
+    if (dropDataset) {
+      const task = tasks.find((t) => t.id === Number(dropDataset.dataset.dropDataset));
+      if (!task || !window.confirm(`Delete the dataset \u201c${task.volume_title}\u201d? Its files are removed for good; this frees the room it takes from your budget.`)) return;
+      dropDataset.disabled = true;
+      await api.deleteVolume(task.volume_id);
+      await load();
+      return;
+    }
     if (download) {
       download.disabled = true;
       startDownload(await api.taskAccessUrl(Number(download.dataset.download)));
@@ -99,7 +114,7 @@ listEl.addEventListener("click", async (e) => {
     } else if (del) {
       const task = tasks.find((t) => t.id === Number(del.dataset.delete));
       const running = task && task.status === "running";
-      const what = task && task.status === "ready" ? "Delete this result? It would have to be made again." : running ? "Stop this task and delete what it has made so far?" : "Remove this task?";
+      const what = task && task.status === "ready" && isDatasetTask(task) ? "Remove this line from the list? The new dataset stays." : task && task.status === "ready" ? "Delete this result? It would have to be made again." : running ? (task && isDatasetTask(task) ? "Stop this task and delete the unfinished dataset?" : "Stop this task and delete what it has made so far?") : "Remove this task?";
       if (!window.confirm(what)) return;
       del.disabled = true;
       await api.deleteTask(task.id);

@@ -621,11 +621,19 @@ export const api = {
     listProjectAccess(id) {
         return request(`/api/projects/${id}/access`);
     },
-    grantProjectAccess(id, userId) {
+    // canProcess: the person may also make filtered copies of the project's volumes (a reader needs it; editors always may)
+    grantProjectAccess(id, userId, canProcess = false) {
         return request(`/api/projects/${id}/access`, {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({user_id: userId}),
+            body: JSON.stringify({user_id: userId, can_process: canProcess}),
+        });
+    },
+    setProjectProcessAccess(id, userId, canProcess) {
+        return request(`/api/projects/${id}/access/${userId}`, {
+            method: "PATCH",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({can_process: canProcess}),
         });
     },
     revokeProjectAccess(id, userId) {
@@ -934,6 +942,20 @@ export const api = {
             method: "POST",
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify({level}),
+        });
+    },
+
+    // Filtered copies: a new volume in the same project made by applying the Filter layout's chain to every slice.
+    // filterVolumeOptions: {can_process, default_level, levels: [{level, dimensions, estimated_bytes, allowed, reason}], quota};
+    // createFilterVolume resolves with the task (task.volume_id is the new volume; follow it with getTask(id)).
+    filterVolumeOptions(volumeId) {
+        return request(`/api/processing/filter-volume/${volumeId}`);
+    },
+    createFilterVolume(volumeId, body) {
+        return request(`/api/processing/filter-volume/${volumeId}`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(body),
         });
     },
 
