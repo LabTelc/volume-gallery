@@ -1,4 +1,5 @@
 // The page script of viewers/volume.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
+    import { blockedLayoutsFor } from "../js/slice/filter-dataset.js";
     import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, safeUrl } from "../js/api.js";
     import { backToFolderButton } from "../js/back-link.js";
     import { syncHistogram, transferAxis, viewerDefaults } from "../js/histogram.js";
@@ -395,6 +396,8 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
       const slices = setupSliceIntegration({
         grid: $("slice-grid"),
         seg: $("layout-seg"),
+        blockedLayouts: blockedLayoutsFor(role), // the Filter layout is for everybody with an account, not for guests
+        dataset: { volumeId, title: volume.title, role },
         getAccessUrl: async () => (await api.sliceAccessUrl(volumeId)).url,
         params,
         debug: params.get("debug") === "slices",

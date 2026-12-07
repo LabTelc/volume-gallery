@@ -53,13 +53,22 @@ export function taskPercent(task) {
   return Math.max(0, Math.min(100, Math.floor((100 * task.progress_done) / task.progress_total)));
 }
 
-const KINDS = { tiff_export: "TIFF stack" };
+const KINDS = { tiff_export: "TIFF stack", filter_volume: "Filtered dataset" };
 
 /** What a task is, for a list: "TIFF stack \u00b7 full resolution". */
 export function taskTitle(task) {
   const kind = KINDS[task.kind] || task.kind;
   if (task.kind === "tiff_export") return `${kind} \u00b7 ${levelLabel(Number(task.params && task.params.level) || 0).toLowerCase()}`;
+  if (task.kind === "filter_volume") {
+    const filters = (task.params && task.params.filters) || [];
+    return `${kind} \u00b7 ${filters.join(", ") || "copy"} \u00b7 ${levelLabel(Number(task.params && task.params.level) || 0).toLowerCase()}`;
+  }
   return kind;
+}
+
+/** Tasks whose result is a new dataset, not a file to download. */
+export function isDatasetTask(task) {
+  return !!task && task.kind === "filter_volume";
 }
 
 /** The last line of a task's log without its time ("Failed: ..."), for the reason a task failed. */

@@ -4,10 +4,14 @@
 /api/processing/tasks/{id}                     one task (the Processing page polls it while it runs)
 /api/processing/tasks/{id}/download-url        a short-lived link to the result
 /api/processing/tiff-export/{volume_id}        GET: the levels to choose from; POST: ask for a TIFF stack of one
+/api/processing/filter-volume/{volume_id}      GET: the levels, their cost and the person's budget; POST: make a filtered copy
 /api/processing/report-pdf/{project_id}        POST: ask for the report of a project as a PDF (body {font} optional)
 /api/processing/report-pdf-fonts               GET: the fonts a PDF can be made in
 
-Who may do what: anybody signed in who can see the volume may ask for a TIFF stack, anybody who can see the project may
+Who may do what: a filtered copy of a volume (the Filter layout's chain applied to every slice, saved as a new volume
+in the same project) is made by editors and administrators and by the readers an editor allowed it for the project
+(access.can_filter_process); helpers/filter_volume.py does it and filter_budget.py keeps it from filling the disk.
+Anybody signed in who can see the volume may ask for a TIFF stack, anybody who can see the project may
 ask for the PDF of its report; they see the tasks of the volumes and projects they can see and download the results; editors and administrators see every task and may delete (stop) any. A guest of a share
 link has no Processing page and cannot ask for tasks.
 """
@@ -19,20 +23,21 @@ from typing import Dict, List, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlmodel import Session, select
 
-from .. import access, audit, jobs, processing
+from .. import access, audit, filter_budget, jobs, processing
 from ..config import settings
 from ..database import get_session
 from ..deps import require_roles
-from ..helpers import report_pdf, tiff_export
+from ..helpers import filter_volume, report_pdf, slice_filters, tiff_export
 from ..helpers.slices import SliceError
 from ..models import AssetStatus, ProcessingTask, Project, Role, TaskStatus, User, Volume
 from ..schemas import (
-    FileAccessUrl, ReportPdfFont, ReportPdfFonts, ReportPdfRequest, TaskRead, TiffExportOptions, TiffExportRequest,
+    FilterQuota, FilterVolumeLevel, FilterVolumeOptions, FilterVolumeRequest, FileAccessUrl, ReportPdfFont, ReportPdfFonts, ReportPdfRequest, TaskRead, TiffExportOptions, TiffExportRequest,
     TiffLevelOption,
 )
 from ..security import create_file_token
 from ..downloads import file_download
 from ..utils import get_utc_now
+from ..migrate_projects import slugify
 from .projects import visible_project
 from .volumes import _can_see_volume, _check_file_token, _volume_dir
 
@@ -55,6 +60,7 @@ def _read(task: ProcessingTask, user: User, names: Dict[int, str]) -> TaskRead:
         status_log=[line for line in (task.status_log or "").split("\n") if line],
         progress_done=task.progress_done, progress_total=task.progress_total,
         result_bytes=task.result_bytes, download_name=task.download_name,
+        mine=task.created_by == user.id,
         created_by_name=names.get(task.created_by) if user.role in _EDITORS else None,
         created_at=_iso(task.created_at), started_at=_iso(task.started_at), finished_at=_iso(task.finished_at),
         expires_at=_iso(task.expires_at),
@@ -142,13 +148,19 @@ def get_task(task_id: int, session: Session = Depends(get_session), user: User =
 
 @router.delete("/tasks/{task_id}")
 def delete_task(
-    task_id: int, request: Request, session: Session = Depends(get_session),
-    editor: User = Depends(require_roles(*_EDITORS)),
+    task_id: int, request: Request, session: Session = Depends(get_session), editor: User = Depends(account),
 ):
-    """Deletes a task and its result. A task that is running stops (the worker notices within a few seconds)."""
+    """Deletes a task and its result. A task that is running stops (the worker notices within a few seconds). Editors
+    delete any task; a reader only the filtered copy they asked for (and the new volume goes with it while it is unfinished:
+    a finished copy stays, only the line of the list goes)."""
     task = session.get(ProcessingTask, task_id)
+    own_copy = task is not None and task.kind in processing.DATASET_KINDS and task.created_by == editor.id
+    if editor.role not in _EDITORS and not own_copy:
+        raise HTTPException(status_code=403, detail=f"Requires one of roles: {[r.value for r in _EDITORS]}")
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
+    if task.status in processing.ACTIVE:
+        processing.discard_dataset(session, task)
     processing.remove_result(task)
     if task.project_id:
         audit.record(session, request, editor, "task.delete", "project", task.project_id, task.project_slug,
@@ -241,7 +253,7 @@ def _check_disk_room(session: Session, nbytes: int) -> None:
     if reserve <= 0:
         return
     free = shutil.disk_usage(settings.VOLUMES_DIR).free
-    if free - _pending_export_bytes(session) - nbytes < reserve:
+    if free - _pending_export_bytes(session) - filter_budget.reserved_totals(session)[0] - nbytes < reserve:
         raise HTTPException(
             status_code=507,
             detail="There is not enough free disk space for this TIFF stack right now. Try again after other stacks "
@@ -370,4 +382,139 @@ def request_report_pdf(
     session.commit()
     session.refresh(task)
     jobs.dispatch(background_tasks, session, "task", task, processing.run_task, task.id)
+    return _read(task, user, _names(session, [task]))
+
+
+# ------------------------------------------------------------------------------------- filtered copies
+
+def _can_filter(session: Session, user: User, volume: Volume) -> bool:
+    return access.can_filter_process(session, user, volume)
+
+
+def _levels_with_reasons(session: Session, user: User, volume: Volume, meta: dict):
+    plan = filter_volume.plan_levels(_volume_dir(volume.slug), meta, settings.FILTER_SIZE_FACTOR)
+    quota = filter_budget.quota_for(session, user, volume.project_id, _pending_export_bytes(session))
+    allowed = _can_filter(session, user, volume)
+    levels = []
+    for lv in plan:
+        why = filter_budget.refusal(quota, lv["estimated_bytes"], lv["scratch_bytes"]) if allowed else None
+        levels.append(FilterVolumeLevel(
+            level=lv["level"], dimensions=lv["dimensions"], voxel_size=lv["voxel_size"], estimated_bytes=lv["estimated_bytes"],
+            scratch_bytes=lv["scratch_bytes"], allowed=allowed and why is None, reason=why[1] if why else None,
+        ))
+    return levels, quota, allowed
+
+
+@router.get("/filter-volume/{volume_id}", response_model=FilterVolumeOptions)
+def filter_volume_options(volume_id: int, session: Session = Depends(get_session), user: User = Depends(account)):
+    """The levels a filtered copy can be made of, what each would take, and what this person may still use. Anybody who
+    can see the volume gets the answer; `can_process` says whether they may make one (the Filter layout shows the button
+    only then)."""
+    volume = _ready_volume(session, user, volume_id)
+    meta = _volume_meta(volume)
+    levels, quota, allowed = _levels_with_reasons(session, user, volume, meta)
+    default = next((lv.level for lv in levels if lv.allowed), levels[0].level)
+    return FilterVolumeOptions(
+        volume_id=volume.id, title=volume.title, data_type=str(meta.get("format", "uint8")), can_process=allowed,
+        default_level=default, levels=levels, quota=quota,
+    )
+
+
+def _free_volume_slug(session: Session, wanted: str) -> str:
+    candidate, n = wanted, 2
+    while session.exec(select(Volume.id).where(Volume.slug == candidate)).first() is not None or _volume_dir(candidate).exists():
+        suffix = f"-{n}"
+        candidate = wanted[: 63 - len(suffix)] + suffix
+        n += 1
+    return candidate
+
+
+def _default_title(source: Volume, chain: dict) -> str:
+    names = slice_filters.describe(chain)
+    return f"{source.title}_({', '.join(names)})"[:120]
+
+
+@router.post("/filter-volume/{volume_id}", response_model=TaskRead)
+def request_filter_volume(
+    volume_id: int, body: FilterVolumeRequest, request: Request, background_tasks: BackgroundTasks,
+    session: Session = Depends(get_session), user: User = Depends(account),
+):
+    """Makes a new volume in the same project by applying the Filter layout's chain to every slice (along Z) of one level of
+    this volume. The new volume appears at once, "processing", and the returned task reports the progress; when it is
+    done the volume is ready like an uploaded one. Asked again for the same level, chain and window, the existing
+    copy's task is returned instead of making another."""
+    volume = _ready_volume(session, user, volume_id)
+    if not _can_filter(session, user, volume):
+        raise HTTPException(status_code=403, detail="You may not make filtered copies in this project. Ask an editor to allow it.")
+    try:
+        chain = slice_filters.clean_chain(body.chain)
+    except slice_filters.ChainError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    if not slice_filters.has_effect(chain):
+        raise HTTPException(status_code=400, detail="The chain changes nothing: switch a filter on, or raise its strength.")
+    meta = _volume_meta(volume)
+    plan = next((lv for lv in filter_volume.plan_levels(_volume_dir(volume.slug), meta, settings.FILTER_SIZE_FACTOR) if lv["level"] == body.level), None)
+    if plan is None:
+        raise HTTPException(status_code=400, detail=f"This volume has no level {body.level}")
+    if str(meta.get("format", "uint8")) not in ("uint8", "uint16"):
+        raise HTTPException(status_code=400, detail="Only 8 and 16 bit volumes can be filtered")
+
+    window = {"center": body.window.center, "width": body.window.width} if body.window else None
+    chain_key = json.dumps({"items": [[it["id"], it["params"]] for it in slice_filters.active_items(chain)], "source": chain["source"]},
+                           sort_keys=True, separators=(",", ":"))
+    window_key = f"{window['center']:.6g},{window['width']:.6g}" if window else ""
+    processing.cleanup_expired()
+    existing = filter_budget.find_existing(session, volume.id, body.level, chain_key, window_key)
+    if existing is not None:
+        task = session.exec(select(ProcessingTask).where(
+            ProcessingTask.kind == processing.KIND_FILTER_VOLUME, ProcessingTask.volume_id == existing.id)).first()
+        if task is not None:
+            return _read(task, user, _names(session, [task]))
+        raise HTTPException(status_code=409, detail=f"This copy already exists: “{existing.title}”.")
+
+    _check_active_limit(session, user)
+    quota = filter_budget.quota_for(session, user, volume.project_id, _pending_export_bytes(session))
+    filter_budget.ensure_room(quota, plan["estimated_bytes"], plan["scratch_bytes"])
+
+    title = (body.title or "").strip() or _default_title(volume, chain)
+    slug = _free_volume_slug(session, slugify(title, fallback=volume.slug)[:60])
+    new_dir = _volume_dir(slug)
+    try:
+        new_dir.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        raise HTTPException(status_code=409, detail="Try again: that name was just taken")
+    names = slice_filters.describe(chain)
+    w, h, d = plan["dimensions"]
+    copy = Volume(
+        slug=slug, title=title, project_id=volume.project_id, tags=volume.tags, created_by=user.id, status=AssetStatus.processing,
+        description=(f"Made from “{volume.title}” (level {body.level}, {w} x {h} x {d} voxels) with: {', '.join(names)}."),
+        status_log=f"{processing._now()}  Queued: filtered copy of “{volume.title}”\n",
+        derived_from_id=volume.id,
+        derived_spec=json.dumps({"level": body.level, "filters": names, "chain": chain, "window": window, "key": chain_key,
+                                 "window_key": window_key, "estimated_bytes": plan["estimated_bytes"]}),
+    )
+    session.add(copy)
+    session.flush()
+    task = ProcessingTask(
+        kind=processing.KIND_FILTER_VOLUME, volume_id=copy.id, volume_slug=copy.slug, volume_title=copy.title, created_by=user.id,
+        progress_total=2 * d,
+        params=json.dumps({
+            "source_volume_id": volume.id, "source_slug": volume.slug, "source_title": volume.title, "level": body.level,
+            "chain": chain, "filters": names, "window": window, "estimated_bytes": plan["estimated_bytes"],
+            "reserve_data": plan["estimated_bytes"], "reserve_scratch": plan["scratch_bytes"],
+        }),
+    )
+    processing.add_log(task, f"Queued: level {body.level} ({w} x {h} x {d} voxels), about {processing.fmt_bytes(plan['estimated_bytes'])} on disk")
+    session.add(task)
+    session.flush()
+    audit.record(session, request, user, "volume.create", "volume", copy.id, copy.slug, title=title, derived_from=volume.id, level=body.level, filters=names)
+    audit.record(session, request, user, "task.create", "volume", copy.id, copy.slug, kind=task.kind, level=body.level, task_id=task.id)
+    session.commit()
+    session.refresh(task)
+    try:
+        jobs.dispatch(background_tasks, session, "task", task, processing.run_task, task.id)
+    except HTTPException:   # no job queue: the new volume must not stay "processing" for ever
+        processing.discard_dataset(session, task, "the job could not be queued")
+        session.commit()
+        raise
     return _read(task, user, _names(session, [task]))

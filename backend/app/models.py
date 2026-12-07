@@ -122,10 +122,12 @@ class Project(SQLModel, table=True):
 
 
 class ProjectAccess(SQLModel, table=True):
-    """Grants a reader visibility into a project: its report and every dataset in it."""
+    """Grants a reader visibility into a project: its report and every dataset in it. `can_process` also lets the
+    reader make filtered copies of the project's volumes (the Filter layout's "Create dataset"); an editor sets it."""
     id: Optional[int] = Field(default=None, primary_key=True)
     project_id: int = Field(foreign_key="project.id", index=True)
     user_id: int = Field(foreign_key="user.id", index=True)
+    can_process: bool = Field(default=False)
     granted_by: Optional[int] = Field(default=None, foreign_key="user.id")
     granted_at: datetime = Field(
         default_factory=get_utc_now,
@@ -174,6 +176,11 @@ class Volume(AssetBase, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     has_mesh: bool = Field(default=False)
     num_lod_levels: Optional[int] = Field(default=None)
+    # A volume made from another one by the Filter layout's "Create dataset" (helpers/filter_volume.py): the volume it
+    # was made from and how (JSON: {level, filters, chain, window, estimated_bytes}). Both are empty for an uploaded
+    # volume. The source may be deleted later; then derived_from_id keeps its number but points at nothing.
+    derived_from_id: Optional[int] = Field(default=None, index=True)
+    derived_spec: str = Field(default="")
 
 
 class VolumeAccess(AssetAccessBase, table=True):

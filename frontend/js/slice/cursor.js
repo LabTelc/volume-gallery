@@ -25,8 +25,9 @@ export class SliceState {
    *          window?:{center:number,width:number}, channels?:number, layout?:string, unit?:string|null}} o
    *   unit: what `spacing` is in (volume.json's unit); distances are measured in it
    */
-  constructor({ dims, spacing, dtype, window: win, channels = 1, layout = "3d", unit = null }) {
+  constructor({ dims, spacing, dtype, window: win, channels = 1, layout = "3d", unit = null, blockedLayouts = [] }) {
     this.dims = dims;
+    this.blockedLayouts = new Set(blockedLayouts); // layouts this person may not enter (the Filter layout, for a guest); setLayout ignores them
     this.spacing = spacing;
     this.unit = unit;
     this.dtype = dtype;
@@ -48,7 +49,7 @@ export class SliceState {
     this.invert = false;
     this.gamma = 1; // display gamma of the slice views (1 = linear; > 1 brightens the mid-tones)
     this.channel = 0;
-    this.layout = LAYOUTS.includes(layout) ? layout : "3d";
+    this.layout = LAYOUTS.includes(layout) && !this.blockedLayouts.has(layout) ? layout : "3d";
     // The plane the Filter layout shows: "xy" | "xz" | "yz" (the last single pane shown, or set in its panel)
     this.filterAxis = "xy";
     // Display options of the Filter layout's two panes (set by its display effects; other layouts ignore them):
@@ -360,7 +361,7 @@ export class SliceState {
   }
 
   setLayout(layout) {
-    if (!LAYOUTS.includes(layout) || layout === this.layout) return;
+    if (!LAYOUTS.includes(layout) || layout === this.layout || this.blockedLayouts.has(layout)) return;
     this.layout = layout;
     if (AXES.includes(layout)) this.setFilterAxis(layout); // (the Filter layout opens on the last pane shown alone)
     this._emit("layout", { layout });

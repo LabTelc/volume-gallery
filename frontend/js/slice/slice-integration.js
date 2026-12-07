@@ -16,8 +16,10 @@ import { mountFilterDebug } from "./filter-debug.js";
  * @param {URLSearchParams} o.params  the page's initial query parameters
  * @param {(message: string) => void} o.onError
  * @param {boolean} [o.debug]
+ * @param {string[]} [o.blockedLayouts]  layouts the person may not enter: their buttons are hidden and setLayout refuses them
+ * @param {{volumeId: number, title: string, role: string}|null} [o.dataset]  for the Filter layout's "Create dataset"
  */
-export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError, debug = false, fetchFn }) {
+export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError, debug = false, fetchFn, blockedLayouts = [], dataset = null }) {
   let views = null;
   let creating = null;
   let viewer = null;
@@ -30,6 +32,7 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
   let controlsHost = null;
   let histogram = null; // the volume's intensity histogram: drawn behind the opacity curve of the controls
   const buttons = [...seg.querySelectorAll("button[data-layout]")];
+  for (const b of buttons) if (blockedLayouts.includes(b.dataset.layout)) b.hidden = true; // (the Filter layout: not for guests)
 
   const highlight = (layout) => {
     for (const b of buttons) b.classList.toggle("active", b.dataset.layout === layout);
@@ -38,7 +41,7 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
 
   async function ensure() {
     if (views) return views;
-    creating ??= SliceViews.create({ grid, getAccessUrl, params, fetchFn })
+    creating ??= SliceViews.create({ grid, getAccessUrl, params, fetchFn, blockedLayouts, dataset })
       .then((v) => {
         views = v;
         if (histogram) v.state.setDataRange(histogram.min, histogram.max);
@@ -68,6 +71,7 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
   }
 
   async function requestLayout(layout) {
+    if (blockedLayouts.includes(layout)) layout = "quad"; // (a link or a saved view that opens the Filter layout)
     if (layout === "3d" && !views) { highlight("3d"); return; }
     seg.dataset.busy = "1";
     try {

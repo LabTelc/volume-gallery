@@ -977,7 +977,7 @@ export class SliceViews {
    * @param {() => Promise<string>} o.getAccessUrl   returns the signed slice base URL
    * @param {URLSearchParams|object} [o.params]      initial state (cursor / layout / win / ch)
    */
-  static async create({ grid, getAccessUrl, params = {}, fetchFn }) {
+  static async create({ grid, getAccessUrl, params = {}, fetchFn, blockedLayouts = [], dataset = null }) {
     const baseUrl = await getAccessUrl();
     // ?link=slow|fast forces the mode of the block transfer (a slow link gets only the voxels a plane reads); default: judged
     let link = "auto";
@@ -991,9 +991,11 @@ export class SliceViews {
       if (!textureFormatFor(info.dtype)) throw new Error(`Slice views do not support ${info.dtype} data`);
       const device = await requestSliceDevice();
       if (!device) throw new Error("WebGPU is not available for the slice views");
-      const state = new SliceState({ dims: info.dims, spacing: info.spacing, dtype: info.dtype, channels: info.channels, unit: info.unit ?? null });
+      const state = new SliceState({ dims: info.dims, spacing: info.spacing, dtype: info.dtype, channels: info.channels, unit: info.unit ?? null, blockedLayouts });
       state.applyParams(params);
-      return new SliceViews({ grid, client, info, device, state });
+      const views = new SliceViews({ grid, client, info, device, state });
+      views.dataset = dataset; // { volumeId, title, role }: what the Filter layout's "Create dataset" needs to know (null: none)
+      return views;
     } catch (err) {
       client.dispose();
       throw err;
