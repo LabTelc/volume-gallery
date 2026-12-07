@@ -147,7 +147,10 @@ def has_effect(chain: dict, ctx: Optional[dict] = None) -> bool:
     """Whether the chain would change anything (a chain of neutral filters, or none, makes a copy)."""
     probe = dict(ctx or {})
     probe.setdefault("texelsPerVoxel", 1.0)
+<<<<<<< HEAD
     probe.setdefault("planeRange", {"lo": 0.0, "hi": 1.0})  # (CLAHE has a step only where a slice has a range)
+=======
+>>>>>>> 395834abdf3b0673f68fbddd3d6b2cfa59fe664c
     return bool(resolve_chain(chain, probe)) or chain["source"]["thickness"] > 1
 
 
