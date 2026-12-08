@@ -356,3 +356,129 @@ class TestOldDatabases:
         with engine.connect() as conn:
             assert tuple(conn.exec_driver_sql("SELECT can_process FROM projectaccess").one()) == (0,)   # nobody gets the permission by an upgrade
             assert tuple(conn.exec_driver_sql("SELECT derived_from_id, derived_spec FROM volume").one()) == (None, "")
+
+
+class TestARegionAndTheClock:
+    def test_only_the_region_is_filtered_and_kept(self, make_scan, source_voxels):
+        make_scan()
+        c = sf.clean_chain(chain(("median", {"size": 3}), thickness=3, mode="average"))
+        region = filter_volume.clean_region({"x0": 10, "x1": 60, "y0": 5, "y1": 40, "z0": 60, "z1": 68}, (W, H, D))   # reaches over the brick border at 64
+        out_dir = settings.VOLUMES_DIR / "copy-region"
+        result = filter_volume.run_filter(settings.VOLUMES_DIR / "scan-a", 0, c, out_dir=out_dir, scratch_dir=settings.DATA_DIR.parent / "scratch-r", region=region, threads=2)
+        assert result["dimensions"] == [50, 35, 8]
+        got = slices_of("copy-region")
+        full = expected(source_voxels[1], chain(("median", {"size": 3}), thickness=3, mode="average"))   # (the slab is not in `expected`)
+        vox = source_voxels[1].astype(np.float32)
+        for k, z in enumerate(range(60, 68)):
+            lo, hi = max(0, z - 1), min(D, z + 2)
+            base = vox[lo:hi].mean(axis=0, dtype=np.float64).astype(np.float32)
+            want = sf.to_dtype(sf.apply_steps(base, [{"id": "median", "radius": 1}]), np.uint16)[5:40, 10:60]
+            assert np.array_equal(got[k], want), z
+
+    def test_a_region_is_clamped_and_must_not_be_empty(self):
+        assert filter_volume.clean_region(None, (W, H, D)) == (0, W, 0, H, 0, D)
+        assert filter_volume.clean_region({"x0": -5, "x1": 9999, "z0": 10}, (W, H, D)) == (0, W, 0, H, 10, D)
+        for bad in ({"z0": 40, "z1": 40}, {"x0": 80, "x1": 10}, {"y0": "a"}):
+            with pytest.raises(ValueError):
+                filter_volume.clean_region(bad, (W, H, D))
+        assert filter_volume.region_fraction((0, W, 0, H, 0, D // 2), (W, H, D)) == pytest.approx(0.5)
+
+    def test_a_stop_is_noticed_while_a_layer_is_being_filtered(self, make_scan, monkeypatch):
+        import time
+        make_scan()
+        real = sf.apply_steps
+        monkeypatch.setattr(sf, "apply_steps", lambda img, steps: (time.sleep(0.25), real(img, steps))[1])   # slices that take their time
+        calls = []
+
+        def progress(done, total):
+            calls.append(done)
+            if len(calls) == 2:
+                raise processing.TaskCancelled()
+
+        started = time.monotonic()
+        with pytest.raises(processing.TaskCancelled):
+            filter_volume.run_filter(settings.VOLUMES_DIR / "scan-a", 0, sf.clean_chain(chain(("gaussian", {"sigma": 1}))), out_dir=settings.VOLUMES_DIR / "copy-stop",
+                                     scratch_dir=settings.DATA_DIR.parent / "scratch-s", threads=1, progress=progress)
+        assert calls[-1] < 64 and time.monotonic() - started < 10      # not after the layer's 64 slices (16 s)
+        assert not (settings.DATA_DIR.parent / "scratch-s").exists()
+
+    def test_the_estimate_times_a_sample_and_scales_it(self, make_scan):
+        make_scan()
+        fast = filter_volume.estimate_seconds(settings.VOLUMES_DIR / "scan-a", 0, sf.clean_chain(chain(("gaussian", {"sigma": 1}))), threads=2)
+        slow = filter_volume.estimate_seconds(settings.VOLUMES_DIR / "scan-a", 0, sf.clean_chain(chain(("bilateral", {"advanced": True, "radius": 6, "range": 5}))), threads=2)
+        half = filter_volume.estimate_seconds(settings.VOLUMES_DIR / "scan-a", 0, sf.clean_chain(chain(("gaussian", {"sigma": 1}))), region=(0, W, 0, H, 0, D // 2), threads=2)
+        assert fast["slices"] == D and half["slices"] == D // 2 and fast["seconds"] > 0
+        assert slow["seconds_per_slice"] > fast["seconds_per_slice"]
+
+    def test_a_reader_is_refused_a_copy_that_would_take_too_long_and_the_editor_is_not(self, client, make_scan, editor, reader, auth, db, make_project, monkeypatch):
+        project = make_project("proj-a")
+        volume = make_scan(project=project)
+        db.add(ProjectAccess(project_id=project.id, user_id=reader.id, can_process=True))
+        db.commit()
+        monkeypatch.setattr(settings, "FILTER_MAX_MINUTES", 0.00001)       # 0.6 ms
+        c = chain(("bilateral", {"advanced": True, "radius": 4, "range": 5}))
+        r = ask(client, auth(reader), volume, c)
+        assert r.status_code == 413 and "may take at most" in r.json()["detail"]
+        est = client.post(f"/api/processing/filter-volume/{volume.id}/estimate", json={"chain": c, "level": 0}, headers=auth(reader)).json()
+        assert est["allowed"] is False and est["limit_seconds"] and est["slices"] == D and est["estimated_bytes"] > 0
+        est = client.post(f"/api/processing/filter-volume/{volume.id}/estimate", json={"chain": c, "level": 0}, headers=auth(editor)).json()
+        assert est["allowed"] is True and est["limit_seconds"] is None
+        assert client.post(f"/api/processing/filter-volume/{volume.id}/estimate", json={"chain": c, "level": 0, "region": {"z0": 50, "z1": 50}}, headers=auth(editor)).status_code == 422
+
+    def test_a_region_request_makes_a_smaller_dataset_and_is_a_different_copy(self, client, make_scan, editor, auth, db):
+        volume = make_scan()
+        c = chain(("gaussian", {"sigma": 1}))
+        whole = ask(client, auth(editor), volume, c).json()
+        part = ask(client, auth(editor), volume, c, region={"z0": 10, "z1": 30, "x0": 0, "x1": 50}).json()
+        assert part["id"] != whole["id"]
+        part = client.get(f"/api/processing/tasks/{part['id']}", headers=auth(editor)).json()
+        assert part["status"] == "ready" and part["progress_total"] == 40
+        assert part["params"]["estimated_bytes"] < client.get(f"/api/processing/tasks/{whole['id']}", headers=auth(editor)).json()["params"]["estimated_bytes"]
+        again = ask(client, auth(editor), volume, c, region={"z0": 10, "z1": 30, "x0": 0, "x1": 50}).json()
+        assert again["id"] == part["id"]
+        assert slices_of(part["volume_slug"]).shape == (20, H, 50)
+
+
+class TestWhatCopiesTake:
+    def test_the_editors_see_every_copy_with_its_owner_and_size(self, client, make_scan, editor, reader, auth, db, make_project):
+        project = make_project("proj-a")
+        volume = make_scan(project=project)
+        db.add(ProjectAccess(project_id=project.id, user_id=reader.id, can_process=True))
+        db.commit()
+        ask(client, auth(reader), volume, chain(("gaussian", {"sigma": 1})))
+        ask(client, auth(editor), volume, chain(("gaussian", {"sigma": 2})))
+        assert client.get("/api/processing/filter-usage", headers=auth(reader)).status_code == 403
+        usage = client.get("/api/processing/filter-usage", headers=auth(editor)).json()
+        assert len(usage["copies"]) == 2 and usage["total_used"] == sum(c["bytes"] for c in usage["copies"]) > 0
+        by_name = {u["name"]: u for u in usage["users"]}
+        assert by_name[reader.username]["count"] == 1 and by_name[reader.username]["limit"] == int(settings.FILTER_USER_QUOTA_GB * 1024 ** 3)
+        assert by_name[editor.username]["limit"] is None
+        assert usage["projects"][0]["count"] == 2 and usage["copies"][0]["source_title"] == "Scan A"
+
+    def test_old_copies_of_readers_expire_unless_pinned_and_editors_copies_never_do(self, client, make_scan, editor, reader, auth, db, make_project, monkeypatch):
+        from datetime import timedelta
+        from app.models import AuditEvent
+        project = make_project("proj-a")
+        volume = make_scan(project=project)
+        db.add(ProjectAccess(project_id=project.id, user_id=reader.id, can_process=True))
+        db.commit()
+        ids = {n: ask(client, auth(u), volume, chain(("gaussian", {"sigma": s}))).json()["volume_id"] for n, u, s in (("old", reader, 1), ("pinned", reader, 2), ("editor", editor, 3))}
+        assert filter_budget.expire_copies(db) == 0                         # no time limit set
+        monkeypatch.setattr(settings, "FILTER_TTL_DAYS", 30)
+        for vid in ids.values():
+            v = db.get(Volume, vid)
+            v.created_at = v.created_at - timedelta(days=40)
+            db.add(v)
+        db.commit()
+        assert client.patch(f"/api/processing/filter-copies/{ids['pinned']}", json={"pinned": True}, headers=auth(reader)).status_code == 403
+        assert client.patch(f"/api/processing/filter-copies/{ids['pinned']}", json={"pinned": True}, headers=auth(editor)).status_code == 200
+        usage = {c["id"]: c for c in client.get("/api/processing/filter-usage", headers=auth(editor)).json()["copies"]}
+        assert usage[ids["old"]]["expires_at"] is not None and usage[ids["pinned"]]["expires_at"] is None and usage[ids["editor"]]["expires_at"] is None
+        old_slug = db.get(Volume, ids["old"]).slug
+        assert (settings.VOLUMES_DIR / old_slug).exists()
+        assert filter_budget.expire_copies(db) == 1
+        db.expire_all()
+        assert db.get(Volume, ids["old"]) is None and not (settings.VOLUMES_DIR / old_slug).exists()
+        assert db.get(Volume, ids["pinned"]) is not None and db.get(Volume, ids["editor"]) is not None
+        events = [e for e in db.exec(select(AuditEvent)).all() if e.action == "volume.expire"]
+        assert len(events) == 1 and events[0].target_id == ids["old"]

@@ -31,7 +31,7 @@ from ..helpers import filter_volume, report_pdf, slice_filters, tiff_export
 from ..helpers.slices import SliceError
 from ..models import AssetStatus, ProcessingTask, Project, Role, TaskStatus, User, Volume
 from ..schemas import (
-    FilterQuota, FilterVolumeLevel, FilterVolumeOptions, FilterVolumeRequest, FileAccessUrl, ReportPdfFont, ReportPdfFonts, ReportPdfRequest, TaskRead, TiffExportOptions, TiffExportRequest,
+    FilterCopyRead, FilterEstimate, FilterEstimateRequest, FilterQuota, FilterUsage, FilterVolumeLevel, PinCopy, FilterVolumeOptions, FilterVolumeRequest, FileAccessUrl, ReportPdfFont, ReportPdfFonts, ReportPdfRequest, TaskRead, TiffExportOptions, TiffExportRequest,
     TiffLevelOption,
 )
 from ..security import create_file_token
@@ -460,11 +460,20 @@ def request_filter_volume(
         raise HTTPException(status_code=400, detail="Only 8 and 16 bit volumes can be filtered")
 
     window = {"center": body.window.center, "width": body.window.width} if body.window else None
+    try:
+        region = filter_volume.clean_region(body.region.model_dump() if body.region else None, plan["dimensions"])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    whole = region == (0, plan["dimensions"][0], 0, plan["dimensions"][1], 0, plan["dimensions"][2])
+    share = filter_volume.region_fraction(region, plan["dimensions"])
+    # only the part that is kept is stored (and held in the working file); the overhead of the indexes stays
+    plan = dict(plan, estimated_bytes=int(plan["estimated_bytes"] * share) + filter_volume._FIXED_OVERHEAD, scratch_bytes=int(plan["scratch_bytes"] * share))
+    region_key = "" if whole else ",".join(str(v) for v in region)
     chain_key = json.dumps({"items": [[it["id"], it["params"]] for it in slice_filters.active_items(chain)], "source": chain["source"]},
                            sort_keys=True, separators=(",", ":"))
     window_key = f"{window['center']:.6g},{window['width']:.6g}" if window else ""
     processing.cleanup_expired()
-    existing = filter_budget.find_existing(session, volume.id, body.level, chain_key, window_key)
+    existing = filter_budget.find_existing(session, volume.id, body.level, chain_key, window_key, region_key)
     if existing is not None:
         task = session.exec(select(ProcessingTask).where(
             ProcessingTask.kind == processing.KIND_FILTER_VOLUME, ProcessingTask.volume_id == existing.id)).first()
@@ -475,6 +484,12 @@ def request_filter_volume(
     _check_active_limit(session, user)
     quota = filter_budget.quota_for(session, user, volume.project_id, _pending_export_bytes(session))
     filter_budget.ensure_room(quota, plan["estimated_bytes"], plan["scratch_bytes"])
+    if quota.max_seconds is not None:   # a reader's copy may not tie the server up for too long
+        seconds = _timed(volume, body.level, chain, window, None if whole else region)["seconds"]
+        if seconds > quota.max_seconds:
+            raise HTTPException(status_code=413, detail=(
+                f"This copy would take about {_minutes(seconds)} on this server; one copy may take at most {_minutes(quota.max_seconds)}. "
+                "Choose a coarser level, a smaller region or fewer slow filters."))
 
     title = (body.title or "").strip() or _default_title(volume, chain)
     slug = _free_volume_slug(session, slugify(title, fallback=volume.slug)[:60])
@@ -485,26 +500,30 @@ def request_filter_volume(
         raise HTTPException(status_code=409, detail="Try again: that name was just taken")
     names = slice_filters.describe(chain)
     w, h, d = plan["dimensions"]
+    kept = (region[1] - region[0], region[3] - region[2], region[5] - region[4])
     copy = Volume(
         slug=slug, title=title, project_id=volume.project_id, tags=volume.tags, created_by=user.id, status=AssetStatus.processing,
-        description=(f"Made from “{volume.title}” (level {body.level}, {w} x {h} x {d} voxels) with: {', '.join(names)}."),
+        description=(f"Made from “{volume.title}” (level {body.level}, {w} x {h} x {d} voxels"
+                     + ("" if whole else f", region x {region[0]}-{region[1]}, y {region[2]}-{region[3]}, slices {region[4]}-{region[5]}") + f") with: {', '.join(names)}."),
         status_log=f"{processing._now()}  Queued: filtered copy of “{volume.title}”\n",
         derived_from_id=volume.id,
         derived_spec=json.dumps({"level": body.level, "filters": names, "chain": chain, "window": window, "key": chain_key,
-                                 "window_key": window_key, "estimated_bytes": plan["estimated_bytes"]}),
+                                 "window_key": window_key, "region": None if whole else list(region), "region_key": region_key,
+                                 "estimated_bytes": plan["estimated_bytes"]}),
     )
     session.add(copy)
     session.flush()
     task = ProcessingTask(
         kind=processing.KIND_FILTER_VOLUME, volume_id=copy.id, volume_slug=copy.slug, volume_title=copy.title, created_by=user.id,
-        progress_total=2 * d,
+        progress_total=2 * kept[2],
         params=json.dumps({
             "source_volume_id": volume.id, "source_slug": volume.slug, "source_title": volume.title, "level": body.level,
-            "chain": chain, "filters": names, "window": window, "estimated_bytes": plan["estimated_bytes"],
+            "chain": chain, "filters": names, "window": window, "region": None if whole else list(region),
+            "estimated_bytes": plan["estimated_bytes"],
             "reserve_data": plan["estimated_bytes"], "reserve_scratch": plan["scratch_bytes"],
         }),
     )
-    processing.add_log(task, f"Queued: level {body.level} ({w} x {h} x {d} voxels), about {processing.fmt_bytes(plan['estimated_bytes'])} on disk")
+    processing.add_log(task, f"Queued: level {body.level} ({kept[0]} x {kept[1]} x {kept[2]} voxels), about {processing.fmt_bytes(plan['estimated_bytes'])} on disk")
     session.add(task)
     session.flush()
     audit.record(session, request, user, "volume.create", "volume", copy.id, copy.slug, title=title, derived_from=volume.id, level=body.level, filters=names)
@@ -518,3 +537,69 @@ def request_filter_volume(
         session.commit()
         raise
     return _read(task, user, _names(session, [task]))
+
+
+def _minutes(seconds: float) -> str:
+    return f"{max(1, round(seconds / 60))} min" if seconds >= 90 else f"{max(1, round(seconds))} s"
+
+
+def _timed(volume: Volume, level: int, chain: dict, window: Optional[dict], region: Optional[tuple]) -> dict:
+    try:
+        return filter_volume.estimate_seconds(_volume_dir(volume.slug), level, chain, window=window, region=region, threads=settings.FILTER_THREADS)
+    except (slice_filters.ChainError, filter_volume.SliceError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/filter-volume/{volume_id}/estimate", response_model=FilterEstimate)
+def estimate_filter_volume(volume_id: int, body: FilterEstimateRequest, session: Session = Depends(get_session), user: User = Depends(account)):
+    """How long the copy would take and how much it would take on the disk: one sample slice of the volume is filtered on
+    the server (a second or two) and the time is scaled to the region. The Filter layout shows it before the button is
+    pressed; a reader's request that would exceed the limit is refused with this number."""
+    volume = _ready_volume(session, user, volume_id)
+    if not _can_filter(session, user, volume):
+        raise HTTPException(status_code=403, detail="You may not make filtered copies in this project. Ask an editor to allow it.")
+    try:
+        chain = slice_filters.clean_chain(body.chain)
+    except slice_filters.ChainError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    plan = next((lv for lv in filter_volume.plan_levels(_volume_dir(volume.slug), _volume_meta(volume), settings.FILTER_SIZE_FACTOR)
+                 if lv["level"] == body.level), None)
+    if plan is None:
+        raise HTTPException(status_code=400, detail=f"This volume has no level {body.level}")
+    try:
+        region = filter_volume.clean_region(body.region.model_dump() if body.region else None, plan["dimensions"])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    window = {"center": body.window.center, "width": body.window.width} if body.window else None
+    timed = _timed(volume, body.level, chain, window, region)
+    quota = filter_budget.quota_for(session, user, volume.project_id, _pending_export_bytes(session))
+    over = quota.max_seconds is not None and timed["seconds"] > quota.max_seconds
+    share = filter_volume.region_fraction(region, plan["dimensions"])
+    return FilterEstimate(
+        slices=timed["slices"], seconds=timed["seconds"], filter_seconds=timed["filter_seconds"], pack_seconds=timed["pack_seconds"],
+        estimated_bytes=int(plan["estimated_bytes"] * share) + filter_volume._FIXED_OVERHEAD, limit_seconds=quota.max_seconds, allowed=not over,
+        reason=f"It would take about {_minutes(timed['seconds'])}; one copy may take at most {_minutes(quota.max_seconds)}." if over else None,
+    )
+
+
+@router.get("/filter-usage", response_model=FilterUsage)
+def filter_usage(session: Session = Depends(get_session), _editor: User = Depends(require_roles(*_EDITORS))):
+    """For editors: every filtered copy with its size, who made it and when it expires, and the totals per person and per project."""
+    return filter_budget.usage(session, _pending_export_bytes(session))
+
+
+@router.patch("/filter-copies/{volume_id}")
+def pin_filter_copy(volume_id: int, body: PinCopy, request: Request, session: Session = Depends(get_session),
+                    editor: User = Depends(require_roles(*_EDITORS))):
+    """Pins a filtered copy (the time limit VG_FILTER_TTL_DAYS does not delete it) or unpins it."""
+    volume = session.get(Volume, volume_id)
+    if volume is None or volume.derived_from_id is None:
+        raise HTTPException(status_code=404, detail="Filtered copy not found")
+    spec = filter_budget.spec_of(volume)
+    if bool(spec.get("pinned")) != body.pinned:
+        spec["pinned"] = body.pinned
+        volume.derived_spec = json.dumps(spec)
+        session.add(volume)
+        audit.record(session, request, editor, "volume.pin", "volume", volume.id, volume.slug, pinned=body.pinned)
+        session.commit()
+    return {"ok": True, "pinned": body.pinned}

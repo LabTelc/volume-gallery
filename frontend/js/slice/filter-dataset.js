@@ -36,9 +36,42 @@ export function chainHasWork(chain) {
   return chain.items.some((it) => it.enabled) || (chain.source && chain.source.thickness > 1);
 }
 
-/** The body of POST /api/processing/filter-volume/{id}. `window`: the window on the screen ({center, width}). */
-export function requestBody(chain, level, title, window) {
+/** The region typed into the panel as the server wants it: {x0, x1, y0, y1, z0, z1} with only the numbers that were given
+ *  (a missing one is the whole extent), or null when nothing was given. `values`: the same keys, as strings or numbers. */
+export function regionFromInputs(values) {
+  const out = {};
+  for (const key of ["x0", "x1", "y0", "y1", "z0", "z1"]) {
+    const raw = values?.[key];
+    if (raw === undefined || raw === null || `${raw}`.trim() === "") continue;
+    const n = Math.floor(Number(raw));
+    if (Number.isFinite(n)) out[key] = Math.max(0, n);
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** What share of a level's voxels a region keeps (1 for none). `dims`: [x, y, z] of the level. */
+export function regionShare(region, dims) {
+  if (!region) return 1;
+  const [w, h, d] = dims;
+  const span = (lo, hi, n) => Math.max(0, Math.min(n, hi ?? n) - Math.max(0, lo ?? 0));
+  return (span(region.x0, region.x1, w) * span(region.y0, region.y1, h) * span(region.z0, region.z1, d)) / (w * h * d);
+}
+
+/** "40 s", "12 min", "3 h 20 min": how long a copy is expected to take, in words. */
+export function formatDuration(seconds) {
+  if (!(seconds > 0)) return "a moment";
+  if (seconds < 90) return `${Math.max(1, Math.round(seconds))} s`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 90) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  return minutes % 60 ? `${h} h ${minutes % 60} min` : `${h} h`;
+}
+
+/** The body of POST /api/processing/filter-volume/{id} (and of .../estimate, which ignores the name). `window`: the window on
+ *  the screen ({center, width}); `region`: see regionFromInputs. */
+export function requestBody(chain, level, title, window, region = null) {
   const body = { chain: serializeChain(chain), level };
+  if (region) body.region = region;
   const name = (title || "").trim();
   if (name) body.title = name;
   if (window && window.width > 0) body.window = { center: window.center, width: window.width };
@@ -53,6 +86,7 @@ export function budgetText(quota) {
   if (!quota) return "";
   const parts = [];
   if (quota.user_limit != null) parts.push(`You have ${fmt(Math.max(0, quota.user_limit - quota.user_used))} of ${fmt(quota.user_limit)} left for your copies.`);
+  if (quota.max_seconds != null) parts.push(`One copy may take at most ${formatDuration(quota.max_seconds)}.`);
   if (quota.project_limit != null) parts.push(`This project has ${fmt(Math.max(0, quota.project_limit - quota.project_used))} of ${fmt(quota.project_limit)} left for copies.`);
   return parts.join(" ");
 }
@@ -71,6 +105,15 @@ export function pickLevel(options) {
   if (ok(options.default_level)) return options.default_level;
   const first = options.levels.find((l) => l.allowed);
   return first ? first.level : null;
+}
+
+/** How a filtered copy says where it comes from: "median, gaussian · 1/2 resolution" (null for a volume that is not a copy).
+ *  `v` is a VolumeRead (derived_from_id, derived_filters, derived_level). */
+export function provenanceText(v) {
+  if (!v || !v.derived_from_id) return null;
+  const level = Number(v.derived_level) || 0;
+  const filters = (v.derived_filters || []).join(", ") || "copy";
+  return `${filters} \u00b7 ${level === 0 ? "full resolution" : `1/${2 ** level} resolution`}`;
 }
 
 /** What the new dataset's task says while it is made, for the line under the button. */

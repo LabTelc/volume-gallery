@@ -23,16 +23,17 @@ disk), but they are to the floor, the project budget and the number of active co
 import json
 import os
 import shutil
-from typing import List, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Dict, List, Optional
 
 from fastapi import HTTPException
 from sqlmodel import Session, select
 
-from . import processing
+from . import audit, processing
 from .config import settings
 from .helpers import storage
-from .models import AssetStatus, ProcessingTask, Role, User, Volume
-from .schemas import FilterQuota
+from .models import AssetStatus, ProcessingTask, Project, Role, User, Volume
+from .schemas import FilterCopyRead, FilterQuota, FilterUsage, FilterUsageRow
 
 GB = 1024 ** 3
 GUARD_OVERRUN = 1.5            # a copy may grow to this many times its estimate before it is stopped
@@ -82,8 +83,9 @@ def derived_used(session: Session, *, user_id: Optional[int] = None, project_id:
     return total
 
 
-def quota_for(session: Session, user: User, project_id: Optional[int], pending_export: int = 0) -> FilterQuota:
-    staff = user.role in (Role.admin, Role.editor)
+def free_space(session: Session, pending_export: int = 0) -> tuple:
+    """(free bytes on the data disk, free bytes on the processing disk, whether that is the same disk), each after what the
+    queued and running copies (and TIFF stacks, `pending_export`) have reserved."""
     data_dir, scratch_dir = settings.VOLUMES_DIR, settings.PROCESSING_DIR
     res_data, res_scratch = reserved_totals(session)
     scratch_root = scratch_dir if scratch_dir.exists() else data_dir
@@ -93,6 +95,12 @@ def quota_for(session: Session, user: User, project_id: Optional[int], pending_e
         shared = False
     free_data = max(0, shutil.disk_usage(data_dir).free - res_data - pending_export - (res_scratch if shared else 0))
     free_scratch = free_data if shared else max(0, shutil.disk_usage(scratch_root).free - res_scratch)
+    return free_data, free_scratch, shared
+
+
+def quota_for(session: Session, user: User, project_id: Optional[int], pending_export: int = 0) -> FilterQuota:
+    staff = user.role in (Role.admin, Role.editor)
+    free_data, free_scratch, shared = free_space(session, pending_export)
     return FilterQuota(
         user_limit=None if staff else _limit(settings.FILTER_USER_QUOTA_GB),
         user_used=derived_used(session, user_id=user.id),
@@ -101,6 +109,8 @@ def quota_for(session: Session, user: User, project_id: Optional[int], pending_e
         max_single=None if staff else _limit(settings.FILTER_MAX_GB),
         free_data=free_data, free_scratch=free_scratch, shared_disk=shared, reserve=int(max(0, settings.FILTER_MIN_FREE_GB) * GB),
         active=len(active_tasks(session)), max_active=settings.FILTER_MAX_ACTIVE or None,
+        max_seconds=None if staff or settings.FILTER_MAX_MINUTES <= 0 else settings.FILTER_MAX_MINUTES * 60,
+        ttl_days=max(0, settings.FILTER_TTL_DAYS),
     )
 
 
@@ -158,14 +168,98 @@ def make_guard(out_dir, estimate: int):
     return guard
 
 
-def find_existing(session: Session, source_id: int, level: int, chain_key: str, window_key: str) -> Optional[Volume]:
+def find_existing(session: Session, source_id: int, level: int, chain_key: str, window_key: str, region_key: str = "") -> Optional[Volume]:
     """A copy (finished or being made) of the same volume with the same level, chain and window, if there is one."""
     for v in session.exec(select(Volume).where(Volume.derived_from_id == source_id)).all():
         try:
             spec = json.loads(v.derived_spec or "{}")
         except ValueError:
             continue
-        if spec.get("level") == level and spec.get("key") == chain_key and spec.get("window_key") == window_key \
+        if spec.get("level") == level and spec.get("key") == chain_key and spec.get("window_key") == window_key and spec.get("region_key", "") == region_key \
                 and v.status in (AssetStatus.ready, AssetStatus.processing):
             return v
     return None
+
+
+def spec_of(volume: Volume) -> dict:
+    try:
+        spec = json.loads(volume.derived_spec or "{}")
+        return spec if isinstance(spec, dict) else {}
+    except ValueError:
+        return {}
+
+
+def _aware(moment: Optional[datetime]) -> Optional[datetime]:
+    return moment if moment is None or moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def expiry_of(volume: Volume, creator: Optional[User]) -> Optional[datetime]:
+    """When the time limit (VG_FILTER_TTL_DAYS) deletes this copy: only copies made by readers, and not pinned ones."""
+    if settings.FILTER_TTL_DAYS <= 0 or creator is None or creator.role in (Role.admin, Role.editor) or spec_of(volume).get("pinned"):
+        return None
+    made = _aware(volume.created_at)
+    return made + timedelta(days=settings.FILTER_TTL_DAYS) if made else None
+
+
+def usage(session: Session, pending_export: int = 0) -> FilterUsage:
+    """Every filtered copy and what the copies take, per person and per project: the editors' view of the disk."""
+    volumes = session.exec(select(Volume).where(Volume.derived_from_id != None)).all()  # noqa: E711
+    users = {u.id: u for u in session.exec(select(User)).all()}
+    projects = {p.id: p for p in session.exec(select(Project)).all()}
+    titles = {v.id: v.title for v in session.exec(select(Volume)).all()}
+    in_progress = {t.volume_id: t for t in active_tasks(session)}
+    copies, per_user, per_project, total = [], {}, {}, 0
+    for v in volumes:
+        task = in_progress.get(v.id)
+        size = reserved(task)[0] if task is not None else (storage.cached_scan("volume", v.slug).bytes if v.status == AssetStatus.ready else 0)
+        creator, spec = users.get(v.created_by), spec_of(v)
+        copies.append(FilterCopyRead(
+            id=v.id, title=v.title, slug=v.slug, status=v.status.value, project_id=v.project_id,
+            project_title=projects[v.project_id].title if v.project_id in projects else None, source_id=v.derived_from_id,
+            source_title=titles.get(v.derived_from_id), created_by=v.created_by, created_by_name=creator.username if creator else None,
+            created_by_role=creator.role.value if creator else None, created_at=v.created_at, bytes=size,
+            filters=[str(f) for f in spec.get("filters", [])], level=spec.get("level"), pinned=bool(spec.get("pinned")),
+            expires_at=expiry_of(v, creator),
+        ))
+        total += size
+        for table, key, name in ((per_user, v.created_by, creator.username if creator else "(deleted user)"),
+                                 (per_project, v.project_id, projects[v.project_id].title if v.project_id in projects else "(no project)")):
+            row = table.setdefault(key, [name, 0, 0])
+            row[1] += 1
+            row[2] += size
+    free_data = free_space(session, pending_export)[0]
+    user_limit, project_limit = _limit(settings.FILTER_USER_QUOTA_GB), _limit(settings.FILTER_PROJECT_QUOTA_GB)
+
+    def rows(table, limit_for):
+        return sorted((FilterUsageRow(id=k, name=n, count=c, used=b, limit=limit_for(k)) for k, (n, c, b) in table.items()),
+                      key=lambda r: -r.used)
+
+    return FilterUsage(
+        copies=sorted(copies, key=lambda c: -c.bytes),
+        users=rows(per_user, lambda k: None if users.get(k) is None or users[k].role in (Role.admin, Role.editor) else user_limit),
+        projects=rows(per_project, lambda _k: project_limit),
+        total_used=total, free_data=free_data, reserve=int(max(0, settings.FILTER_MIN_FREE_GB) * GB), reserved_by_queue=reserved_totals(session)[0], ttl_days=max(0, settings.FILTER_TTL_DAYS),
+    )
+
+
+def expire_copies(session: Session, now: Optional[datetime] = None) -> int:
+    """Deletes the copies readers made that outlived VG_FILTER_TTL_DAYS and are not pinned (an editor pins one on the
+    Processing page). Returns how many. Each deletion is on the audit trail as volume.expire."""
+    from .routers.volumes import purge_volume
+
+    if settings.FILTER_TTL_DAYS <= 0:
+        return 0
+    now = now or datetime.now(timezone.utc)
+    removed = 0
+    in_progress = {t.volume_id for t in active_tasks(session)}
+    for v in session.exec(select(Volume).where(Volume.derived_from_id != None)).all():  # noqa: E711
+        if v.id in in_progress or v.status == AssetStatus.processing:
+            continue
+        when = expiry_of(v, session.get(User, v.created_by) if v.created_by else None)
+        if when is not None and when <= now:
+            audit.record(session, None, None, "volume.expire", "volume", v.id, v.slug, title=v.title, days=settings.FILTER_TTL_DAYS)
+            purge_volume(session, v)
+            session.delete(v)
+            removed += 1
+    session.commit()
+    return removed

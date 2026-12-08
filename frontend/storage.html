@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Storage — Volume Gallery</title>
+<script><%= require("./js/theme-init.js?raw") %></script>
+<link rel="stylesheet" href="<%= require('./css/style.css') %>" />
+<style>
+  .stats { display: flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: var(--radius); margin: 1em 0; }
+  .stat { flex: 1 1 190px; padding: 0.7em 1em; border-right: 1px solid var(--line); min-width: 0; }
+  .stat:last-child { border-right: 0; }
+  .stat .n { font: 600 1.5em var(--mono); }
+  .stat .l { color: var(--text-dim); font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.04em; }
+  .stat .d { color: var(--text-dim); font-size: 0.85em; margin-top: 0.2em; }
+  .filters { display: flex; flex-wrap: wrap; gap: 0.5em; align-items: center; margin: 0.8em 0; }
+  .sub { color: var(--text-dim); font-size: 0.85em; }
+  .warn { color: var(--danger); }
+  .okc { color: var(--ok); }
+  .bar > i { display: block; height: 100%; background: var(--accent); }
+  .bar.big { height: 14px; }
+  td.num, th.num { text-align: right; font-family: var(--mono); white-space: nowrap; }
+  .bar { height: 8px; background: var(--panel-raised); border: 1px solid var(--line); border-radius: 2px; overflow: hidden; min-width: 60px; }
+  /* the three tables of the filtered datasets: fixed columns, the same in both summary tables */
+  .fu-table { table-layout: fixed; width: 100%; }
+  .fu-table th, .fu-table td { overflow-wrap: anywhere; vertical-align: middle; }
+  .fu-table th.num, .fu-table td.num { text-align: right; }
+  .fu-table .ctr { text-align: center; }
+  .fu-table input[type="checkbox"] { width: auto; margin: 0; padding: 0; }
+  .fu-table .over { color: var(--danger); }
+</style>
+</head>
+<body>
+  <div class="app-shell" id="shell"></div>
+
+</body>
+</html>

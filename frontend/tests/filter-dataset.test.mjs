@@ -4,7 +4,7 @@ import { addFilter, createChain, setParam } from "../js/slice/filter-chain.js";
 import { SliceState } from "../js/slice/cursor.js";
 import {
   blockedLayoutsFor, budgetText, canUseFilter, chainHasWork, chainNames, defaultDatasetName, heavyFilterIds, levelOptionText, pickLevel,
-  progressText, requestBody,
+  formatDuration, progressText, provenanceText, regionFromInputs, regionShare, requestBody,
 } from "../js/slice/filter-dataset.js";
 import { isDatasetTask, taskTitle } from "../js/task-format.js";
 
@@ -93,4 +93,38 @@ test("progress and the Processing page's view of the task", () => {
   assert.equal(isDatasetTask(task), true);
   assert.equal(isDatasetTask({ kind: "tiff_export" }), false);
   assert.equal(taskTitle(task), "Filtered dataset \u00b7 median \u00b7 full resolution");
+});
+
+test("a region is what was typed, and nothing else", () => {
+  assert.equal(regionFromInputs({ z0: "", z1: "  ", x0: "" }), null);
+  assert.equal(regionFromInputs(undefined), null);
+  assert.deepEqual(regionFromInputs({ z0: "10", z1: "30", x0: "", y1: 12.7 }), { z0: 10, z1: 30, y1: 12 });
+  assert.deepEqual(regionFromInputs({ z0: "-4", x1: "abc" }), { z0: 0 });
+  const body = requestBody(withFilters("gaussian"), 1, "", null, { z0: 5 });
+  assert.deepEqual(body.region, { z0: 5 });
+  assert.equal("region" in requestBody(withFilters("gaussian"), 1, "", null, null), false);
+});
+
+test("the share of the voxels a region keeps follows the server's clamping", () => {
+  assert.equal(regionShare(null, [100, 100, 100]), 1);
+  assert.equal(regionShare({ z0: 0, z1: 50 }, [100, 100, 100]), 0.5);
+  assert.equal(regionShare({ x0: 25, x1: 75, z1: 9999 }, [100, 100, 100]), 0.5);
+  assert.equal(regionShare({ z0: 80, z1: 20 }, [100, 100, 100]), 0);
+});
+
+test("durations are said the way a person would", () => {
+  assert.equal(formatDuration(0), "a moment");
+  assert.equal(formatDuration(3), "3 s");
+  assert.equal(formatDuration(89), "89 s");
+  assert.equal(formatDuration(600), "10 min");
+  assert.equal(formatDuration(5400), "1 h 30 min");
+  assert.equal(formatDuration(7200), "2 h");
+  assert.equal(formatDuration(3 * 3600 + 20 * 60), "3 h 20 min");
+  assert.match(budgetText({ max_seconds: 7200 }), /at most 2 h\./);
+});
+
+test("a filtered copy says where it comes from", () => {
+  assert.equal(provenanceText({ derived_from_id: null }), null);
+  assert.equal(provenanceText({ derived_from_id: 3, derived_filters: ["median", "gaussian"], derived_level: 0 }), "median, gaussian \u00b7 full resolution");
+  assert.equal(provenanceText({ derived_from_id: 3, derived_filters: [], derived_level: 2 }), "copy \u00b7 1/4 resolution");
 });

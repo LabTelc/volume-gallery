@@ -118,7 +118,9 @@
   .filter-card.dragging { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); box-sizing: border-box; }
   .filter-placeholder { border: 1px dashed var(--accent); border-radius: 6px; box-sizing: border-box; }
   .filter-card-head { display: flex; align-items: center; gap: 3px; }
-  .filter-card-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  /* (the app-wide `input { width: 100%; padding }` would make this checkbox fill the row and squeeze the name to nothing) */
+  .filter-card-head input[type="checkbox"] { flex: 0 0 auto; width: auto; margin: 0 2px; padding: 0; }
+  .filter-card-title { flex: 1 1 6ch; min-width: 6ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .filter-icon, .filter-grip { width: 22px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text-dim); font-size: 13px; line-height: 1; cursor: pointer; flex-shrink: 0; }
   .filter-grip { cursor: grab; touch-action: none; font-size: 15px; }
   .filter-icon:hover:not(:disabled), .filter-grip:hover { border-color: var(--viewer-border); color: var(--text); }
@@ -344,6 +346,12 @@
 
   .ctl-select-row { display: flex; align-items: center; justify-content: space-between; gap: 0.6em; margin-bottom: 0.7em; }
   .ctl-row-label { color: var(--text-dim); font-size: 11px; flex-shrink: 0; }
+  /* the New dataset form: one label width, so the level, the name and the from / to fields of the region start at the same place */
+  .filter-dataset .ctl-select-row { justify-content: flex-start; }
+  .filter-dataset .ctl-select-row > .ctl-row-label { flex: 0 0 5.2em; }
+  .filter-dataset .ctl-select-row > .ctl-select-input { flex: 1 1 0; width: 0; }
+  .filter-dataset input[type="number"] { text-align: right; }
+  .filter-dataset summary { cursor: pointer; margin: 2px 0 6px; font-size: 11px; color: var(--text-dim); }
   .ctl-select-input {
     background: color-mix(in srgb, var(--panel-raised) 82%, transparent);
     border: 1px solid var(--viewer-border);

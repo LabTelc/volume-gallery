@@ -164,7 +164,7 @@ function renderDatasets() {
               <strong>${escapeHtml(d.title)}</strong>
               ${d.description ? `<span class="dim dataset-desc">${escapeHtml(d.description)}</span>` : ""}
             </span>
-            <span class="dim dataset-kind">${KIND_LABEL[d.type]}${datasetBadge(d)}</span>
+            <span class="dim dataset-kind">${KIND_LABEL[d.type]}${d.derived_from_id ? " \u00b7 filtered copy" : ""}${ready ? "" : ` \u00b7 ${escapeHtml(d.status)}`}</span>
           </${ready ? "a" : "div"}>
           ${tiff}
         </div>`;

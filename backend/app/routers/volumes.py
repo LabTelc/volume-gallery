@@ -548,25 +548,25 @@ def delete_volume(
         raise HTTPException(status_code=404, detail="Volume not found")
     if volume is None or not _can_delete_volume(session, editor, volume):
         raise HTTPException(status_code=403, detail=f"Requires one of roles: {[Role.admin.value, Role.editor.value]}")
-    _invalidate_volume_cache(volume_id)
-    shutil.rmtree(_volume_dir(volume.slug), ignore_errors=True)
-    workdir.discard_job("volumes", volume.slug)
-    delete_volume_mesh(session, volume)
-    for grant in session.exec(select(VolumeAccess).where(VolumeAccess.volume_id == volume_id)).all():
-        session.delete(grant)
-    for saved in session.exec(select(AnimationPath).where(AnimationPath.volume_id == volume_id)).all():
-        session.delete(saved)
-    for saved in session.exec(select(ViewBookmark).where(ViewBookmark.volume_id == volume_id)).all():
-        session.delete(saved)
-    # the processing tasks (a task that is still running notices that its row is gone and stops). The report belongs
-    # to the project and stays.
-    for row in session.exec(select(ProcessingTask).where(ProcessingTask.volume_id == volume_id)).all():
-        session.delete(row)
-    forget_item(session, "volume", volume_id)
+    purge_volume(session, volume)
     audit.record(session, request, editor, "volume.delete", "volume", volume.id, volume.slug, title=volume.title)
     session.delete(volume)
     session.commit()
     return {"ok": True}
+
+
+def purge_volume(session: Session, volume: Volume) -> None:
+    """Removes everything that belongs to a volume except its row: files, mesh, grants, saved paths and views, processing
+    tasks (a task that is still running notices that its row is gone and stops) and the entry in its folder. The report
+    belongs to the project and stays. The caller deletes the row and commits."""
+    _invalidate_volume_cache(volume.id)
+    shutil.rmtree(_volume_dir(volume.slug), ignore_errors=True)
+    workdir.discard_job("volumes", volume.slug)
+    delete_volume_mesh(session, volume)
+    for model in (VolumeAccess, AnimationPath, ViewBookmark, ProcessingTask):
+        for row in session.exec(select(model).where(model.volume_id == volume.id)).all():
+            session.delete(row)
+    forget_item(session, "volume", volume.id)
 
 
 # ---------- Editor: access control ----------

@@ -238,7 +238,7 @@ def _run_filter_volume(session: Session, task: ProcessingTask, progress: Callabl
     try:
         result = filter_volume.run_filter(
             settings.VOLUMES_DIR / source.slug, level, chain, out_dir=out_dir, scratch_dir=scratch, window=params.get("window"),
-            threads=settings.FILTER_THREADS, progress=progress,
+            region=tuple(params["region"]) if params.get("region") else None, threads=settings.FILTER_THREADS, progress=progress,
             guard=filter_budget.make_guard(out_dir, int(params.get("estimated_bytes") or 0)), log=log,
         )
     except slice_filters.ChainError as exc:
@@ -379,6 +379,9 @@ def cleanup_expired(now: Optional[datetime] = None) -> int:
             ended = aware(task.finished_at) or aware(task.created_at)
             if ended is not None and now - ended > FORGET_AFTER:   # (only the record: the new volume stays)
                 session.delete(task)
+        from . import filter_budget   # (the time limit of filtered copies made by readers; off unless VG_FILTER_TTL_DAYS is set)
+
+        filter_budget.expire_copies(session, now)
         session.commit()
         owned = {(str(folder_of(t)), t.result_name) for t in session.exec(select(ProcessingTask)).all() if t.result_name}
     sweep_orphans(owned)

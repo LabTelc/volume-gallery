@@ -151,6 +151,11 @@ class Settings:
     # How much bigger than the volume it is made from a filtered copy is assumed to be, when its size is estimated before
     # it is made. Filters that sharpen make noise that compresses badly; 1.5 is on the safe side for them.
     FILTER_SIZE_FACTOR: float = float(os.environ.get("VG_FILTER_SIZE_FACTOR") or "1.5")
+    # The longest a reader's single copy may be expected to take (minutes of the server's time, found by filtering a sample
+    # slice before the copy is queued; 0 = no limit). Editors are not limited.
+    FILTER_MAX_MINUTES: float = float(os.environ.get("VG_FILTER_MAX_MINUTES") or "120")
+    # Copies made by readers are deleted this many days after they were made, unless an editor pinned them (0 = never).
+    FILTER_TTL_DAYS: int = int(os.environ.get("VG_FILTER_TTL_DAYS") or "0")
     # Threads that filter slices of one copy at the same time (empty = the smaller of 4 and the CPU count).
     FILTER_THREADS: int = int(os.environ.get("VG_FILTER_THREADS") or min(4, os.cpu_count() or 2))
 

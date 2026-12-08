@@ -108,6 +108,7 @@ const NAV_ICONS = {
   audit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`,
   help: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg>`,
   shares: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`,
+  storage: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>`,
   processing: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y=\"4\" width=\"16\" height=\"16\" rx=\"2\"/><rect x=\"9\" y=\"9\" width=\"6\" height=\"6\"/><path d=\"M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3\"/></svg>`,
   account: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
 };
@@ -951,6 +952,25 @@ export const api = {
     filterVolumeOptions(volumeId) {
         return request(`/api/processing/filter-volume/${volumeId}`);
     },
+    // How long a copy would take (a sample slice is filtered on the server) and how big it would be: {seconds, estimated_bytes, allowed, reason}
+    estimateFilterVolume(volumeId, body) {
+        return request(`/api/processing/filter-volume/${volumeId}/estimate`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(body),
+        });
+    },
+    // Editors: every filtered copy with its size, owner and expiry, and the totals per person and per project
+    filterUsage() {
+        return request("/api/processing/filter-usage");
+    },
+    pinFilterCopy(volumeId, pinned) {
+        return request(`/api/processing/filter-copies/${volumeId}`, {
+            method: "PATCH",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({pinned}),
+        });
+    },
     createFilterVolume(volumeId, body) {
         return request(`/api/processing/filter-volume/${volumeId}`, {
             method: "POST",
@@ -1132,11 +1152,14 @@ export function renderShell(activePage, role, username) {
             navItems.push({href: "/upload.html", label: "Upload", key: "upload"});
         }
         navItems.push({href: "/processing.html", label: "Queue", key: "processing", badge: true});
+        // Editors manage the filtered datasets here; for admins it is under Admin, with the disks
+        if (role === "editor") navItems.push({href: "/storage.html", label: "Storage", key: "storage"});
         if (role === "admin") {
             // Admin-only pages sit under a divider of their own, apart from everyday work.
             navItems.push({divider: "Admin"});
             navItems.push({href: "/admin.html", label: "Users", key: "admin"});
             navItems.push({href: "/shares.html", label: "Shares", key: "shares"});
+            navItems.push({href: "/storage.html", label: "Storage", key: "storage"});
             navItems.push({href: "/audit.html", label: "Audit log", key: "audit"});
             navItems.push({divider: ""});
         }

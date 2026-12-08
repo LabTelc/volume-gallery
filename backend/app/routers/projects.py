@@ -65,6 +65,7 @@ def _top_level_datasets(session: Session, project_ids) -> Dict[int, List[Project
             out[d.project_id].append(ProjectDatasetRead(
                 type=kind, id=d.id, slug=d.slug, title=d.title, description=d.description, status=d.status,
                 has_thumbnail=bool(d.thumbnail_path), tags=split_tags(d.tags), created_at=d.created_at.isoformat(),
+                derived_from_id=getattr(d, "derived_from_id", None),
             ))
     for rows in out.values():
         rows.sort(key=lambda r: (r.created_at, r.id))

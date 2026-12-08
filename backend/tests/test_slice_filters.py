@@ -115,11 +115,8 @@ def test_the_slab_median_is_limited_and_the_slab_describes_itself():
 def test_to_dtype_rounds_half_up_and_clips():
     out = sf.to_dtype(np.array([-3.2, 0.49, 0.5, 254.5, 300.0]), np.uint8)
     assert out.tolist() == [0, 0, 1, 255, 255] and out.dtype == np.uint8
-<<<<<<< HEAD
 
 
 def test_a_chain_of_only_clahe_has_an_effect():
     assert sf.has_effect(sf.clean_chain({"items": [{"id": "clahe"}]}))
     assert not sf.has_effect(sf.clean_chain({"items": [{"id": "sharpen", "params": {"strength": 0}}]}))
-=======
->>>>>>> 395834abdf3b0673f68fbddd3d6b2cfa59fe664c

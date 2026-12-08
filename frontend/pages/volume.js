@@ -1,5 +1,5 @@
 // The page script of viewers/volume.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
-    import { blockedLayoutsFor } from "../js/slice/filter-dataset.js";
+    import { blockedLayoutsFor, provenanceText } from "../js/slice/filter-dataset.js";
     import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, safeUrl } from "../js/api.js";
     import { backToFolderButton } from "../js/back-link.js";
     import { syncHistogram, transferAxis, viewerDefaults } from "../js/histogram.js";
@@ -285,6 +285,9 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
           ${backToFolderButton(volume)}
           <div class="viewer-titles">
             <h1>${escapeHtml(volume.title)}</h1>
+            ${volume.derived_from_id ? `<div class="viewer-desc" data-role="provenance">Filtered copy${volume.derived_from_title
+              ? ` of <a href="/viewers/volume.html?id=${volume.derived_from_id}">\u201c${escapeHtml(volume.derived_from_title)}\u201d</a>` : " of a volume you cannot see (or that was deleted)"}
+              \u00b7 ${escapeHtml(provenanceText(volume))}</div>` : ""}
             ${volume.description ? `<div class="viewer-desc">${escapeHtml(volume.description)}</div>` : ""}
           </div>
           <div class="viewer-topbar-actions">

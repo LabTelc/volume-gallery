@@ -22,6 +22,7 @@ document.getElementById("shell").innerHTML = `
     ${pageHint("processing", role)}
     <div id="error" style="display:none" class="error-box"></div>
     <div id="list"></div>
+    ${isEditor ? `<p class="dim" style="margin-top:1.2rem">What filtered datasets take of the disk, with Pin and Delete: <a href="/storage.html">Storage</a>.</p>` : ""}
     <p id="empty" class="dim" hidden>Nothing here yet. To make a TIFF stack, open a volume\u2019s report page from the gallery and choose <strong>Download as TIFF stack</strong>.</p>
   </main>
 `;

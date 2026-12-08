@@ -131,6 +131,9 @@ function statusBadge(v) {
   if (v.status === "failed") {
     return `<span class="status-badge failed">failed</span>`;
   }
+  if (v.derived_from_id) {
+    return `<span class="status-badge" title="${escapeHtml(`Made from ${v.derived_from_title ? `\u201c${v.derived_from_title}\u201d` : "another volume"} with ${(v.derived_filters || []).join(", ")}`)}">filtered copy</span>`;
+  }
   return "";
 }
 
