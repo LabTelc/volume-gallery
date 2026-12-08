@@ -206,6 +206,9 @@ class TestBookmarks:
         {"options": {}, "thumb": "javascript:alert(1)"},
         {"options": {}, "slices": {f"k{i}": "v" for i in range(21)}},
         {"options": {}, "slices": {"k": "v" * 4001}},
+        {"options": {}, "slices": {"notes": "v" * 20001}},
+        {"options": {}, "slices": {"roi": "v" * 20001}},
+        {"options": {}, "slices": {"meas": "v" * 20001}},
         {},
     ])
     def test_invalid_specs_are_refused(self, client, editor, auth, make_volume, spec):
@@ -242,6 +245,25 @@ class TestBookmarks:
         other = self.create(client, editor, auth, volume, "other")
         guest = open_share(create_share(volume.id, view_query=f"bookmark={linked['id']}")["code"])
         assert client.get(f"{bookmarks_url(volume.id)}/{other['id']}", headers=guest).status_code == 404
+
+    def test_measurements_regions_and_notes_are_kept_with_the_bookmark_and_longer_than_other_parameters(self, client, editor, auth, make_volume):
+        volume = make_volume()
+        slices = {"layout": "quad", "meas": "a:1,2,3,4,5,6,7,8,9;p:" + ",".join(["1,1,1"] * 24), "roi": "r:xy,5,1,2,3,4,5,3", "notes": "1,2,3," + "%C4%8D" * 140}
+        saved = self.create(client, editor, auth, volume, spec={"options": {}, "slices": slices})
+        got = client.get(f"{bookmarks_url(volume.id)}/{saved['id']}", headers=auth(editor)).json()
+        assert got["spec"]["slices"] == slices
+        longer = {"notes": "n" * 15000}
+        assert self.create(client, editor, auth, volume, "long", spec={"options": {}, "slices": longer})["spec"]["slices"] == longer
+
+    def test_a_guest_with_a_short_link_sees_the_notes_of_the_bookmark_it_names(self, client, editor, auth, make_volume, create_share, open_share):
+        volume = make_volume()
+        notes = "10,20,30,crack%2C%20near%20the%20edge"
+        linked = self.create(client, editor, auth, volume, "with notes", spec={"options": {}, "slices": {"notes": notes, "roi": "e:xz,3,1,2,3,9,2,8"}})
+        guest = open_share(create_share(volume.id, view_query=f"bookmark={linked['id']}")["code"])
+        got = client.get(f"{bookmarks_url(volume.id)}/{linked['id']}", headers=guest)
+        assert got.status_code == 200
+        assert got.json()["spec"]["slices"]["notes"] == notes
+        assert got.json()["spec"]["slices"]["roi"] == "e:xz,3,1,2,3,9,2,8"
 
     def test_a_short_link_cannot_reach_a_bookmark_of_another_volume(self, client, editor, auth, make_volume, create_share, open_share):
         a, b = make_volume("vol-a"), make_volume("vol-b")

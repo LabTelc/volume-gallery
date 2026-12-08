@@ -1,4 +1,5 @@
 // The page script of viewers/volume.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
+    import { blockedLayoutsFor, provenanceText } from "../js/slice/filter-dataset.js";
     import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, safeUrl } from "../js/api.js";
     import { backToFolderButton } from "../js/back-link.js";
     import { syncHistogram, transferAxis, viewerDefaults } from "../js/histogram.js";
@@ -225,7 +226,7 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
     // UI state that must survive a reload of the viewer (the side panel is
     // rebuilt for each KilnViewer, so its open/closed state lives here).
     // ------------------------------------------------------------------
-    const uiState = { panelOpen: true, infoOpen: false, sceneOpen: true, advancedOpen: false, cropOpen: false, panelScroll: 0, scaleBar: true, freeRotation: true };
+    const uiState = { panelOpen: true, infoOpen: false, sceneOpen: true, advancedOpen: false, cropOpen: true, panelScroll: 0, scaleBar: true, freeRotation: true };
 
     function setPanelOpen(open) {
       uiState.panelOpen = open;
@@ -284,6 +285,9 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
           ${backToFolderButton(volume)}
           <div class="viewer-titles">
             <h1>${escapeHtml(volume.title)}</h1>
+            ${volume.derived_from_id ? `<div class="viewer-desc" data-role="provenance">Filtered copy${volume.derived_from_title
+              ? ` of <a href="/viewers/volume.html?id=${volume.derived_from_id}">\u201c${escapeHtml(volume.derived_from_title)}\u201d</a>` : " of a volume you cannot see (or that was deleted)"}
+              \u00b7 ${escapeHtml(provenanceText(volume))}</div>` : ""}
             ${volume.description ? `<div class="viewer-desc">${escapeHtml(volume.description)}</div>` : ""}
           </div>
           <div class="viewer-topbar-actions">
@@ -293,20 +297,29 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
               <button type="button" data-layout="xy" title="XY pane: slices along Z (drag a crosshair line to tilt the planes)">XY</button>
               <button type="button" data-layout="xz" title="XZ plane: slices along Y">XZ</button>
               <button type="button" data-layout="yz" title="YZ plane: slices along X">YZ</button>
+              <button type="button" data-layout="filter" title="Original and filtered slice side by side">Filter</button>
             </div>
-            <button id="help-btn" class="icon-btn" aria-pressed="false" title="Show help for this viewer next to the view">${HELP_ICON}<span class="icon-btn-label">Help</span></button>
-            <button id="bookmarks-btn" class="icon-btn" title="Save this view and come back to it later">${BOOKMARK_ICON}<span class="icon-btn-label">Bookmarks</span></button>
-            <button id="measure-btn" class="icon-btn" aria-pressed="false" title="Measure distances: click two points in a slice pane or in the 3D view">${RULER_ICON}<span class="icon-btn-label">Measure</span></button>
-            <button id="animate-btn" class="icon-btn" title="Animation timeline: a camera path with clipping and transfer function changes, a 3D turntable or a slice sweep; play it or render a video">${ANIMATE_ICON}<span class="icon-btn-label">Animate</span></button>
-            <button id="export-btn" class="icon-btn" title="Save the view or a slice as an image file at full resolution">${DOWNLOAD_ICON}<span class="icon-btn-label">Export</span></button>
-            <button id="share-btn" class="icon-btn" title="Copy a link to this exact view">${LINK_ICON}<span class="icon-btn-label">Share</span></button>
-            ${volume.project_id ? `<button id="report-btn" class="icon-btn" title="Open the project of this volume (report, attachments, other datasets) in a new tab">${REPORT_ICON}<span class="icon-btn-label">Project</span></button>` : ""}
-            ${
+            <div class="topbar-group" role="group" aria-label="Tools">
+              <button id="measure-btn" class="icon-btn" aria-pressed="false" title="Measure distances: click two points in a slice pane or in the 3D view">${RULER_ICON}<span class="icon-btn-label">Measure</span></button>
+              <button id="animate-btn" class="icon-btn" title="Animation timeline: a camera path with clipping and transfer function changes, a 3D turntable or a slice sweep; play it or render a video">${ANIMATE_ICON}<span class="icon-btn-label">Animate</span></button>
+            </div>
+            <div class="topbar-group" role="group" aria-label="Save and share">
+              <button id="bookmarks-btn" class="icon-btn" title="Save this view (camera, render settings, slice position) and come back to it later">${BOOKMARK_ICON}<span class="icon-btn-label">Saved views</span></button>
+              <button id="export-btn" class="icon-btn" title="Save the 3D view or a slice as an image file at full resolution">${DOWNLOAD_ICON}<span class="icon-btn-label">Save image</span></button>
+              <button id="share-btn" class="icon-btn" title="Copy a link to this exact view">${LINK_ICON}<span class="icon-btn-label">Copy link</span></button>
+            </div>
+            ${volume.project_id || volume.mesh_status === "ready" ? `<div class="topbar-group" role="group" aria-label="Related">
+              ${volume.project_id ? `<button id="report-btn" class="icon-btn" title="Open the project of this volume (report, attachments, other datasets) in a new tab">${REPORT_ICON}<span class="icon-btn-label">Open project</span></button>` : ""}
+              ${
               volume.mesh_status === "ready"
-                ? `<button id="view-mesh" class="icon-btn" title="Open the attached mesh in the 3D mesh viewer">${CUBE_ICON}<span class="icon-btn-label">View mesh</span></button>`
+                ? `<button id="view-mesh" class="icon-btn" title="Open the attached mesh in the 3D mesh viewer">${CUBE_ICON}<span class="icon-btn-label">Open mesh</span></button>`
                 : ""
             }
-            <button id="fullscreen-btn" class="icon-btn primary">${EXPAND_ICON}<span class="icon-btn-label">Fullscreen</span></button>
+            </div>` : ""}
+            <div class="topbar-group" role="group" aria-label="Window and help">
+              <button id="fullscreen-btn" class="icon-btn">${EXPAND_ICON}<span class="icon-btn-label">Fullscreen</span></button>
+              <button id="help-btn" class="icon-btn" aria-pressed="false" title="Show help for this viewer next to the view">${HELP_ICON}<span class="icon-btn-label">Help</span></button>
+            </div>
           </div>
         </div>
         <div class="viewer-canvas-wrap" id="canvas-wrap">
@@ -386,6 +399,8 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
       const slices = setupSliceIntegration({
         grid: $("slice-grid"),
         seg: $("layout-seg"),
+        blockedLayouts: blockedLayoutsFor(role), // the Filter layout is for everybody with an account, not for guests
+        dataset: { volumeId, title: volume.title, role },
         getAccessUrl: async () => (await api.sliceAccessUrl(volumeId)).url,
         params,
         debug: params.get("debug") === "slices",
@@ -718,7 +733,10 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
           targets: () => {
             const list = [];
             if (currentViewer && $("pane-3d").dataset.visible === "1") list.push({ id: "3d", kind: "3d", label: "3D render", name: "3d" });
-            for (const s of slices.views?.visibleSlices() ?? []) list.push({ id: s.axis, kind: "slice", label: s.label, name: s.name });
+            const filter = slices.views?.filter; // (the Filter layout: its slice can be saved filtered, see "Include filters")
+            for (const s of slices.views?.visibleSlices() ?? []) {
+              list.push({ id: s.axis, kind: "slice", label: s.label, name: s.name, ...(filter ? { filters: true, filtersActive: filter.isActive(), filtersSkipped: filter.exportSkipped() } : {}) });
+            }
             return list;
           },
           sizeOf: (id, area) => {
@@ -728,7 +746,7 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
           capture: (id, opts, onProgress) => {
             if (id === "3d") return capture3d(onProgress);
             onProgress("Loading the slice\u2026");
-            return slices.views.exportSlice(id, opts);
+            return slices.views.exportSlice(id, { ...opts, onProgress });
           },
           note3d: () => (activeMinLevel > 0
             ? `It uses the data up to Max detail level ${activeMinLevel}; set that to 0 under Advanced for the finest detail.`
@@ -754,6 +772,7 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
       const measureBtn = document.getElementById("measure-btn");
       measureBtn.addEventListener("click", () => slices.toggleMeasure());
       slices.onMeasuring((on) => measureBtn.setAttribute("aria-pressed", String(on)));
+      slices.onLayout((layout) => { measureBtn.hidden = layout === "filter"; }); // (the Filter layout has no ruler)
 
       // The animation timeline docks below the panes. It is made when first needed (a link can play an animation
       // before Animate is pressed) and keeps its settings and views while it is hidden.
@@ -1122,7 +1141,7 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
         <div class="ctl-panel-body">
           <div class="ctl-segmented" data-role="mode-segmented">
             ${["dvr", "mip", "iso"].map((m) => `
-              <button type="button" class="ctl-segment${state.mode === m ? " active" : ""}" data-mode="${m}">
+              <button type="button" class="ctl-segment${state.mode === m ? " active" : ""}" data-mode="${m}" title="${m === "dvr" ? "Direct volume rendering: semi-transparent view through the volume, coloured by the transfer function" : m === "mip" ? "Maximum intensity projection: shows the brightest value along each ray" : "Isosurface: a solid surface where the data crosses the iso value"}">
                 ${m === "dvr" ? "DVR" : m === "mip" ? "MIP" : "ISO"}
               </button>`).join("")}
           </div>
@@ -1132,11 +1151,11 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
           <div class="ctl-collapsible${uiState.sceneOpen ? " open" : ""}" data-key="sceneOpen">
             <button type="button" class="ctl-collapsible-header">
               ${collapsibleArrow}
-              <span class="ctl-eyebrow">Scene</span>
+              <span class="ctl-eyebrow">View</span>
             </button>
             <div class="ctl-collapsible-body">
               <label class="ctl-select-row">
-                <span class="ctl-row-label ctl-select-label">Up Axis</span>
+                <span class="ctl-row-label ctl-select-label">Up axis</span>
                 <select class="ctl-select-input" data-role="up-axis">
                   ${UP_AXES.map((a) =>
                     `<option value="${a}"${state.upAxis === a ? " selected" : ""}>${a.toUpperCase()}</option>`
@@ -1163,6 +1182,17 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
                 <input type="checkbox" class="ctl-toggle-input" data-role="scalebar" ${uiState.scaleBar ? "checked" : ""}>
                 <span class="ctl-toggle-track"></span>
               </label>
+            </div>
+          </div>
+
+          <div class="ctl-collapsible${uiState.cropOpen ? " open" : ""}" data-key="cropOpen">
+            <button type="button" class="ctl-collapsible-header" title="Remove parts of the volume from the view: an axis-aligned box${canCrop ? ", or a plane, a cube, a cylinder or a sphere (the inside of the shape or everything outside it)" : ""}">
+              ${collapsibleArrow}
+              <span class="ctl-eyebrow">Crop</span>
+              ${canCrop ? `<span class="ctl-crop-count" data-role="crop-count"></span>` : ""}
+            </button>
+            <div class="ctl-collapsible-body">
+              <span class="ctl-row-label ctl-subhead" title="Keep only the part of the volume between the sliders on each axis">Box clip (axis-aligned)</span>
               <div data-role="clip-rows">
                 ${["X", "Y", "Z"].map((axis) => `
                   <div class="ctl-slider-row">
@@ -1176,16 +1206,7 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
                   </div>
                 `).join("")}
               </div>
-            </div>
-          </div>
-
-          ${canCrop ? `<div class="ctl-collapsible${uiState.cropOpen ? " open" : ""}" data-key="cropOpen">
-            <button type="button" class="ctl-collapsible-header" title="Remove parts of the volume from the 3D view with a plane, a cube, a cylinder or a sphere: the inside of the shape or everything outside it">
-              ${collapsibleArrow}
-              <span class="ctl-eyebrow">Crop</span>
-              <span class="ctl-crop-count" data-role="crop-count"></span>
-            </button>
-            <div class="ctl-collapsible-body">
+              ${canCrop ? `
               <div class="ctl-crop-edit">
                 <span class="ctl-row-label">Mouse in the 3D view</span>
                 <div class="ctl-segmented" data-role="crop-mouse">
@@ -1205,8 +1226,9 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
                 </div>
               </div>
               ${cropList.map(cropShapeHtml).join("")}
+              ` : ""}
             </div>
-          </div>` : ""}
+          </div>
 
           <div class="ctl-collapsible${uiState.infoOpen ? " open" : ""}" data-key="infoOpen">
             <button type="button" class="ctl-collapsible-header">
@@ -1224,7 +1246,7 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
             </button>
             <div class="ctl-collapsible-body">
               <div class="ctl-slider-row">
-                <span class="ctl-row-label ctl-slider-label">Render Scale</span>
+                <span class="ctl-row-label ctl-slider-label">Render scale</span>
                 <div class="ctl-slider-track">
                   <div class="ctl-slider-fill" data-role="fill-renderScale"></div>
                   <input type="range" class="ctl-slider-input" data-role="slider-renderScale" min="0.25" max="1" step="0.25" value="${viewer.renderScale}">
@@ -1256,23 +1278,23 @@ import { History, bindUndoKeys } from "../js/tf-history.js";
                   ).join("")}
                 </select>
               </label>
-              <label class="ctl-toggle-row${state.mode !== "dvr" ? " disabled" : ""}" title="Only available for DVR mode">
-                <span class="ctl-row-label ctl-toggle-label">LOD Levels</span>
+              <label class="ctl-toggle-row${state.mode !== "dvr" ? " disabled" : ""}" title="Level of detail: coarser data is used where it cannot be told apart from full resolution. Only available for DVR mode">
+                <span class="ctl-row-label ctl-toggle-label">Adaptive detail (LOD)</span>
                 <input type="checkbox" class="ctl-toggle-input" data-role="lod" ${state.lod ? "checked" : ""} ${state.mode !== "dvr" ? "disabled" : ""}>
                 <span class="ctl-toggle-track"></span>
               </label>
-              <label class="ctl-toggle-row">
-                <span class="ctl-row-label ctl-toggle-label">Jitter</span>
+              <label class="ctl-toggle-row" title="Jitters the ray start positions to hide wood-grain banding; the noise this adds is averaged out by temporal smoothing">
+                <span class="ctl-row-label ctl-toggle-label">Reduce banding (jitter)</span>
                 <input type="checkbox" class="ctl-toggle-input" data-role="jitter" ${renderer.enableJitter ? "checked" : ""}>
                 <span class="ctl-toggle-track"></span>
               </label>
-              <label class="ctl-toggle-row">
-                <span class="ctl-row-label ctl-toggle-label">TAA</span>
+              <label class="ctl-toggle-row" title="Temporal anti-aliasing: blends successive frames to smooth edges and noise">
+                <span class="ctl-row-label ctl-toggle-label">Temporal smoothing (TAA)</span>
                 <input type="checkbox" class="ctl-toggle-input" data-role="taa" ${renderer.enableTAA ? "checked" : ""}>
                 <span class="ctl-toggle-track"></span>
               </label>
-              <label class="ctl-toggle-row">
-                <span class="ctl-row-label ctl-toggle-label">Indirection</span>
+              <label class="ctl-toggle-row" title="Engine option: look bricks up through an indirection table. Leave as it is unless you are debugging the renderer">
+                <span class="ctl-row-label ctl-toggle-label">Brick indirection</span>
                 <input type="checkbox" class="ctl-toggle-input" data-role="indirection" ${renderer.useIndirection ? "checked" : ""}>
                 <span class="ctl-toggle-track"></span>
               </label>

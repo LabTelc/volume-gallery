@@ -369,7 +369,12 @@ def decompose_tiff_stack(
         slab_gb=8.0,
         compresslevel=3,
         log=None,
+        source: Optional[np.ndarray] = None,
+        scratch_dir: Optional[Path] = None,
 ):
+    """Packs a TIFF stack (the files of `input_path`) into a volume. `source` replaces the TIFF stack: an array
+    (z, y, x), usually a memmap, that is packed instead (`input_path` is then unused). `scratch_dir` is where the
+    next level's temporary file goes (default: `input_path`)."""
     dask.config.set(scheduler="threads", num_workers=workers)
     log = log if log else print
     if brick_size != 64:
@@ -378,7 +383,12 @@ def decompose_tiff_stack(
     physical_size = brick_size + 2
     os.makedirs(output_dir, exist_ok=True)
 
-    vol, dimensions, dtype = load_tiff_as_dask(input_path, brick_size)
+    if source is not None:
+        sd, sh, sw = source.shape
+        vol, dimensions, dtype = da.from_array(source, chunks=(min(sd, 64), min(sh, 256), min(sw, 256))), (sw, sh, sd), source.dtype
+    else:
+        vol, dimensions, dtype = load_tiff_as_dask(input_path, brick_size)
+    scratch_dir = scratch_dir or input_path
     log("Computing histogram...")
     histogram = compute_histogram(vol, histogram_path(output_dir))["counts"]
     w, h, d = dimensions
@@ -398,7 +408,7 @@ def decompose_tiff_stack(
     itemsize = np.dtype(dtype).itemsize
 
     lod_levels_meta = []
-    current_vol = vol
+    current_vol = source if source is not None else vol  # a numpy array is read directly, not through dask
     tmp_path = None
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -454,7 +464,7 @@ def decompose_tiff_stack(
             next_mm = None
             next_path = None
             if lod < max_lod:
-                next_path = os.path.join(input_path, f"_tmp_lod{lod + 1}.npy")
+                next_path = os.path.join(scratch_dir, f"_tmp_lod{lod + 1}.npy")
                 next_mm = np.lib.format.open_memmap(
                     next_path, mode="w+", dtype=dtype,
                     shape=((cd + 1) // 2, (ch + 1) // 2, (cw + 1) // 2),

@@ -131,6 +131,34 @@ class Settings:
     # Tasks one reader may start in any 24 hours (editors and admins are not limited; 0 = no limit).
     TASK_MAX_PER_DAY: int = int(os.environ.get("VG_TASK_MAX_PER_DAY") or "5")
 
+    # --- Filtered copies of a volume ("Create dataset" in the Filter layout, see helpers/filter_volume.py) ---
+    # A new volume made by running the Filter layout's chain over every slice of a volume. It is written to the data
+    # disk (the result) and to the processing disk (a raw copy of the filtered level while it is packed), so these
+    # limits decide how much room people may use. Editors and administrators are not held to the per-user and
+    # per-project budgets, but every copy must leave VG_FILTER_MIN_FREE_GB free on the data disk.
+    # Free space that must remain on the data disk after this copy and every copy and TIFF stack already queued or
+    # running (GB; 0 = no check). The same floor is applied to the processing disk.
+    FILTER_MIN_FREE_GB: float = float(os.environ.get("VG_FILTER_MIN_FREE_GB") or "20")
+    # What a reader may keep in filtered copies they made, in all projects together (GB; 0 = no limit). Readers
+    # are only those an editor allowed to filter in a project.
+    FILTER_USER_QUOTA_GB: float = float(os.environ.get("VG_FILTER_USER_QUOTA_GB") or "20")
+    # What filtered copies may take in one project, whoever made them (GB; 0 = no limit; editors are held to it too).
+    FILTER_PROJECT_QUOTA_GB: float = float(os.environ.get("VG_FILTER_PROJECT_QUOTA_GB") or "0")
+    # The largest single filtered copy a reader may ask for (GB of the estimated result; 0 = no limit).
+    FILTER_MAX_GB: float = float(os.environ.get("VG_FILTER_MAX_GB") or "10")
+    # Filtered copies that may wait or run at the same time on the whole server (0 = no limit). They need a lot of CPU.
+    FILTER_MAX_ACTIVE: int = int(os.environ.get("VG_FILTER_MAX_ACTIVE") or "4")
+    # How much bigger than the volume it is made from a filtered copy is assumed to be, when its size is estimated before
+    # it is made. Filters that sharpen make noise that compresses badly; 1.5 is on the safe side for them.
+    FILTER_SIZE_FACTOR: float = float(os.environ.get("VG_FILTER_SIZE_FACTOR") or "1.5")
+    # The longest a reader's single copy may be expected to take (minutes of the server's time, found by filtering a sample
+    # slice before the copy is queued; 0 = no limit). Editors are not limited.
+    FILTER_MAX_MINUTES: float = float(os.environ.get("VG_FILTER_MAX_MINUTES") or "120")
+    # Copies made by readers are deleted this many days after they were made, unless an editor pinned them (0 = never).
+    FILTER_TTL_DAYS: int = int(os.environ.get("VG_FILTER_TTL_DAYS") or "0")
+    # Threads that filter slices of one copy at the same time (empty = the smaller of 4 and the CPU count).
+    FILTER_THREADS: int = int(os.environ.get("VG_FILTER_THREADS") or min(4, os.cpu_count() or 2))
+
     # --- Saved views ---
     # Bookmarks and camera paths one user may keep per volume (0 = no limit). A bookmark carries a small picture
     # (up to 60 kB), so this also bounds how much one user can put in the database.

@@ -41,20 +41,18 @@ function formatBytes(bytes) {
 document.getElementById("shell").innerHTML = `
   ${renderShell("upload", role, getUsername())}
   <main>
-    <h1>Upload asset</h1>
+    <h1>Upload</h1>
     <p class="subtitle">
-      Add a dataset to a project. Provide TIFF stack either in zip or as individual files. A mesh file is optional.
+      Add a dataset to a project: a CT volume (a TIFF stack as one .zip or as individual .tif files), a mesh or a point cloud. A mesh can also be attached to a CT volume.
     </p>
     ${pageHint("upload", role)}
     <div id="error" style="display:none" class="error-box"></div>
 
-    <div class="source-toggle">
-      <button type="button" id="src-tiff" class="active">TIFF stack (.zip or .tif files)</button>
-      <button type="button" id="src-mesh">Mesh file (.stl, .obj, .ply, \u2026)</button>
-      <button type="button" id="src-pointcloud">Point cloud file (.laz, .las, .ply, \u2026)</button>
-    </div>
 
-    <form id="form">
+    <form id="form" class="manage-grid">
+    <div class="manage-col">
+    <section class="manage-card">
+      <h2>Item</h2>
       <div class="field">
         <label for="project">Project</label>
         <select id="project">
@@ -68,10 +66,6 @@ document.getElementById("shell").innerHTML = `
         <input id="project_title" maxlength="200" placeholder="Leave empty to use the dataset\u2019s title" />
       </div>
       <div class="field">
-        <label for="slug">Slug (used in URLs, lowercase, no spaces)</label>
-        <input id="slug" required placeholder="femur-scan-01" />
-      </div>
-      <div class="field">
         <label for="title">Title</label>
         <input id="title" required placeholder="Femur scan #01" />
       </div>
@@ -79,58 +73,68 @@ document.getElementById("shell").innerHTML = `
         <label for="description">Description</label>
         <input id="description" placeholder="Optional" />
       </div>
+      <details class="field" id="slug-details">
+        <summary>Advanced: URL name</summary>
+        <label for="slug" style="margin-top:0.6em">URL name (slug: lowercase, no spaces)</label>
+        <input id="slug" placeholder="generated from the title" />
+        <div class="field-hint">Made from the title as you type. Change it only if you need a specific name in the item\u2019s address.</div>
+      </details>
       <div class="field">
         <label for="thumbnail_file">Thumbnail</label>
         <input id="thumbnail_file" type="file" accept="image/png,image/jpeg,image/webp" />
         <div class="field-hint">Optional. PNG, JPEG or WebP image shown in the gallery. It can be changed later under Manage.</div>
       </div>
 
+    </section>
+    </div>
+    <div class="manage-col">
+    <section class="manage-card">
+      <h2>Data</h2>
+    <div class="source-toggle">
+      <button type="button" id="src-tiff" class="active">CT volume (TIFF stack)</button>
+      <button type="button" id="src-mesh">Mesh</button>
+      <button type="button" id="src-pointcloud">Point cloud</button>
+    </div>
+
       <div id="tiff-section">
-        <div class="field">
-          <label>TIFF upload mode</label>
-          <div class="source-toggle" style="margin-bottom:0.5rem">
-            <button type="button" id="tiff-mode-zip" class="active">Single .zip of TIFFs</button>
-            <button type="button" id="tiff-mode-stack">TIFF stack (individual .tif files)</button>
-          </div>
-        </div>
-
-        <div class="field" id="tiff-zip-field">
-          <label for="tiff_zip">TIFF archive (.zip)</label>
-          <input id="tiff_zip" type="file" accept=".zip" />
+        <div class="field" id="tiff-stack-field">
+          <label for="tiff_files">TIFF files</label>
+          <input id="tiff_files" type="file" accept=".zip,.tif,.tiff,image/tiff" multiple />
           <div class="field-hint">
-            A flat .zip of single-slice .tif/.tiff files (one per Z position). Filenames
-            are sorted to determine slice order, so name them so alphabetical order
-            matches acquisition order (e.g. slice_0001.tif, slice_0002.tif, \u2026).
-          </div>
-        </div>
-
-        <div class="field" id="tiff-stack-field" style="display:none">
-          <label for="tiff_files">TIFF stack files (.tif, .tiff)</label>
-          <input id="tiff_files" type="file" accept=".tif,.tiff,image/tiff" multiple />
-          <div class="field-hint">
-            Select multiple individual .tif/.tiff files (one per Z position). Filenames
-            are sorted alphabetically to determine slice order.
+            Choose either one .zip of single-slice .tif/.tiff files, or the .tif/.tiff files
+            themselves (one per Z position). Filenames are sorted alphabetically to determine
+            slice order, so name them to match acquisition order (e.g. slice_0001.tif, slice_0002.tif, \u2026).
           </div>
           <div id="tiff-file-list" style="display:none; margin-top:0.75rem; max-height:220px; overflow-y:auto; border:1px solid rgba(128,128,128,0.3); border-radius:6px; padding:0.5rem 0.75rem; font-size:0.875rem;"></div>
         </div>
 
         <div class="field" id="tiff-spacing-field">
-          <label>Voxel spacing (\u00b5m)</label>
-          <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:0.75rem;">
-            <div>
-              <label for="spacing_x" style="font-size:0.8rem; opacity:0.8;">X (\u00b5m)</label>
-              <input id="spacing_x" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" />
+          <div class="spacing-head">
+            <label for="spacing_x">Voxel size</label>
+            <label class="switch" title="On: one voxel size for X, Y and Z. Off: a size for each axis (e.g. a different slice thickness)">
+              <input type="checkbox" id="spacing_same" role="switch" checked>
+              <span class="switch-track" aria-hidden="true"></span>
+              <span>Isotropic</span>
+            </label>
+          </div>
+          <div id="spacing-grid" class="spacing-grid">
+            <div class="spacing-axis">
+              <span class="spacing-axis-name" id="spacing_x_label" aria-hidden="true"></span>
+              <input id="spacing_x" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" aria-describedby="spacing-hint" />
+              <span class="spacing-unit">\u00b5m</span>
             </div>
-            <div>
-              <label for="spacing_y" style="font-size:0.8rem; opacity:0.8;">Y (\u00b5m)</label>
-              <input id="spacing_y" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" />
+            <div class="spacing-axis" id="spacing_y_wrap" hidden>
+              <span class="spacing-axis-name">Y</span>
+              <input id="spacing_y" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" aria-label="Voxel size Y" />
+              <span class="spacing-unit">\u00b5m</span>
             </div>
-            <div>
-              <label for="spacing_z" style="font-size:0.8rem; opacity:0.8;">Z (\u00b5m)</label>
-              <input id="spacing_z" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" />
+            <div class="spacing-axis" id="spacing_z_wrap" hidden>
+              <span class="spacing-axis-name">Z</span>
+              <input id="spacing_z" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" aria-label="Voxel size Z" />
+              <span class="spacing-unit">\u00b5m</span>
             </div>
           </div>
-          <div class="field-hint">Physical voxel dimensions in micrometers (\u00b5m) along X, Y, and Z (slice thickness).</div>
+          <div class="field-hint" id="spacing-hint"></div>
         </div>
       </div>
 
@@ -151,6 +155,8 @@ document.getElementById("shell").innerHTML = `
       </div>
 
       <button type="submit" class="primary">Upload</button>
+    </section>
+    </div>
     </form>
 
     <div class="upload-progress" id="upload-progress" style="display:none">
@@ -177,7 +183,7 @@ projectSelect.addEventListener("change", syncProjectField);
 syncProjectField();
 
 let source = "tiff";
-let tiffMode = "zip"; // "zip" | "stack"
+let tiffMode = "zip"; // "zip" | "stack": worked out from the files that were chosen
 
 const srcTiffBtn = document.getElementById("src-tiff");
 const srcMeshBtn = document.getElementById("src-mesh");
@@ -186,10 +192,6 @@ const tiffSection = document.getElementById("tiff-section");
 const meshField = document.getElementById("mesh-field");
 const pointCloudField = document.getElementById("pointcloud-field");
 
-const tiffModeZipBtn = document.getElementById("tiff-mode-zip");
-const tiffModeStackBtn = document.getElementById("tiff-mode-stack");
-const tiffZipField = document.getElementById("tiff-zip-field");
-const tiffStackField = document.getElementById("tiff-stack-field");
 const tiffFilesInput = document.getElementById("tiff_files");
 const tiffFileList = document.getElementById("tiff-file-list");
 
@@ -215,13 +217,11 @@ function setSource(next) {
     });
 }
 
-function setTiffMode(next) {
-    tiffMode = next;
-    tiffModeZipBtn.classList.toggle("active", tiffMode === "zip");
-    tiffModeStackBtn.classList.toggle("active", tiffMode === "stack");
-
-    tiffZipField.style.display = tiffMode === "zip" ? "" : "none";
-    tiffStackField.style.display = tiffMode === "stack" ? "" : "none";
+// One file chooser serves both ways of giving a TIFF stack: a single .zip, or the individual .tif files.
+const isZip = (f) => /\.zip$/i.test(f.name);
+function currentTiffMode() {
+    const files = Array.from(tiffFilesInput.files);
+    return files.length === 1 && isZip(files[0]) ? "zip" : "stack";
 }
 
 srcTiffBtn.addEventListener("click", () => setSource("tiff"));
@@ -248,8 +248,6 @@ function updateTextureField() {
 document.getElementById("mesh_file").addEventListener("change", updateTextureField);
 srcPointCloudBtn.addEventListener("click", () => setSource("pointcloud"));
 
-tiffModeZipBtn.addEventListener("click", () => setTiffMode("zip"));
-tiffModeStackBtn.addEventListener("click", () => setTiffMode("stack"));
 
 function getSortedStackFiles() {
     return Array.from(tiffFilesInput.files).sort((a, b) => a.name.localeCompare(b.name));
@@ -388,15 +386,51 @@ function setProgress(fraction) {
     if (pct >= 100) setIndeterminate("Finishing up\u2026");
 }
 
+
+// ---- URL name (slug): made from the title until the person types one of their own
+const titleInput = document.getElementById("title");
+const slugInput = document.getElementById("slug");
+const slugDetails = document.getElementById("slug-details");
+function slugify(text) {
+    return String(text || "")
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
+        .slice(0, 63).replace(/-+$/, "");
+}
+let slugEdited = false;
+slugInput.addEventListener("input", () => { slugEdited = slugInput.value.trim() !== ""; });
+titleInput.addEventListener("input", () => { if (!slugEdited) slugInput.value = slugify(titleInput.value); });
+
+// ---- voxel size: isotropic (one value for all three axes) unless the switch is turned off
+const spacingSame = document.getElementById("spacing_same");
+function syncSpacing() {
+    const iso = spacingSame.checked;
+    document.getElementById("spacing_y_wrap").hidden = iso;
+    document.getElementById("spacing_z_wrap").hidden = iso;
+    document.getElementById("spacing-grid").classList.toggle("per-axis", !iso);
+    document.getElementById("spacing_x_label").textContent = iso ? "" : "X";
+    spacingInputs[0].setAttribute("aria-label", iso ? "Voxel size (X, Y and Z)" : "Voxel size X");
+    document.getElementById("spacing-hint").textContent = iso
+        ? "Physical size of one voxel, the same along X, Y and Z. Turn off \u201cIsotropic\u201d when they differ, e.g. for the slice thickness (Z)."
+        : "Physical size of one voxel along each axis.";
+    if (iso) { spacingInputs[1].value = spacingInputs[0].value; spacingInputs[2].value = spacingInputs[0].value; }
+}
+spacingSame.addEventListener("change", syncSpacing);
+spacingInputs[0].addEventListener("input", () => { if (spacingSame.checked) syncSpacing(); });
+syncSpacing();
+
 form.addEventListener("submit", async (e) => {
     e.preventDefault();
     errorBox.style.display = "none";
 
-    const slug = document.getElementById("slug").value.trim();
+    let slug = slugInput.value.trim();
+    if (!slug) slug = slugify(titleInput.value); // the usual case: the URL name comes from the title
     if (!SLUG_RE.test(slug)) {
-        errorBox.textContent =
-            "Slug must start with a lowercase letter or digit, and contain only " +
-            "lowercase letters, digits, hyphens, and underscores (2\u201363 characters).";
+        slugDetails.open = true; // the URL name is tucked away: show it, since it needs a look
+        errorBox.textContent = slugInput.value.trim()
+            ? "The URL name must start with a lowercase letter or digit, and contain only " +
+              "lowercase letters, digits, hyphens, and underscores (2\u201363 characters)."
+            : "Could not make a URL name from the title: give the item a title with letters or digits, or type a URL name under Advanced.";
         errorBox.style.display = "block";
         return;
     }
@@ -412,19 +446,24 @@ form.addEventListener("submit", async (e) => {
             spacingY = parseFloat(document.getElementById("spacing_y").value);
             spacingZ = parseFloat(document.getElementById("spacing_z").value);
             if (!(spacingX > 0 && spacingY > 0 && spacingZ > 0)) {
-                errorBox.textContent = "Provide positive voxel spacing values in \u00b5m for X, Y, and Z.";
+                errorBox.textContent = "Provide a positive voxel size in \u00b5m.";
+                errorBox.style.display = "block";
+                return;
+            }
+            tiffMode = currentTiffMode();
+            if (Array.from(tiffFilesInput.files).some(isZip) && tiffMode !== "zip") {
+                errorBox.textContent = "Choose either a single .zip file or .tif/.tiff files, not both.";
                 errorBox.style.display = "block";
                 return;
             }
             if (tiffMode === "zip") {
-                sourceFile = document.getElementById("tiff_zip").files[0];
-                errorMessage = "Choose a TIFF stack .zip file.";
-                if (sourceFile) tiffFiles = [sourceFile];
+                sourceFile = tiffFilesInput.files[0];
+                tiffFiles = [sourceFile];
             } else {
                 tiffFiles = getSortedStackFiles();
                 sourceFile = tiffFiles[0];
-                errorMessage = "Choose one or more .tif/.tiff files for the TIFF stack.";
             }
+            errorMessage = "Choose a .zip of TIFF slices, or one or more .tif/.tiff files.";
             break;
         case "mesh":
             sourceFile = document.getElementById("mesh_file").files[0];

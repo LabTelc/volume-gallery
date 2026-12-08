@@ -3,7 +3,7 @@
 // Everybody who can see the PROJECT reads it (somebody who was given just one dataset never gets here); editors and
 // administrators edit the text, manage the attachments and add datasets.
 import {
-  api, requireLogin, getRole, getUsername, renderShell, wireLogout, escapeHtml, formatBytes, startDownload,
+  api, requireLogin, getRole, getUsername, renderShell, wireLogout, escapeHtml, formatBytes, startDownload, safeUrl,
 } from "../js/api.js";
 import { pageHint } from "../js/help.js";
 import { renderMarkdown } from "../js/report-markdown.js";
@@ -124,6 +124,31 @@ const viewerUrl = (d) => `${VIEWERS[d.type]}?id=${d.id}`;
 
 const SWATCH = { volume: "CT", mesh: "MSH", pointcloud: "PTS" };
 
+// "processing" (with a spinner), "failed" or "incomplete upload" for a dataset that is not ready yet, like the gallery's list.
+function datasetBadge(d) {
+  if (d.status === "processing") return `<span class="status-badge processing"><span class="mini-spinner"></span>processing</span>`;
+  if (d.status === "failed") return `<span class="status-badge failed">failed</span>`;
+  if (d.status !== "ready") return `<span class="status-badge" title="The upload was not completed">incomplete upload</span>`;
+  return "";
+}
+
+let datasetPollTimer = null;
+
+// While a dataset is processing the list is refreshed, so that the badge goes away when it is done.
+function pollDatasets() {
+  clearTimeout(datasetPollTimer);
+  if (!(state.project?.datasets || []).some((d) => d.status === "processing")) return;
+  datasetPollTimer = setTimeout(async () => {
+    try {
+      state.project = await api.getProject(projectId);
+      renderDatasets();
+    } catch (_) {
+      // (try again on the next round)
+    }
+    pollDatasets();
+  }, 3000);
+}
+
 function renderDatasets() {
   const list = state.project.datasets || [];
   $("datasets-section").innerHTML = `<h2>Datasets${list.length ? ` <span class="dim">(${list.length})</span>` : ""}</h2>` + (list.length
@@ -131,7 +156,7 @@ function renderDatasets() {
         const ready = d.status === "ready";
         // A volume can be downloaded as a TIFF stack (signed-in people only: a share-link guest has no Processing page).
         const tiff = ready && d.type === "volume" && !isGuest
-          ? `<button type="button" class="dataset-action" data-tiff="${d.id}" title="Download all slices as TIFF files in a ZIP (choose the resolution)">TIFF stack</button>` : "";
+          ? `<button type="button" class="dataset-action" data-tiff="${d.id}" title="Download all slices as TIFF files in a ZIP (choose the resolution)">Download TIFF stack</button>` : "";
         return `<div class="dataset-row${ready ? "" : " not-ready"}">
           <${ready ? "a" : "div"} class="dataset-link"${ready ? ` href="${viewerUrl(d)}"` : ""}>
             <span class="dataset-thumb">${d.has_thumbnail ? `<img alt="" data-thumb="${d.type}-${d.id}" />` : SWATCH[d.type]}</span>
@@ -139,13 +164,14 @@ function renderDatasets() {
               <strong>${escapeHtml(d.title)}</strong>
               ${d.description ? `<span class="dim dataset-desc">${escapeHtml(d.description)}</span>` : ""}
             </span>
-            <span class="dim dataset-kind">${KIND_LABEL[d.type]}${ready ? "" : ` \u00b7 ${escapeHtml(d.status)}`}</span>
+            <span class="dim dataset-kind">${KIND_LABEL[d.type]}${d.derived_from_id ? " \u00b7 filtered copy" : ""}${ready ? "" : ` \u00b7 ${escapeHtml(d.status)}`}</span>
           </${ready ? "a" : "div"}>
           ${tiff}
         </div>`;
       }).join("")}</div>`
     : `<p class="dim">${isEditor ? "This project has no datasets yet. Use <strong>Add dataset</strong>." : "This project has no datasets."}</p>`);
   hydrateThumbnails();
+  pollDatasets();
   $("datasets-section").querySelectorAll("[data-tiff]").forEach((btn) => btn.addEventListener("click", () => {
     const d = list.find((x) => x.type === "volume" && x.id === Number(btn.dataset.tiff));
     if (d) openTiffExportDialog(d);
@@ -382,7 +408,7 @@ async function startEditing() {
       <button type="button" id="image-btn" title="Add an image to the text">Image\u2026</button>
       <input type="file" id="image-input" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
       <span class="grow"></span>
-      <button type="button" id="bookmark-btn" data-drawer="bookmarks" aria-expanded="false" title="Add a link to a saved view (bookmark) of one of the project\u2019s volumes">Bookmark\u2026</button>
+      <button type="button" id="bookmark-btn" data-drawer="bookmarks" aria-expanded="false" title="Add a link to a saved view of one of the project\u2019s volumes">Saved view\u2026</button>
       <button type="button" data-drawer="images" aria-expanded="false">Images (<span id="image-count"></span>)</button>
       <button type="button" data-drawer="help" aria-expanded="false">Help</button>
     </div>
@@ -582,10 +608,10 @@ async function renderBookmarkList() {
   if (!box) return;
   const volumes = (state.project.datasets || []).filter((d) => d.type === "volume");
   if (!volumes.length) {
-    box.innerHTML = `<p class="dim">The project has no volume yet: bookmarks are saved views of a volume.</p>`;
+    box.innerHTML = `<p class="dim">The project has no volume yet: saved views are made in the viewer of a volume.</p>`;
     return;
   }
-  box.innerHTML = `<p class="dim">Loading bookmarks\u2026</p>`;
+  box.innerHTML = `<p class="dim">Loading saved views\u2026</p>`;
   state.bookmarks = [];
   let html = "";
   for (const vol of volumes) {
@@ -593,7 +619,7 @@ async function renderBookmarkList() {
     try {
       list = (await api.listVolumeBookmarks(vol.id)).filter((b) => b.is_public);
     } catch (err) {
-      html += `<p class="dim">Could not load the bookmarks of ${escapeHtml(vol.title)}: ${escapeHtml(err.message)}</p>`;
+      html += `<p class="dim">Could not load the saved views of ${escapeHtml(vol.title)}: ${escapeHtml(err.message)}</p>`;
       continue;
     }
     state.bookmarks.push(...list.map((b) => ({ ...b, volumeId: vol.id })));
@@ -603,10 +629,10 @@ async function renderBookmarkList() {
         <span class="grow">${escapeHtml(b.name)}${b.created_by_name ? ` <span class="dim">\u00b7 ${escapeHtml(b.created_by_name)}</span>` : ""}</span>
         <button type="button" data-insert-bookmark="${vol.id}-${b.id}" title="Insert a link to this view at the cursor">Insert link</button>
       </div>`).join("")
-      : `<p class="dim">${escapeHtml(vol.title)} has no public bookmarks yet.</p>`);
+      : `<p class="dim">${escapeHtml(vol.title)} has no public saved views yet.</p>`);
   }
   box.innerHTML = html +
-    `<p class="dim report-help">Bookmarks are made in the viewer of a volume: <strong>Bookmarks \u2192 tick Public and save</strong> (or <strong>Make public</strong> on an existing one). Reload this list with the Bookmark button.</p>`;
+    `<p class="dim report-help">Saved views are made in the viewer of a volume: <strong>Saved views \u2192 tick Public and save</strong> (or <strong>Make public</strong> on an existing one). Reload this list with the Saved view button.</p>`;
 }
 
 function renderImageList() {
@@ -685,15 +711,16 @@ function renderAttachments() {
         <div class="dim">${formatBytes(a.size)} \u00b7 ${escapeHtml(new Date(a.created_at).toLocaleDateString())}${a.description ? ` \u00b7 ${escapeHtml(a.description)}` : ""}</div>
       </div>
       <div class="actions">
+        ${a.preview ? `<button type="button" data-preview="${a.id}" ${canTake ? "" : 'disabled title="This share link does not allow downloads"'}>Preview</button>` : ""}
         <button type="button" data-get="${a.id}" ${canTake ? "" : 'disabled title="This share link does not allow downloads"'}>Download</button>
-        ${isEditor ? `<button type="button" data-describe="${a.id}">Edit</button><button type="button" data-drop="${a.id}">Delete</button>` : ""}
+        ${isEditor ? `<button type="button" data-describe="${a.id}">Edit details</button><button type="button" data-drop="${a.id}">Delete</button>` : ""}
       </div>
     </div>`).join("");
   $("attachments-section").innerHTML = `
     <h2>Attachments</h2>
     ${rows || `<p class="dim">${isEditor ? "No files are attached to this project." : "No files are attached."}</p>`}
     ${items.length ? `<div class="attach-all">
-      <button type="button" id="attach-zip-btn" ${canTake ? "" : 'disabled title="This share link does not allow downloads"'}>Download all as ZIP</button>
+      <button type="button" id="attach-zip-btn" ${canTake ? "" : 'disabled title="This share link does not allow downloads"'}>Download all (ZIP)</button>
       <span class="dim">${items.length} ${items.length === 1 ? "file" : "files"}, ${formatBytes(items.reduce((sum, a) => sum + (a.size || 0), 0))}</span>
     </div>` : ""}
     ${isEditor ? `
@@ -736,6 +763,17 @@ $("attachments-section").addEventListener("click", async (e) => {
     setTimeout(() => { zip.disabled = !state.report.can_download; }, 3000);
     return;
   }
+  const preview = e.target.closest("[data-preview]");
+  if (preview) {
+    preview.disabled = true;
+    try {
+      await openPreview(state.report.attachments.find((a) => a.id === Number(preview.dataset.preview)));
+    } catch (err) {
+      showError(err.message);
+    }
+    preview.disabled = !state.report.can_download;
+    return;
+  }
   const get = e.target.closest("[data-get]");
   const describe = e.target.closest("[data-describe]");
   const drop = e.target.closest("[data-drop]");
@@ -763,6 +801,52 @@ $("attachments-section").addEventListener("click", async (e) => {
     if (get) get.disabled = false;
   }
 });
+
+// Shows an attachment without downloading it: images, audio, video and text in a dialog, a PDF in a new tab
+// (the page may not be framed, so the browser's own PDF viewer gets a tab of its own).
+const PREVIEW_TEXT_LIMIT = 256 * 1024;
+
+async function openPreview(att) {
+  if (!att || !att.preview) return;
+  const access = await api.attachmentPreviewUrl(projectId, att.id);
+  const url = safeUrl(access && access.url);
+  if (!url) throw new Error("The server returned an invalid preview link.");
+  if (att.preview === "pdf") {
+    window.open(url, "_blank", "noopener");
+    return;
+  }
+  let body;
+  if (att.preview === "image") {
+    body = Object.assign(document.createElement("img"), {src: url, alt: att.filename});
+  } else if (att.preview === "audio" || att.preview === "video") {
+    body = Object.assign(document.createElement(att.preview), {src: url, controls: true});
+  } else {
+    const res = await fetch(url, {credentials: "same-origin", headers: {Range: `bytes=0-${PREVIEW_TEXT_LIMIT - 1}`}});
+    if (!res.ok) throw new Error(`Could not load the file (${res.status})`);
+    const text = await res.text();
+    body = document.createElement("pre");
+    body.textContent = text.slice(0, PREVIEW_TEXT_LIMIT) + (res.status === 206 || text.length > PREVIEW_TEXT_LIMIT ? "\n\n\u2026 (only the start of the file is shown)" : "");
+  }
+  body.classList.add("preview-body");
+
+  const backdrop = document.createElement("div");
+  backdrop.className = "modal-backdrop";
+  backdrop.innerHTML = `<div class="modal preview-modal" role="dialog" aria-modal="true" aria-label="Preview">
+    <div class="preview-head"><strong class="preview-title"></strong><button type="button" class="preview-close">Close</button></div>
+    <div class="preview-stage"></div></div>`;
+  backdrop.querySelector(".preview-title").textContent = att.filename;
+  backdrop.querySelector(".preview-stage").append(body);
+  const close = () => {
+    document.removeEventListener("keydown", onKey);
+    backdrop.remove();   // (also stops audio and video)
+  };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(); });
+  backdrop.querySelector(".preview-close").addEventListener("click", close);
+  document.addEventListener("keydown", onKey);
+  document.body.append(backdrop);
+  backdrop.querySelector(".preview-close").focus();
+}
 
 async function reloadAttachments() {
   state.report.attachments = await api.listAttachments(projectId);

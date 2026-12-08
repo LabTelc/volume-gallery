@@ -122,6 +122,14 @@ class VolumeRead(AssetRead):
     mesh_status: Optional[AssetStatus] = None
     mesh_status_log: List[str] = []
     num_lod_levels: Optional[int] = None
+    # Set for a volume made by the Filter layout's "Create dataset": the volume it was made from (None when that was
+    # deleted or the reader may not see it) and the names of the filters that were applied.
+    derived_from_id: Optional[int] = None
+    derived_from_title: Optional[str] = None
+    derived_filters: List[str] = []
+    derived_level: Optional[int] = None
+    # whether the signed-in person may delete this volume although they are not an editor (they made it)
+    can_delete: bool = False
 
 
 class AssetUpdate(BaseModel):
@@ -181,6 +189,7 @@ class ProjectDatasetRead(BaseModel):
     has_thumbnail: bool = False
     tags: List[str] = []
     created_at: str
+    derived_from_id: Optional[int] = None   # a filtered copy of that volume (the Filter layout's Create dataset)
 
 
 class ProjectRead(BaseModel):
@@ -214,6 +223,16 @@ class PointCloudRead(AssetRead):
 class AccessGrant(BaseModel):
     user_id: int
     can_download: bool = False
+    can_process: bool = False   # projects only: may also make filtered copies of the project's volumes
+
+
+class ProjectGrantRead(UserRead):
+    """A person with access to a project, and whether an editor also allowed them to make filtered copies."""
+    can_process: bool = False
+
+
+class ProcessGrant(BaseModel):
+    can_process: bool
 
 
 class GrantedUserRead(BaseModel):
@@ -475,6 +494,10 @@ class BookmarkOptions(BaseModel):
         return v
 
 
+ANNOTATION_PARAMS = ("meas", "roi", "notes")  # the slice views' parameters that hold what a person drew or wrote (see frontend/js/slice/cursor.js)
+ANNOTATION_PARAM_LIMIT = 20000
+
+
 class BookmarkSpec(BaseModel):
     options: BookmarkOptions
     pose: Optional[PoseSpec] = None                  # the camera as a pose: what a path uses as a keyframe
@@ -485,7 +508,9 @@ class BookmarkSpec(BaseModel):
     @field_validator("slices")
     @classmethod
     def _slices_small(cls, v):
-        if v is not None and (len(v) > 20 or any(len(k) > 20 or len(x) > 4000 for k, x in v.items())):
+        # The measurements, regions of interest and pinned notes of the slice views travel in the same dict; they may be longer
+        # than the other parameters (20 notes of 140 characters, percent-encoded, are about 17000 characters).
+        if v is not None and (len(v) > 20 or any(len(k) > 20 or len(x) > (ANNOTATION_PARAM_LIMIT if k in ANNOTATION_PARAMS else 4000) for k, x in v.items())):
             raise ValueError("slice parameters too large")
         return v
 
@@ -667,6 +692,7 @@ class AttachmentRead(BaseModel):
     description: str = ""
     created_at: str
     created_by_name: Optional[str] = None
+    preview: str = ""   # image, pdf, audio, video or text when the browser may show the file ("" = download only)
 
 
 class AttachmentUpdate(BaseModel):
@@ -702,6 +728,7 @@ class ReportWrite(BaseModel):
 # ---------- processing tasks ----------
 
 class TaskRead(BaseModel):
+    mine: bool = False   # the signed-in person asked for it (a reader may stop their own filtered copy)
     id: int
     kind: str
     volume_id: int                   # 0 for a task of a project
@@ -763,3 +790,128 @@ class ReportPdfFont(BaseModel):
 class ReportPdfFonts(BaseModel):
     default: str
     fonts: List[ReportPdfFont]
+
+
+# ---------- filtered copies of a volume ----------
+
+class FilterVolumeLevel(BaseModel):
+    level: int
+    dimensions: List[int]
+    voxel_size: List[float]
+    estimated_bytes: int             # the new volume on the data disk (an estimate, on the safe side)
+    scratch_bytes: int               # what the processing disk holds while it is made
+    allowed: bool = True
+    reason: Optional[str] = None     # why this level is not allowed for this person right now
+
+
+class FilterQuota(BaseModel):
+    """What the person may still use, in bytes (None: no limit)."""
+    user_limit: Optional[int] = None
+    user_used: int = 0
+    project_limit: Optional[int] = None
+    project_used: int = 0
+    max_single: Optional[int] = None
+    free_data: int = 0
+    free_scratch: int = 0
+    reserve: int = 0                 # what must stay free
+    shared_disk: bool = False        # the processing folder is on the data disk: one pool of free space
+    active: int = 0                  # copies waiting or running on the server
+    max_active: Optional[int] = None
+    max_seconds: Optional[float] = None   # the longest a copy of this person may take (None: no limit)
+    ttl_days: int = 0                     # a reader's copies are deleted after this many days unless pinned (0: never)
+
+
+class FilterVolumeOptions(BaseModel):
+    volume_id: int
+    title: str
+    data_type: str
+    can_process: bool                # this person may make filtered copies of this volume
+    default_level: int
+    levels: List[FilterVolumeLevel]
+    quota: FilterQuota
+    slice_axis: str = "z"
+
+
+class FilterWindow(BaseModel):
+    center: float
+    width: float = Field(gt=0)
+
+
+class FilterRegion(BaseModel):
+    """The part of a level to filter and keep, half-open, in voxels of that level (empty: the whole extent)."""
+    x0: Optional[int] = None
+    x1: Optional[int] = None
+    y0: Optional[int] = None
+    y1: Optional[int] = None
+    z0: Optional[int] = None
+    z1: Optional[int] = None
+
+
+class FilterEstimateRequest(BaseModel):
+    chain: dict
+    level: int = Field(ge=0, le=64)
+    window: Optional[FilterWindow] = None
+    region: Optional[FilterRegion] = None
+
+
+class FilterEstimate(BaseModel):
+    slices: int
+    seconds: float                   # filtering and packing together, on this server
+    filter_seconds: float
+    pack_seconds: float
+    estimated_bytes: int             # for this region
+    limit_seconds: Optional[float] = None
+    allowed: bool = True
+    reason: Optional[str] = None
+
+
+class FilterVolumeRequest(BaseModel):
+    chain: dict                      # serializeChain() of the Filter layout: {v, items, source}
+    level: int = Field(ge=0, le=64)
+    title: Optional[str] = Field(default=None, max_length=120)   # empty: <title>_(<filters>)
+    window: Optional[FilterWindow] = None                        # the window on the screen (strengths are relative to it)
+    region: Optional[FilterRegion] = None                        # only these slices / this part of each slice (default: all)
+
+
+class FilterCopyRead(BaseModel):
+    """A filtered copy, for the editors' view of what filtered copies take on the disk."""
+    id: int
+    title: str
+    slug: str
+    status: str
+    project_id: Optional[int] = None
+    project_title: Optional[str] = None
+    source_id: Optional[int] = None
+    source_title: Optional[str] = None
+    created_by: Optional[int] = None
+    created_by_name: Optional[str] = None
+    created_by_role: Optional[str] = None
+    created_at: datetime
+    bytes: int = 0
+    filters: List[str] = []
+    level: Optional[int] = None
+    pinned: bool = False
+    expires_at: Optional[datetime] = None   # when the time limit will delete it (None: never)
+
+
+class FilterUsageRow(BaseModel):
+    id: Optional[int] = None
+    name: str
+    count: int
+    used: int
+    limit: Optional[int] = None
+
+
+class FilterUsage(BaseModel):
+    copies: List[FilterCopyRead]
+    users: List[FilterUsageRow]
+    projects: List[FilterUsageRow]
+    total_used: int
+    free_data: int
+    reserve: int
+    reserved_by_queue: int
+    ttl_days: int
+
+
+class PinCopy(BaseModel):
+    pinned: bool

@@ -19,6 +19,16 @@
 Admins and editors see everything. Share links exist for `project`, `volume`, `mesh` and `pointcloud`; a project link
 shows the project and all its datasets, a dataset link only that dataset. All of it is decided in `backend/app/access.py`.
 
+## Filtered datasets (who may make them)
+
+A new volume made from another by the Filter layout's chain (*Filter > New dataset*) lands in the **same project**.
+
+* **Seeing the Filter layout:** every signed-in role (administrator, editor, reader); not guests of a share link. This is a view rule: the filters only change what the browser draws, and guests can read the same slices in the other layouts. A link, saved view or bookmark that opens the Filter layout opens the quad layout for a guest.
+* **Making a dataset:** editors and administrators in any project; a **reader** only where an editor ticked *may create datasets* for them on the project's *Manage* page (`ProjectAccess.can_process`; `PATCH /api/projects/{id}/access/{user_id}` body `{can_process}`; `POST .../access` takes `can_process` too). Taking the project away takes the permission away. Guests never.
+* **Deleting:** editors delete any volume; a reader deletes only the filtered datasets they made, and only while they may still make them (that is how a reader frees budget). A reader can stop their own running copy on the Processing page.
+* **Time and expiry:** a reader's copy is also refused when a sample slice says it would take longer than `VG_FILTER_MAX_MINUTES` on this server, and `VG_FILTER_TTL_DAYS` can delete readers' copies after a while unless an editor pins them. Editors see every copy, its size, who made it and when it expires, with totals per person and per project and Pin / Delete buttons, on the **Storage** page (`GET /api/processing/filter-usage`, `PATCH /api/processing/filter-copies/{id}`).
+* **Disk:** see `VG_FILTER_*` in [configuration.md](configuration.md). In order: an estimate before anything starts, a floor of free space for everybody, a per-reader and per-project budget measured on disk, a cap on one copy for readers, a cap on copies at once, a reservation stored with each queued copy (so two simultaneous requests cannot count on the same space), a guard that stops a copy growing far beyond its estimate, and no second copy of the same level, chain and window.
+
 ## API
 
 `/api/projects` (list, create, get, patch, delete – `?delete_datasets=true` when datasets remain – thumbnail, access),

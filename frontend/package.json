@@ -1,7 +1,7 @@
 {
   "name": "volume-gallery-frontend",
   "private": true,
-  "version": "2.3.0",
+  "version": "2.5.0",
   "description": "Volume Gallery frontend, bundled with Webpack (content-hashed file names: no ?v= cache busting)",
   "scripts": {
     "build": "webpack --mode production",

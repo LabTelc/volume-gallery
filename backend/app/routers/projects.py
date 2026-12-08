@@ -10,6 +10,7 @@ GET    /api/projects/{id}/thumbnail      its own thumbnail, else the first datas
 POST   /api/projects/{id}/thumbnail      set / replace its own (editor); DELETE removes it
 GET    /api/projects/{id}/access         who was granted the project (editor)
 POST   /api/projects/{id}/access         grant (editor); DELETE /api/projects/{id}/access/{user_id} revokes
+PATCH  /api/projects/{id}/access/{user_id}  allow or forbid filtered copies of the project's volumes (editor)
 
 Who sees what is decided in access.py: a project grant shows the project and ALL its datasets; a grant on one dataset
 shows that dataset only, never the project.
@@ -32,7 +33,7 @@ from ..models import (
     Volume,
 )
 from ..organize import apply_asset_update, forget_item, split_tags
-from ..schemas import AccessGrant, AssetUpdate, ProjectCreate, ProjectDatasetRead, ProjectRead, UserRead
+from ..schemas import AccessGrant, AssetUpdate, ProcessGrant, ProjectCreate, ProjectDatasetRead, ProjectGrantRead, ProjectRead, UserRead
 from ..utils import SLUG_RE
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
@@ -64,6 +65,7 @@ def _top_level_datasets(session: Session, project_ids) -> Dict[int, List[Project
             out[d.project_id].append(ProjectDatasetRead(
                 type=kind, id=d.id, slug=d.slug, title=d.title, description=d.description, status=d.status,
                 has_thumbnail=bool(d.thumbnail_path), tags=split_tags(d.tags), created_at=d.created_at.isoformat(),
+                derived_from_id=getattr(d, "derived_from_id", None),
             ))
     for rows in out.values():
         rows.sort(key=lambda r: (r.created_at, r.id))
@@ -244,11 +246,16 @@ def delete_thumbnail(project_id: int, session: Session = Depends(get_session), _
 
 # --------------------------------------------------------------------------------------------- access
 
-@router.get("/{project_id}/access", response_model=List[UserRead])
+@router.get("/{project_id}/access", response_model=List[ProjectGrantRead])
 def list_access(project_id: int, session: Session = Depends(get_session), _editor: User = Depends(require_editor)):
-    grants = session.exec(select(ProjectAccess).where(ProjectAccess.project_id == project_id)).all()
-    users = [session.get(User, g.user_id) for g in grants]
-    return [u for u in users if u]
+    out = []
+    for grant in session.exec(select(ProjectAccess).where(ProjectAccess.project_id == project_id)).all():
+        user = session.get(User, grant.user_id)
+        if user:
+            row = ProjectGrantRead.model_validate(user, from_attributes=True)
+            row.can_process = grant.can_process
+            out.append(row)
+    return out
 
 
 @router.post("/{project_id}/access")
@@ -260,13 +267,40 @@ def grant_access(
     target = session.get(User, payload.user_id)
     if not project or not target:
         raise HTTPException(status_code=404, detail="Project or user not found")
-    if access.has_project_grant(session, target.id, project_id):
+    existing = session.exec(select(ProjectAccess).where(ProjectAccess.project_id == project_id, ProjectAccess.user_id == target.id)).first()
+    if existing is not None:   # granted already: only the permission to filter may change
+        if existing.can_process != payload.can_process:
+            existing.can_process = payload.can_process
+            session.add(existing)
+            audit.record(session, request, editor, "access.process", "project", project.id, project.slug,
+                         user=target.username, user_id=target.id, allowed=payload.can_process)
+            session.commit()
         return {"ok": True}
-    session.add(ProjectAccess(project_id=project_id, user_id=target.id, granted_by=editor.id))
+    session.add(ProjectAccess(project_id=project_id, user_id=target.id, granted_by=editor.id, can_process=payload.can_process))
     audit.record(session, request, editor, "access.grant", "project", project.id, project.slug,
-                 user=target.username, user_id=target.id)
+                 user=target.username, user_id=target.id, can_process=payload.can_process)
     session.commit()
     return {"ok": True}
+
+
+@router.patch("/{project_id}/access/{user_id}")
+def set_process_access(
+    project_id: int, user_id: int, payload: ProcessGrant, request: Request,
+    session: Session = Depends(get_session), editor: User = Depends(require_editor),
+):
+    """Allows or forbids a person with access to the project to make filtered copies of its volumes (the Filter
+    layout's "Create dataset"). Editors and administrators always may."""
+    grant = session.exec(select(ProjectAccess).where(ProjectAccess.project_id == project_id, ProjectAccess.user_id == user_id)).first()
+    if grant is None:
+        raise HTTPException(status_code=404, detail="This person has no access to the project")
+    if grant.can_process != payload.can_process:
+        grant.can_process = payload.can_process
+        project, target = session.get(Project, project_id), session.get(User, user_id)
+        session.add(grant)
+        audit.record(session, request, editor, "access.process", "project", project_id, project.slug if project else "",
+                     user=target.username if target else "", user_id=user_id, allowed=payload.can_process)
+        session.commit()
+    return {"ok": True, "can_process": grant.can_process}
 
 
 @router.delete("/{project_id}/access/{user_id}")

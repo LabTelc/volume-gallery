@@ -17,6 +17,13 @@ export function formatVoxelSize(size, unit) {
   return (same ? num(size[0]) : size.slice(0, 3).map(num).join(" \u00d7 ")) + u;
 }
 
+/** "isotropic voxel size 10 \u00b5m" (all three sides equal) or "voxel size 10 \u00d7 10 \u00d7 20 \u00b5m"; "" without a size. */
+export function describeVoxelSize(size, unit) {
+  const text = formatVoxelSize(size, unit);
+  if (!text) return "";
+  return `${size[0] === size[1] && size[1] === size[2] ? "isotropic voxel size" : "voxel size"} ${text}`;
+}
+
 /** The level a person most likely wants: the finest whose stack is at most `limit` bytes and may be requested;
  *  when none is, the coarsest that may be. null when nothing may be requested. */
 export function pickDefaultLevel(levels, limit = 1024 ** 3) {
@@ -46,13 +53,22 @@ export function taskPercent(task) {
   return Math.max(0, Math.min(100, Math.floor((100 * task.progress_done) / task.progress_total)));
 }
 
-const KINDS = { tiff_export: "TIFF stack" };
+const KINDS = { tiff_export: "TIFF stack", filter_volume: "Filtered dataset" };
 
 /** What a task is, for a list: "TIFF stack \u00b7 full resolution". */
 export function taskTitle(task) {
   const kind = KINDS[task.kind] || task.kind;
   if (task.kind === "tiff_export") return `${kind} \u00b7 ${levelLabel(Number(task.params && task.params.level) || 0).toLowerCase()}`;
+  if (task.kind === "filter_volume") {
+    const filters = (task.params && task.params.filters) || [];
+    return `${kind} \u00b7 ${filters.join(", ") || "copy"} \u00b7 ${levelLabel(Number(task.params && task.params.level) || 0).toLowerCase()}`;
+  }
   return kind;
+}
+
+/** Tasks whose result is a new dataset, not a file to download. */
+export function isDatasetTask(task) {
+  return !!task && task.kind === "filter_volume";
 }
 
 /** The last line of a task's log without its time ("Failed: ..."), for the reason a task failed. */

@@ -123,7 +123,7 @@ function createDbStore({ api, volumeId, canSave, canShortLink, linkParam, legacy
       let moved = 0;
       for (const e of readLegacy()) {
         try {
-          await this.save(String(e.name ?? "").slice(0, 80) || (what === "path" ? "Path" : "Bookmark"), e.spec, { isPublic: false });
+          await this.save(String(e.name ?? "").slice(0, 80) || (what === "path" ? "Path" : "Saved view"), e.spec, { isPublic: false });
           moved++;
         } catch (err) {
           console.warn(`[saved ${what}s] could not move`, e?.name, err);
@@ -156,7 +156,7 @@ export function createPathStore({ api, volumeId, canSave, canShortLink }) {
 /** The bookmarks of a volume. Opened by a link as ?bookmark=<id>. */
 export function createBookmarkStore({ api, volumeId, canSave, canShortLink }) {
   return createDbStore({
-    api, volumeId, canSave, canShortLink, linkParam: "bookmark", legacyKey: `vg_bookmarks_v1_${volumeId}`, what: "bookmark",
+    api, volumeId, canSave, canShortLink, linkParam: "bookmark", legacyKey: `vg_bookmarks_v1_${volumeId}`, what: "saved view",
     calls: {
       list: (v) => api.listVolumeBookmarks(v),
       get: (v, id) => api.getVolumeBookmark(v, id),

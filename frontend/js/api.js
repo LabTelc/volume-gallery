@@ -108,6 +108,7 @@ const NAV_ICONS = {
   audit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`,
   help: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg>`,
   shares: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`,
+  storage: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>`,
   processing: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y=\"4\" width=\"16\" height=\"16\" rx=\"2\"/><rect x=\"9\" y=\"9\" width=\"6\" height=\"6\"/><path d=\"M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3\"/></svg>`,
   account: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
 };
@@ -489,17 +490,17 @@ export const api = {
     uploadThumbnail(kind, id, file) {
         const fd = new FormData();
         fd.append("thumbnail_file", file);
-        return request(`/api/${ASSET_API[kind]}/${id}/thumbnail`, {method: "POST", body: fd});
+        return request(`/api/${ASSET_API[kind]}/${encodeURIComponent(id)}/thumbnail`, {method: "POST", body: fd});
     },
     deleteThumbnail(kind, id) {
-        return request(`/api/${ASSET_API[kind]}/${id}/thumbnail`, {method: "DELETE"});
+        return request(`/api/${ASSET_API[kind]}/${encodeURIComponent(id)}/thumbnail`, {method: "DELETE"});
     },
     // The URL of a thumbnail for an <img>: the browser sends the session cookie itself. Only a guest (bearer header,
     // which an <img> cannot send) gets the image fetched and handed out as a blob: URL; null when it cannot be read.
     async thumbnailUrl(kind, id) {
-        if (!isGuestSession()) return `/api/${ASSET_API[kind]}/${id}/thumbnail`;
+        if (!isGuestSession()) return `/api/${ASSET_API[kind]}/${encodeURIComponent(id)}/thumbnail`;
         try {
-            const res = await request(`/api/${ASSET_API[kind]}/${id}/thumbnail`);
+            const res = await request(`/api/${ASSET_API[kind]}/${encodeURIComponent(id)}/thumbnail`);
             return URL.createObjectURL(await res.blob());
         } catch (_) {
             return null;
@@ -621,11 +622,19 @@ export const api = {
     listProjectAccess(id) {
         return request(`/api/projects/${id}/access`);
     },
-    grantProjectAccess(id, userId) {
+    // canProcess: the person may also make filtered copies of the project's volumes (a reader needs it; editors always may)
+    grantProjectAccess(id, userId, canProcess = false) {
         return request(`/api/projects/${id}/access`, {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({user_id: userId}),
+            body: JSON.stringify({user_id: userId, can_process: canProcess}),
+        });
+    },
+    setProjectProcessAccess(id, userId, canProcess) {
+        return request(`/api/projects/${id}/access/${userId}`, {
+            method: "PATCH",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({can_process: canProcess}),
         });
     },
     revokeProjectAccess(id, userId) {
@@ -902,6 +911,10 @@ export const api = {
         return request(`/api/projects/${projectId}/attachments/${attachmentId}/download-url`);
     },
     // All the files of a project in one ZIP (made while it downloads): resolves with {url} for startDownload()
+    // A short-lived link to show the file in the browser (only when the attachment's `preview` is not empty).
+    attachmentPreviewUrl(projectId, attachmentId) {
+        return request(`/api/projects/${projectId}/attachments/${attachmentId}/preview-url`);
+    },
     attachmentsZipAccessUrl(projectId) {
         return request(`/api/projects/${projectId}/attachments-zip-url`);
     },
@@ -930,6 +943,39 @@ export const api = {
             method: "POST",
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify({level}),
+        });
+    },
+
+    // Filtered copies: a new volume in the same project made by applying the Filter layout's chain to every slice.
+    // filterVolumeOptions: {can_process, default_level, levels: [{level, dimensions, estimated_bytes, allowed, reason}], quota};
+    // createFilterVolume resolves with the task (task.volume_id is the new volume; follow it with getTask(id)).
+    filterVolumeOptions(volumeId) {
+        return request(`/api/processing/filter-volume/${volumeId}`);
+    },
+    // How long a copy would take (a sample slice is filtered on the server) and how big it would be: {seconds, estimated_bytes, allowed, reason}
+    estimateFilterVolume(volumeId, body) {
+        return request(`/api/processing/filter-volume/${volumeId}/estimate`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(body),
+        });
+    },
+    // Editors: every filtered copy with its size, owner and expiry, and the totals per person and per project
+    filterUsage() {
+        return request("/api/processing/filter-usage");
+    },
+    pinFilterCopy(volumeId, pinned) {
+        return request(`/api/processing/filter-copies/${volumeId}`, {
+            method: "PATCH",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({pinned}),
+        });
+    },
+    createFilterVolume(volumeId, body) {
+        return request(`/api/processing/filter-volume/${volumeId}`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(body),
         });
     },
 
@@ -1105,11 +1151,17 @@ export function renderShell(activePage, role, username) {
         if (role === "editor" || role === "admin") {
             navItems.push({href: "/upload.html", label: "Upload", key: "upload"});
         }
-        navItems.push({href: "/processing.html", label: "Processing", key: "processing"});
+        navItems.push({href: "/processing.html", label: "Queue", key: "processing", badge: true});
+        // Editors manage the filtered datasets here; for admins it is under Admin, with the disks
+        if (role === "editor") navItems.push({href: "/storage.html", label: "Storage", key: "storage"});
         if (role === "admin") {
+            // Admin-only pages sit under a divider of their own, apart from everyday work.
+            navItems.push({divider: "Admin"});
             navItems.push({href: "/admin.html", label: "Users", key: "admin"});
             navItems.push({href: "/shares.html", label: "Shares", key: "shares"});
+            navItems.push({href: "/storage.html", label: "Storage", key: "storage"});
             navItems.push({href: "/audit.html", label: "Audit log", key: "audit"});
+            navItems.push({divider: ""});
         }
         // In a viewer the full Help opens in a new tab, so the viewer keeps its state (the viewer's own
         // Help button shows a small panel next to the view).
@@ -1119,9 +1171,11 @@ export function renderShell(activePage, role, username) {
         const nav = navItems
             .map(
                 (item) =>
-                    `<a href="${item.href}" class="${activePage === item.key ? "active" : ""}" title="${item.label}"${item.newTab ? ' target="_blank" rel="noopener"' : ""}>
+                    item.divider !== undefined
+                        ? `<div class="nav-divider" role="separator"${item.divider ? "" : " data-plain"}><span class="nav-label">${item.divider}</span></div>`
+                        : `<a href="${item.href}" class="${activePage === item.key ? "active" : ""}" title="${item.label}"${item.newTab ? ' target="_blank" rel="noopener"' : ""}>
           <span class="nav-icon">${NAV_ICONS[item.key] || ""}</span>
-          <span class="nav-label">${item.label}</span>
+          <span class="nav-label">${item.label}</span>${item.badge ? `<span class="nav-badge" data-nav-badge="${item.key}" hidden></span>` : ""}
         </a>`
             )
             .join("");
@@ -1196,9 +1250,24 @@ export function renderShell(activePage, role, username) {
     }
 }
 
+// Shows how many processing tasks are waiting or running as a badge on the Queue entry of the rail.
+// Best effort: a failed request just leaves the badge hidden.
+async function updateQueueBadge() {
+  const badge = document.querySelector("[data-nav-badge='processing']");
+  if (!badge) return;
+  try {
+    const tasks = await api.listTasks();
+    const active = (Array.isArray(tasks) ? tasks : tasks?.tasks || []).filter((t) => t.status === "queued" || t.status === "running").length;
+    badge.textContent = String(active);
+    badge.hidden = active === 0;
+    badge.title = `${active} ${active === 1 ? "task" : "tasks"} waiting or running`;
+  } catch (_) { /* leave it hidden */ }
+}
+
 export function wireLogout() {
   wireTheme(); // every page that renders the shell already calls this
   applyBranding();
+  updateQueueBadge();
   const rail = document.querySelector(".rail");
   const toggle = document.querySelector(".rail-toggle");
   if (rail && toggle) {

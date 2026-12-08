@@ -151,7 +151,7 @@ export function createTimeline({
                 <label><input type="checkbox" id="tl-inc-crop" checked /> Cropping</label>
                 <label><input type="checkbox" id="tl-inc-tf" checked /> Transfer function</label>
               </span>
-              <span id="tl-bm-wrap" style="display:inline-flex;gap:0.3em"><select id="tl-bm" style="max-width:11em"></select><button type="button" id="tl-addbm">+ Bookmark</button></span>
+              <span id="tl-bm-wrap" style="display:inline-flex;gap:0.3em"><select id="tl-bm" style="max-width:11em"></select><button type="button" id="tl-addbm">+ Saved view</button></span>
               <button type="button" id="tl-clearkeys">Clear</button>
             </div>
             <div class="tl-tracks" id="tl-tracks">
@@ -567,7 +567,7 @@ export function createTimeline({
   async function refreshBookmarks() {
     bookmarkList = bookmarks ? (await bookmarks.list()).filter((e) => e.spec.pose) : [];
     const label = (e) => `${esc(e.name)}${e.scope === "private" ? " (private)" : ""}`;
-    $("tl-bm").innerHTML = bookmarkList.length ? bookmarkList.map((e) => `<option value="${bmKey(e)}">${label(e)}</option>`).join("") : `<option value="">No bookmarks</option>`;
+    $("tl-bm").innerHTML = bookmarkList.length ? bookmarkList.map((e) => `<option value="${bmKey(e)}">${label(e)}</option>`).join("") : `<option value="">No saved views</option>`;
     $("tl-addbm").disabled = !bookmarkList.length;
     const keep = $("tl-start").value;
     const saved = $("tl-start").querySelector('option[value="saved"]');

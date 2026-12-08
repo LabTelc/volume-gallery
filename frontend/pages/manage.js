@@ -10,6 +10,8 @@ if (role !== "editor" && role !== "admin") window.location.href = "/index.html";
 const params = new URLSearchParams(window.location.search);
 const kind = params.get("kind") || "volume"; // "project" | "volume" | "mesh" | "pointcloud"
 const itemId = params.get("id");
+// An item id is a number: anything else in ?id= is a bad (or crafted) link, and goes no further than this
+if (!/^[1-9][0-9]{0,15}$/.test(itemId ?? "")) window.location.replace("/index.html");
 
 // Dispatch table so the rest of this page can stay kind-agnostic.
 const KIND = {
@@ -17,7 +19,8 @@ const KIND = {
     label: "Project",
     get: (id) => api.getProject(id),
     listAccess: (id) => api.listProjectAccess(id),
-    grantAccess: (id, userId) => api.grantProjectAccess(id, userId),
+    // (the third argument is whether the person may also make filtered copies of the project's volumes)
+    grantAccess: (id, userId, canProcess) => api.grantProjectAccess(id, userId, canProcess),
     revokeAccess: (id, userId) => api.revokeProjectAccess(id, userId),
     // A project that still has datasets is deleted together with them (the page asks first).
     del: (id, item) => api.deleteProject(id, (item?.dataset_count ?? 0) > 0),
@@ -97,7 +100,7 @@ async function loadStorageBox(refresh = false) {
       <tfoot><tr><td><strong>Total</strong></td><td class="mono" style="text-align:right">${s.files}</td><td class="mono" style="text-align:right"><strong>${formatBytes(s.bytes)}</strong></td><td></td></tr></tfoot>
     </table>
     ${notes.map((n) => `<p class="dim" style="font-size:0.9em;margin:0.5em 0 0">${escapeHtml(n)}</p>`).join("")}
-    <p style="margin-top:0.6em"><button type="button" id="storage-refresh">Measure again</button></p>`;
+    <p style="margin-top:0.6em"><button type="button" id="storage-refresh" title="Measure the disk usage again">Recalculate</button></p>`;
   document.getElementById("storage-refresh").addEventListener("click", (e) => {
     e.target.disabled = true;
     loadStorageBox(true);
@@ -123,12 +126,16 @@ async function load() {
     <p class="subtitle mono">${KIND.label} \u00b7 ${escapeHtml(item.slug)}${
       item.project_id ? ` \u00b7 part of <a href="/manage.html?id=${item.project_id}&kind=project">${escapeHtml(item.project_title || "project")}</a>` : ""}</p>
     ${pageHint("manage", role)}
+    <div class="manage-grid">
+    <div class="manage-col" id="col-main">
+    <section class="manage-card">
     <h2>Details</h2>
     <div class="details-form">
       ${detailsFormHtml(item, folderIndex(folders), "details")}
       <p class="dim" style="font-size:0.85em;margin-top:-0.4em">The slug (<code>${escapeHtml(item.slug)}</code>) names the item\u2019s folder on the server and cannot be changed.</p>
       <button type="button" id="details-save" class="primary">Save details</button>
     </div>
+    </section>
     ${
       kind !== "project" && item.status !== "ready"
         ? `<div class="${item.status === "failed" ? "error-box" : "dim"}" style="margin-bottom:1.2em">
@@ -140,7 +147,7 @@ async function load() {
         : ""
     }
 
-    ${kind === "project" ? `
+    ${kind === "project" ? `<section class="manage-card">
     <h2>Datasets <span class="dim">(${(item.datasets || []).length})</span></h2>
     <table>
       <tbody>${(item.datasets || []).map((d) => `<tr>
@@ -148,9 +155,14 @@ async function load() {
         <td><a href="/manage.html?id=${d.id}&kind=${d.type}"><button type="button">Manage</button></a></td>
       </tr>`).join("") || `<tr><td class="dim">No datasets yet.</td></tr>`}</tbody>
     </table>
-    <p><a href="/upload.html?project=${item.id}"><button type="button">Add dataset</button></a></p>` : ""}
+    <p><a href="/upload.html?project=${item.id}"><button type="button">Add dataset</button></a></p>
+    </section>` : ""}
 
-    <h2>Reader access</h2>
+    </div>
+    <div class="manage-col">
+    <section class="manage-card">
+    <h2>Sharing</h2>
+    <h3>People with access</h3>
     <p class="dim" style="font-size:0.9em;margin-top:-0.4em">${kind === "project"
       ? "Somebody with access to the project sees the project, its report and attachments, and all its datasets."
       : "Access to this dataset only. The project (its report and its other datasets) stays hidden unless the person was given the project too."}
@@ -159,7 +171,7 @@ async function load() {
       <thead>
         <tr>
           <th>User</th>
-          ${kind === "mesh" ? "<th>Can download</th>" : ""}
+          ${kind === "mesh" ? "<th>Can download</th>" : kind === "project" ? `<th title="Filtered copies: the Filter layout's Create dataset makes a new volume in this project. Editors always may.">Can create filtered datasets</th>` : ""}
           <th></th>
         </tr>
       </thead>
@@ -167,44 +179,50 @@ async function load() {
         ${granted
           .map(
             (u) => `<tr>
-              <td>${escapeHtml(u.username)}</td>${kind === "mesh" ? `
+              <td>${escapeHtml(u.username)}</td>${kind === "project" ? `
+              <td>
+                <label class="cd-toggle">
+                  <input type="checkbox" data-cd-toggle="${u.id}" ${u.can_process ? "checked" : ""}>
+                  may create datasets
+                </label>
+              </td>` : kind === "mesh" ? `
               <td>
                 <label class="cd-toggle">
                   <input type="checkbox" data-cd-toggle="${u.id}" ${u.can_download ? "checked" : ""}>
                   download
                 </label>
               </td>` : ""}
-              <td><button class="danger" data-revoke="${u.id}">Revoke</button></td>
+              <td><button class="danger" data-revoke="${u.id}">Remove access</button></td>
             </tr>`
           )
-          .join("") || `<tr><td colspan="${kind === "mesh" ? 3 : 2}" class="dim">No readers granted yet.</td></tr>`}
+          .join("") || `<tr><td colspan="${kind === "mesh" || kind === "project" ? 3 : 2}" class="dim">Nobody has been given access yet.</td></tr>`}
       </tbody>
     </table>
 
     ${
       readerCandidates.length
         ? `<div class="field" style="margin-top:1em;max-width:360px">
-            <label for="grant-select">Grant access to</label>
+            <label for="grant-select">Give access to</label>
             <div style="display:flex;gap:0.5em;align-items:center">
               <select id="grant-select">
                 ${readerCandidates.map((u) => `<option value="${u.id}">${escapeHtml(u.username)}</option>`).join("")}
               </select>
-              ${kind === "mesh" ? `<label class="cd-toggle"><input type="checkbox" id="grant-cd"> download</label>` : ""}
-              <button id="grant-btn" class="primary">Grant</button>
+              ${kind === "mesh" ? `<label class="cd-toggle"><input type="checkbox" id="grant-cd"> download</label>` : kind === "project" ? `<label class="cd-toggle" title="Lets the person make filtered copies of the project's volumes"><input type="checkbox" id="grant-cd"> may create datasets</label>` : ""}
+              <button id="grant-btn" class="primary">Give access</button>
             </div>
           </div>`
         : `<p class="dim" style="margin-top:1em">${allUsers.length ? "All readers already have access." : "Sign in as admin to see the full user list here."}</p>`
     }
 
-    <h2 style="margin-top:2em">Time-limited share links</h2>
+    <h3 style="margin-top:2em">Share links (no account needed)</h3>
     <p class="dim" style="font-size:0.9em">Create a short link (<code>/s/&lt;code&gt;</code>) that grants temporary read-only access without a user account.${kind === "project" ? " A project link shows the project and all its datasets." : ""}</p>
     <div id="share-error" class="error-box" style="display:none;max-width:560px"></div>
     <div style="display:flex;flex-wrap:wrap;gap:0.6em;align-items:flex-end;max-width:680px;margin-bottom:1em">
       <div class="field" style="margin:0;flex:1 1 220px">
         <label for="share-code">Code / custom name (${shareCfg.min_length}–${shareCfg.max_length} chars)</label>
-        <div style="display:flex;gap:0.4em">
-          <input id="share-code" class="mono" value="${escapeHtml(shareCfg.suggested_code)}" minlength="${shareCfg.min_length}" maxlength="${shareCfg.max_length}" required />
-          <button type="button" id="share-regen-btn" title="Generate new random hash">↻</button>
+        <div style="display:flex;gap:0.4em;flex-wrap:nowrap">
+          <input id="share-code" class="mono" style="min-width:0;flex:1 1 auto" value="${escapeHtml(shareCfg.suggested_code)}" minlength="${shareCfg.min_length}" maxlength="${shareCfg.max_length}" required />
+          <button type="button" id="share-regen-btn" style="flex:none;white-space:nowrap" title="Generate a new random code" aria-label="Generate a new random code">New code</button>
         </div>
       </div>
       <div class="field" style="margin:0;width:160px">
@@ -219,7 +237,7 @@ async function load() {
           <option value="0">Never</option>
         </select>
       </div>
-      ${hasDownload ? `<label class="cd-toggle" style="margin-bottom:0.6em"><input type="checkbox" id="share-cd"> allow download${kind === "volume" || kind === "project" ? " of the attachments" : ""}</label>` : ""}
+      ${hasDownload ? `<label class="cd-toggle" style="margin-bottom:0.6em;white-space:nowrap" title="allow download${kind === "volume" || kind === "project" ? " of the attachments" : ""}"><input type="checkbox" id="share-cd"> Allow download</label>` : ""}
       <button type="button" id="share-create-btn" class="primary">Create link</button>
     </div>
     <table class="responsive">
@@ -257,7 +275,7 @@ async function load() {
               ${hasDownload ? `<td>${s.can_download ? "yes" : "no"}</td>` : ""}
               <td class="row-actions">
                 <button type="button" data-copy-share="${escapeHtml(s.url || `${window.location.origin}/s/${s.code}`)}">Copy URL</button>
-                <button type="button" class="danger" data-del-share="${s.id}">Revoke</button>
+                <button type="button" class="danger" data-del-share="${s.id}" title="The link stops working at once">Revoke link</button>
               </td>
             </tr>`;
           })
@@ -265,11 +283,18 @@ async function load() {
       </tbody>
     </table>
 
-    <h2 style="margin-top:2em">Disk usage</h2>
+    </section>
+    <section class="manage-card">
+    <h2>Disk usage</h2>
     <div id="storage-box" class="dim">Measuring\u2026</div>
 
-    <h2 style="margin-top:2em" id="danger-heading">Danger zone</h2>
+    </section>
+    <section class="manage-card danger-card">
+    <h2 id="danger-heading">Danger zone</h2>
     <button class="danger" id="delete-btn">Delete this ${KIND.label.toLowerCase()}</button>
+    </section>
+    </div>
+    </div>
   `;
   loadStorageBox();
 
@@ -332,21 +357,29 @@ async function load() {
     });
   });
 
-  const thumbSectionHtml = `
-    <h2 style="margin-top:2em">Thumbnail</h2>
+  const thumbSectionHtml = `<section class="manage-card">
+    <h2>Thumbnail</h2>
+    <div class="thumb-row">
     <div class="thumb-preview" id="thumb-preview">${item.has_thumbnail ? "" : '<span class="dim">No thumbnail</span>'}</div>
+    <div class="thumb-controls">
     <input type="file" id="thumb-file" accept="image/png,image/jpeg,image/webp" style="max-width:320px" />
-    <div style="display:flex;gap:0.5em;margin-top:0.6em">
-      <button id="thumb-upload-btn">Upload / replace thumbnail</button>
+    <div style="display:flex;gap:0.5em;margin-top:0.6em;flex-wrap:wrap">
+      <button id="thumb-upload-btn">${item.has_thumbnail ? "Replace thumbnail" : "Upload thumbnail"}</button>
       ${item.has_thumbnail ? '<button class="danger" id="thumb-delete-btn">Remove thumbnail</button>' : ""}
     </div>
     <p class="dim" style="font-size:0.85em">PNG, JPEG or WebP.</p>
-  `;
-  document.getElementById("danger-heading").insertAdjacentHTML("beforebegin", thumbSectionHtml);
+    </div>
+    </div>
+    </section>`;
+  document.getElementById("col-main").insertAdjacentHTML("beforeend", thumbSectionHtml);
 
   if (item.has_thumbnail) {
     api.thumbnailUrl(kind, itemId).then((url) => {
-      if (url) document.getElementById("thumb-preview").innerHTML = `<img src="${url}" alt="" />`;
+      if (!url) return;
+      const img = document.createElement("img"); // (DOM, not HTML: the URL holds the item's id from the address bar)
+      img.src = url;
+      img.alt = "";
+      document.getElementById("thumb-preview").replaceChildren(img);
     });
   }
   document.getElementById("thumb-upload-btn").addEventListener("click", async () => {
@@ -369,8 +402,8 @@ async function load() {
   }
 
   if (kind === "volume") {
-    const meshSectionHtml = `
-      <h2 style="margin-top:2em">Attached mesh</h2>
+    const meshSectionHtml = `<section class="manage-card">
+      <h2>Attached mesh</h2>
       <p class="dim" style="font-size:0.9em">Processed like any other mesh, but not listed separately: access follows this volume, and it is viewed and downloaded from the volume's viewer.</p>
       <p class="dim" style="font-size:0.9em">${
         item.has_mesh
@@ -384,9 +417,9 @@ async function load() {
           : "No mesh uploaded."
       }</p>
       <input type="file" id="mesh-file" style="max-width:320px" />
-      <button id="mesh-upload-btn" style="margin-top:0.6em">Upload / replace mesh</button>
-    `;
-    document.getElementById("danger-heading").insertAdjacentHTML("beforebegin", meshSectionHtml);
+      <button id="mesh-upload-btn" style="margin-top:0.6em">${item.has_mesh ? "Replace mesh" : "Upload mesh"}</button>
+    </section>`;
+    document.getElementById("col-main").insertAdjacentHTML("beforeend", meshSectionHtml);
 
     document.getElementById("mesh-upload-btn").addEventListener("click", async () => {
       const file = document.getElementById("mesh-file").files[0];

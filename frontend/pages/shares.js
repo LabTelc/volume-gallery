@@ -4,17 +4,14 @@ import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, escap
 await requireLogin();
 const role = getRole();
 if (role !== "admin") window.location.href = "/index.html";
+if (location.hash === "#storage") window.location.replace("/storage.html"); // (Storage was a tab of this page)
 
 document.getElementById("shell").innerHTML = `
   ${renderShell("shares", role, getUsername())}
   <main>
     <div class="toolbar">
       <h1>Shares</h1>
-      <button type="button" id="refresh-btn" title="Load the numbers again (disk usage is measured afresh)">Refresh</button>
-    </div>
-    <div class="tabs" role="tablist">
-      <button type="button" role="tab" id="tab-links" aria-selected="true">Share links</button>
-      <button type="button" role="tab" id="tab-storage" aria-selected="false">Storage</button>
+      <button type="button" id="refresh-btn" title="Load the numbers again">Refresh</button>
     </div>
     <div id="error" style="display:none" class="error-box"></div>
     <section id="links-panel">
@@ -41,7 +38,6 @@ document.getElementById("shell").innerHTML = `
       </table>
       <p class="sub" id="links-foot"></p>
     </section>
-    <section id="storage-panel" style="display:none"><p class="dim">Measuring the data folders…</p></section>
   </main>
 `;
 wireLogout();
@@ -54,15 +50,6 @@ function bytes(n) {
   let i = 0, v = n;
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
   return `${i === 0 ? v : v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2)} ${units[i]}`;
-}
-function ago(iso) {
-  if (!iso) return "never";
-  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (s < 90) return "just now";
-  if (s < 5400) return `${Math.round(s / 60)} min ago`;
-  if (s < 129600) return `${Math.round(s / 3600)} h ago`;
-  if (s < 86400 * 60) return `${Math.round(s / 86400)} d ago`;
-  return new Date(iso).toLocaleDateString();
 }
 function left(sec) {
   if (sec == null) return "";
@@ -205,94 +192,14 @@ for (const id of ["q", "f-state", "f-type", "f-sort"]) {
   document.getElementById(id).addEventListener(id === "q" ? "input" : "change", () => overview && renderLinks());
 }
 
-// ---------------------------------------------------------------- storage
-let storage = null;
-
-function diskBlock(title, d) {
-  if (!d) return "";
-  const pct = d.total ? Math.round((d.used / d.total) * 100) : 0;
-  return `<div class="stat"><div class="l">${esc(title)}</div><div class="n">${bytes(d.free)} free</div>
-    <div class="bar big" style="margin:0.4em 0"><i style="width:${pct}%"></i></div>
-    <div class="d">${bytes(d.used)} of ${bytes(d.total)} used (${pct}%)</div></div>`;
-}
-
-function renderStorage() {
-  const s = storage;
-  const kinds = [["project", "Projects"], ["volume", "Volumes"], ["mesh", "Meshes"], ["pointcloud", "Point clouds"]];
-  const assetsTotal = kinds.reduce((n, [k]) => n + (s.kind_bytes[k] || 0), 0);
-  const biggest = Math.max(1, ...s.assets.map((a) => a.bytes));
-  const leftoverTotal = s.leftovers.reduce((n, l) => n + l.bytes, 0);
-  document.getElementById("storage-panel").innerHTML = `
-    <div class="stats">
-      ${diskBlock("Data disk", s.disk)}
-      ${diskBlock("Scratch disk", s.processing_disk)}
-      <div class="stat"><div class="l">Assets</div><div class="n">${bytes(assetsTotal)}</div>
-        <div class="d">${kinds.map(([k, l]) => `${l.toLowerCase()} ${bytes(s.kind_bytes[k])}`).join(" · ")}</div></div>
-      <div class="stat"><div class="l">Other</div><div class="n">${bytes(s.database_bytes + s.staging_bytes + s.processing_bytes + leftoverTotal)}</div>
-        <div class="d">database ${bytes(s.database_bytes)} · waiting uploads ${bytes(s.staging_bytes)} · scratch ${bytes(s.processing_bytes)}${leftoverTotal ? ` · leftovers ${bytes(leftoverTotal)}` : ""}</div></div>
-    </div>
-    ${s.missing.length ? `<div class="error-box"><strong>Folder missing</strong> for ${s.missing.length} asset${s.missing.length === 1 ? "" : "s"} marked ready: ${s.missing.map((m) => `<a href="${manageHref(m.type, m.id)}">${esc(m.title)}</a>`).join(", ")}</div>` : ""}
-    <div class="filters">
-      <select id="s-type" aria-label="Asset type">
-        <option value="">All assets</option><option value="project">Projects</option><option value="volume">Volumes</option>
-        <option value="mesh">Meshes</option><option value="pointcloud">Point clouds</option>
-      </select>
-      <span class="sub">Sizes are what the files occupy on disk. Measured ${esc(ago(s.scanned_at))}.</span>
-    </div>
-    <table class="responsive">
-      <thead><tr><th>Asset</th><th>Type</th><th>Status</th><th class="num">Files</th><th class="num">On disk</th><th style="width:22%"></th></tr></thead>
-      <tbody id="storage-body"></tbody>
-    </table>
-    ${s.leftovers.length ? `
-      <h2 style="margin-top:1.6em">Folders no asset points at</h2>
-      <p class="dim" style="font-size:0.9em">These folders sit in the data directory but belong to no volume, mesh or point cloud — usually what an interrupted delete or upload left behind. Nothing here is removed automatically.</p>
-      <table class="responsive">
-        <thead><tr><th>Folder</th><th>Type</th><th class="num">Files</th><th class="num">On disk</th></tr></thead>
-        <tbody>${s.leftovers.map((l) => `<tr><td class="mono">${esc(l.slug)}</td><td>${esc(TYPE_LABEL[l.type] || l.type)}</td><td class="num">${l.files}</td><td class="num">${bytes(l.bytes)}</td></tr>`).join("")}</tbody>
-      </table>` : ""}`;
-  const body = () => {
-    const t = document.getElementById("s-type").value;
-    document.getElementById("storage-body").innerHTML = s.assets.filter((a) => !t || a.type === t).map((a) => `
-      <tr>
-        <td><a href="${manageHref(a.type, a.id)}">${esc(a.title)}</a> <span class="sub mono">${esc(a.slug)}</span></td>
-        <td>${esc(TYPE_LABEL[a.type] || a.type)}</td>
-        <td>${esc(a.status)}</td>
-        <td class="num">${a.files}</td>
-        <td class="num">${bytes(a.bytes)}</td>
-        <td><div class="bar"><i style="width:${Math.max(1, Math.round((a.bytes / biggest) * 100))}%"></i></div></td>
-      </tr>`).join("") || `<tr><td colspan="6" class="dim">Nothing here.</td></tr>`;
-  };
-  document.getElementById("s-type").addEventListener("change", body);
-  body();
-}
-
-async function loadStorage(refresh = false) {
-  document.getElementById("storage-panel").innerHTML = `<p class="dim">Measuring the data folders…</p>`;
-  storage = await api.adminStorage(refresh);
-  renderStorage();
-}
-
-// ---------------------------------------------------------------- tabs, refresh
-let tab = location.hash === "#storage" ? "storage" : "links";
-function setTab(next) {
-  tab = next;
-  history.replaceState(null, "", next === "storage" ? "#storage" : location.pathname + location.search);
-  document.getElementById("tab-links").setAttribute("aria-selected", String(next === "links"));
-  document.getElementById("tab-storage").setAttribute("aria-selected", String(next === "storage"));
-  document.getElementById("links-panel").style.display = next === "links" ? "" : "none";
-  document.getElementById("storage-panel").style.display = next === "storage" ? "" : "none";
-  if (next === "storage" && !storage) loadStorage().catch(showError);
-}
-document.getElementById("tab-links").addEventListener("click", () => setTab("links"));
-document.getElementById("tab-storage").addEventListener("click", () => setTab("storage"));
+// ---------------------------------------------------------------- refresh
 document.getElementById("refresh-btn").addEventListener("click", async (e) => {
   e.target.disabled = true;
   try {
     showError(null);
-    await (tab === "storage" ? loadStorage(true) : loadLinks());
+    await loadLinks();
   } catch (err) { showError(err); }
   e.target.disabled = false;
 });
 
 loadLinks().catch(showError);
-setTab(tab);

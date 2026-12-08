@@ -99,7 +99,7 @@ async function init() {
       <div class="viewer-topbar-actions">
         ${volumeId ? `<a href="/viewers/volume.html?id=${encodeURIComponent(volumeId)}"><button type="button" class="icon-btn">${ICON.back}<span>Back to volume</span></button></a>` : ""}
         ${mesh.can_download ? `<button id="download-btn" class="icon-btn">${ICON.download}<span>Download</span></button>` : ""}
-        <button id="share-btn" class="icon-btn" title="Copy a link to this exact view">${ICON.share}<span class="icon-btn-label">Share</span></button>
+        <button id="share-btn" class="icon-btn" title="Copy a link to this exact view">${ICON.share}<span class="icon-btn-label">Copy link</span></button>
         <button id="fullscreen-btn" class="icon-btn primary">${ICON.expand}<span>Fullscreen</span></button>
       </div>
     </div>

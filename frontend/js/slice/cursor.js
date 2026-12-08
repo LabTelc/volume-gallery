@@ -6,11 +6,18 @@ import {
   isAligned, matMul, matrixToEuler, nearestInPolygon, orthonormalize, rotAxis,
 } from "./geometry.js";
 import { MAX_MEASURES, decodeMeasures, encodeMeasures, roundPoint } from "./measure.js";
+import { KINDS, MAX_PATH_POINTS, POINTS_NEEDED, endIndex, makeMeasure } from "./measure-kinds.js";
+import { MAX_ROIS, MAX_ROI_DEPTH, MAX_ROI_POINTS, decodeRois, encodeRois, makeRoi, movedPoints } from "./roi.js";
+import { MAX_NOTES, cleanNoteText, decodeNotes, encodeNotes } from "./notes.js";
+
+/** What the ruler tool can do: measure a distance, an angle or a path; draw a region of interest; pin a note. */
+export const MEASURE_TOOLS = [...KINDS, "rect", "ellipse", "polygon", "note"];
 import { SLAB_DEFAULT_COUNT, SLAB_MAX, SLAB_MODES, slabOn, slabStep } from "./slab.js";
 import { decodeAlpha, decodeTf, defaultAlpha, encodeAlpha, encodeTf, isGrayRamp, isOpaque, normalizeAlpha, normalizeStops, presetStops } from "./transfer-function.js";
 
 
-export const LAYOUTS = ["3d", "quad", "xy", "xz", "yz"];
+// "filter": one slice pane next to a filtered copy of it and the filter panel (filter-view.js)
+export const LAYOUTS = ["3d", "quad", "xy", "xz", "yz", "filter"];
 
 // The orientation of the three slice planes as rotations about the volume's x, y, z axes (degrees; see geometry.js)
 export const GAMMA_MIN = 0.1;
@@ -24,8 +31,9 @@ export class SliceState {
    *          window?:{center:number,width:number}, channels?:number, layout?:string, unit?:string|null}} o
    *   unit: what `spacing` is in (volume.json's unit); distances are measured in it
    */
-  constructor({ dims, spacing, dtype, window: win, channels = 1, layout = "3d", unit = null }) {
+  constructor({ dims, spacing, dtype, window: win, channels = 1, layout = "3d", unit = null, blockedLayouts = [] }) {
     this.dims = dims;
+    this.blockedLayouts = new Set(blockedLayouts); // layouts this person may not enter (the Filter layout, for a guest); setLayout ignores them
     this.spacing = spacing;
     this.unit = unit;
     this.dtype = dtype;
@@ -47,7 +55,13 @@ export class SliceState {
     this.invert = false;
     this.gamma = 1; // display gamma of the slice views (1 = linear; > 1 brightens the mid-tones)
     this.channel = 0;
-    this.layout = LAYOUTS.includes(layout) ? layout : "3d";
+    this.layout = LAYOUTS.includes(layout) && !this.blockedLayouts.has(layout) ? layout : "3d";
+    // The plane the Filter layout shows: "xy" | "xz" | "yz" (the last single pane shown, or set in its panel)
+    this.filterAxis = "xy";
+    // Display options of the Filter layout's two panes (set by its display effects; other layouts ignore them):
+    // how a magnified slice is drawn ("pixel" | "smooth" | "sharp") and the tint of values outside the window
+    this.interpolation = "smooth";
+    this.clipIndicator = false;
     this.linkZoom = false;
     this.showCrosshair = true;
     this.showScaleBar = true; // length reference in each slice pane
@@ -62,12 +76,25 @@ export class SliceState {
     // { id, a, b, label, accA, accB, acc }: how far off each end can be (a point picked in the 3D view is only
     // as exact as the coarse volume it was found in, in voxels; 0 = exact) and the larger of the two.
     this.measures = [];
-    this.measuring = false;       // the ruler is on: clicks place points instead of moving the cursor
-    this.pending = null;          // the first point of a measurement that is being made
-    this.pendingAcc = 0;
+    this.pendingPts = [];         // the points of the measurement (or the polygon) that is being made
+    this.pendingAcc = [];         // how far off each of them can be, in voxels
+    this.pendingAxis = null;      // the pane a polygon being made is drawn in (its points all lie on one slice)
+    this.measureKind = "line";    // what the next clicks make: one of MEASURE_TOOLS
     this.measureSel = null;       // id of the selected measurement
     this.measure3dMode = "surface"; // where a click in the 3D view lands: "surface" (approximate) | "planes" (exact)
     this._measureId = 1;
+    // Regions of interest (see roi.js): drawn on one axis-aligned slice with the ruler tool; `roiStats` holds what was
+    // measured in them (filled in by the slice views, not kept in links)
+    this.rois = [];
+    this.roiSel = null;
+    this.roiStats = new Map();    // region id -> { stats } | { error } | { busy: true }
+    this._roiId = 1;
+    // Pinned notes (see notes.js)
+    this.notes = [];
+    this.noteSel = null;
+    this.noteEdit = null;         // id of a note whose text is being typed
+    this.showNotes = true;
+    this._noteId = 1;
     this._listeners = new Map();
     this._interactTimer = null;
   }
@@ -353,9 +380,17 @@ export class SliceState {
   }
 
   setLayout(layout) {
-    if (!LAYOUTS.includes(layout) || layout === this.layout) return;
+    if (!LAYOUTS.includes(layout) || layout === this.layout || this.blockedLayouts.has(layout)) return;
     this.layout = layout;
+    if (AXES.includes(layout)) this.setFilterAxis(layout); // (the Filter layout opens on the last pane shown alone)
     this._emit("layout", { layout });
+  }
+
+  /** The plane of the Filter layout ("xy" | "xz" | "yz"); emits "filteraxis". */
+  setFilterAxis(axis) {
+    if (!AXES.includes(axis) || axis === this.filterAxis) return;
+    this.filterAxis = axis;
+    this._emit("filteraxis", { axis });
   }
   setOption(name, value) {
     this[name] = value;
@@ -381,40 +416,125 @@ export class SliceState {
 
   // ------------------------------------------------------------------------- measuring
 
+  /** The last point placed of the measurement being made (null when none): where its live line starts. */
+  get pending() { return this.pendingPts.length ? this.pendingPts[this.pendingPts.length - 1] : null; }
+
   setMeasuring(on) {
     on = !!on;
     if (on === this.measuring) return;
     this.measuring = on;
-    if (!on && this.pending) { this.pending = null; this._emit("measure", { kind: "pending" }); }
+    if (!on) this._dropPending();
     this._emit("measuring", { on });
   }
 
-  /** The first point of a measurement (null cancels it). */
-  setPending(p, acc = 0) {
-    this.pending = p ? roundPoint(p) : null;
-    this.pendingAcc = p ? acc : 0;
+  _dropPending() {
+    if (!this.pendingPts.length) return;
+    this.pendingPts = [];
+    this.pendingAcc = [];
+    this.pendingAxis = null;
     this._emit("measure", { kind: "pending" });
   }
 
-  /** Completes a measurement; returns its id, or null when there are already MAX_MEASURES. accA / accB: see the constructor. */
-  addMeasure(a, b, accA = 0, accB = 0) {
+  /** What the next clicks make (one of MEASURE_TOOLS); what was half made is dropped. */
+  setMeasureKind(kind) {
+    if (!MEASURE_TOOLS.includes(kind) || kind === this.measureKind) return;
+    this.measureKind = kind;
+    this._dropPending();
+    this._emit("measurekind", { kind });
+  }
+
+  /** The first point of a measurement (null cancels what is being made). */
+  setPending(p, acc = 0) {
+    this.pendingPts = p ? [roundPoint(p)] : [];
+    this.pendingAcc = p ? [acc] : [];
+    if (!p) this.pendingAxis = null;
+    this._emit("measure", { kind: "pending" });
+  }
+
+  /** Moves a point that is already placed in the measurement (or polygon) being made. */
+  movePending(index, p, acc = 0) {
+    if (!(index >= 0 && index < this.pendingPts.length)) return;
+    this.pendingPts[index] = roundPoint(p);
+    this.pendingAcc[index] = acc;
+    this._emit("measure", { kind: "pending" });
+  }
+
+  /** Takes back the last point placed. */
+  undoPending() {
+    if (!this.pendingPts.length) return;
+    this.pendingPts.pop();
+    this.pendingAcc.pop();
+    this._emit("measure", { kind: "pending" });
+  }
+
+  /**
+   * One click of the ruler: adds `p` to what is being made, and completes it when it has the points it needs (two for a
+   * distance, three for an angle). A path is finished with finishPath(), a polygon with finishPolygon(). Returns
+   * { done: true, id } when something was made, { done: false } when it only took the point, or { full: true } when a limit is reached.
+   */
+  placePoint(p, acc = 0, axis = null) {
+    const kind = this.measureKind;
+    if (kind === "polygon" && !this.pendingPts.length) this.pendingAxis = axis;
+    if (kind === "path" && this.pendingPts.length >= MAX_PATH_POINTS) return { done: false, full: true };
+    if (kind === "polygon" && this.pendingPts.length >= MAX_ROI_POINTS) return { done: false, full: true };
+    this.pendingPts.push(roundPoint(p));
+    this.pendingAcc.push(acc);
+    const need = POINTS_NEEDED[kind];
+    if (need && this.pendingPts.length >= need) {
+      const id = this._addMeasure(kind, this.pendingPts, this.pendingAcc);
+      return id === null ? { done: false, full: true } : { done: true, id };
+    }
+    this._emit("measure", { kind: "pending" });
+    return { done: false };
+  }
+
+  /** Completes the polygon being made as a region of interest (it needs three points). Returns its id, or null. */
+  finishPolygon() {
+    if (this.measureKind !== "polygon" || this.pendingPts.length < 3 || !this.pendingAxis) return null;
+    const id = this.addRoi("polygon", this.pendingAxis, this.pendingPts);
+    this.pendingPts = [];
+    this.pendingAcc = [];
+    this.pendingAxis = null;
+    this._emit("measure", { kind: "pending" });
+    return id;
+  }
+
+  /** Completes the path being made (it needs at least two points). Returns its id, or null. */
+  finishPath() {
+    if (this.measureKind !== "path" || this.pendingPts.length < 2) return null;
+    return this._addMeasure("path", this.pendingPts, this.pendingAcc);
+  }
+
+  _addMeasure(kind, pts, accs) {
     if (this.measures.length >= MAX_MEASURES) return null;
     const id = this._measureId++;
-    this.measures.push({ id, a: roundPoint(a), b: roundPoint(b), label: `M${id}`, accA, accB, acc: Math.max(accA, accB) });
-    this.pending = null;
-    this.pendingAcc = 0;
+    this.measures.push(makeMeasure(id, kind, pts.map(roundPoint), accs));
+    this.pendingPts = [];
+    this.pendingAcc = [];
     this.measureSel = id;
     this._emit("measure", { kind: "added", id });
     return id;
   }
 
-  /** Moves one end ("a" | "b") of a measurement. */
+  /** Completes a distance; returns its id, or null when there are already MAX_MEASURES. accA / accB: see the constructor. */
+  addMeasure(a, b, accA = 0, accB = 0) {
+    return this._addMeasure("line", [a, b], [accA, accB]);
+  }
+
+  /** Moves one point of a measurement: "a" (the first), "b" (the last) or the index of the point. */
   movePoint(id, end, p, acc = 0) {
     const m = this.measures.find((q) => q.id === id);
-    if (!m || (end !== "a" && end !== "b")) return;
-    m[end] = roundPoint(p);
-    m[end === "a" ? "accA" : "accB"] = acc; // an end set by hand in a slice is exact
-    m.acc = Math.max(m.accA, m.accB);
+    const i = m ? endIndex(m, end) : -1;
+    if (i < 0) return;
+    const pts = m.pts ?? (m.pts = [m.a, m.b]);
+    pts[i] = roundPoint(p);
+    m.accs = (m.accs ?? pts.map(() => 0)).slice();
+    m.accs[i] = acc; // a point set by hand in a slice is exact
+    m.a = pts[0];
+    m.b = pts[pts.length - 1];
+    m.accA = m.accs[0];
+    m.accB = m.accs[m.accs.length - 1];
+    m.acc = Math.max(0, ...m.accs);
     this._emit("measure", { kind: "moved", id });
   }
 
@@ -426,13 +546,24 @@ export class SliceState {
     this._emit("measure", { kind: "removed", id });
   }
 
+  /** Removes every measurement, region and note, and whatever is being made. */
   clearMeasures() {
-    if (!this.measures.length && !this.pending) return;
+    const any = this.measures.length || this.pendingPts.length || this.rois.length || this.notes.length;
+    if (!any) return;
     this.measures = [];
-    this.pending = null;
-    this.pendingAcc = 0;
+    this.pendingPts = [];
+    this.pendingAcc = [];
+    this.pendingAxis = null;
     this.measureSel = null;
+    this.rois = [];
+    this.roiSel = null;
+    this.roiStats.clear();
+    this.notes = [];
+    this.noteSel = null;
+    this.noteEdit = null;
     this._emit("measure", { kind: "cleared" });
+    this._emit("roi", { kind: "cleared" });
+    this._emit("notes", { kind: "cleared" });
   }
 
   selectMeasure(id) {
@@ -447,6 +578,120 @@ export class SliceState {
     this._emit("measure3d", { mode });
   }
 
+  // ----------------------------------------------------------- regions of interest
+
+  /**
+   * Adds a region (`shape`: "rect", "ellipse" or "polygon") on the slice of pane `axis` the points are on. Returns its id,
+   * or null at the limit or when the points do not make a region.
+   */
+  addRoi(shape, axis, pts) {
+    if (this.rois.length >= MAX_ROIS) return null;
+    if (shape === "polygon" ? pts.length < 3 : pts.length < 2) return null;
+    const id = this._roiId++;
+    this.rois.push(makeRoi(id, shape, axis, pts));
+    this.roiSel = id;
+    this._emit("roi", { kind: "added", id });
+    return id;
+  }
+
+  /** Moves one point of a region (a corner of a rectangle / ellipse, a vertex of a polygon). */
+  moveRoiPoint(id, index, p) {
+    const r = this.rois.find((q) => q.id === id);
+    if (!r || !(index >= 0 && index < r.pts.length)) return;
+    r.pts = movedPoints(r, index, p);
+    this.roiStats.delete(id); // what was measured is of the old shape
+    this._emit("roi", { kind: "moved", id });
+  }
+
+  /** How many slices a region reaches through (1 = its own slice), centred on it. */
+  setRoiDepth(id, depth) {
+    const r = this.rois.find((q) => q.id === id);
+    const d = Math.min(MAX_ROI_DEPTH, Math.max(1, Math.round(Number(depth)) || 1));
+    if (!r || d === r.depth) return;
+    r.depth = d;
+    this.roiStats.delete(id);
+    this._emit("roi", { kind: "depth", id });
+  }
+
+  setRoiStats(id, value) {
+    if (!this.rois.some((q) => q.id === id)) return;
+    this.roiStats.set(id, value);
+    this._emit("roi", { kind: "stats", id });
+  }
+
+  removeRoi(id) {
+    const i = this.rois.findIndex((q) => q.id === id);
+    if (i < 0) return;
+    this.rois.splice(i, 1);
+    this.roiStats.delete(id);
+    if (this.roiSel === id) this.roiSel = null;
+    this._emit("roi", { kind: "removed", id });
+  }
+
+  selectRoi(id) {
+    if (id === this.roiSel) return;
+    this.roiSel = id;
+    this._emit("roi", { kind: "selected", id });
+  }
+
+  // ------------------------------------------------------------------------ notes
+
+  /** Pins a note (text may be empty: it is typed afterwards) at a point. Returns its id, or null at the limit. */
+  addNote(p, text = "") {
+    if (this.notes.length >= MAX_NOTES) return null;
+    const id = this._noteId++;
+    this.notes.push({ id, p: roundPoint(p), text: cleanNoteText(text) });
+    this.noteSel = id;
+    this.noteEdit = id;
+    this._emit("notes", { kind: "added", id });
+    return id;
+  }
+
+  setNoteText(id, text) {
+    const n = this.notes.find((q) => q.id === id);
+    if (!n) return;
+    const t = cleanNoteText(text);
+    if (t === n.text) return;
+    n.text = t;
+    this._emit("notes", { kind: "text", id });
+  }
+
+  moveNote(id, p) {
+    const n = this.notes.find((q) => q.id === id);
+    if (!n) return;
+    n.p = roundPoint(p);
+    this._emit("notes", { kind: "moved", id });
+  }
+
+  removeNote(id) {
+    const i = this.notes.findIndex((q) => q.id === id);
+    if (i < 0) return;
+    this.notes.splice(i, 1);
+    if (this.noteSel === id) this.noteSel = null;
+    if (this.noteEdit === id) this.noteEdit = null;
+    this._emit("notes", { kind: "removed", id });
+  }
+
+  selectNote(id) {
+    if (id === this.noteSel) return;
+    this.noteSel = id;
+    this._emit("notes", { kind: "selected", id });
+  }
+
+  /** The note whose text is being typed (null: none). */
+  setNoteEdit(id) {
+    if (id === this.noteEdit) return;
+    this.noteEdit = id;
+    this._emit("notes", { kind: "edit", id });
+  }
+
+  setShowNotes(on) {
+    on = !!on;
+    if (on === this.showNotes) return;
+    this.showNotes = on;
+    this._emit("notes", { kind: "visible" });
+  }
+
   // ---------------------------------------------------------------------- URL
 
   /** Query parameters describing this state (only what differs from the defaults). */
@@ -455,6 +700,7 @@ export class SliceState {
     const centred = ["x", "y", "z"].every((a) => Math.abs(this.pos[a] - this.cursor[a] - 0.5) < 1e-6);
     p.cursor = centred ? `${this.cursor.x},${this.cursor.y},${this.cursor.z}` : ["x", "y", "z"].map((a) => (+this.pos[a].toFixed(3)).toString()).join(","); // whole numbers: voxel indices
     if (this.layout !== "3d") p.layout = this.layout;
+    if (this.layout === "filter") p.fax = this.filterAxis; // (the filter chain and the lock are not part of a link: see filter-chain.js)
     if (Math.abs(this.gamma - 1) > 1e-6) p.gam = String(+this.gamma.toFixed(3));
     if (this.channel) p.ch = String(this.channel);
     const e = this.euler();
@@ -465,7 +711,9 @@ export class SliceState {
     const grey = this.tf.preset === "gray" || (this.tf.preset === "custom" && isGrayRamp(this.tf.stops));
     if (!grey) p.stf = encodeTf(this.tf); // the colours (a preset, or the colour points of a custom map)
     if (!isOpaque(this.tf.alpha)) p.sal = encodeAlpha(this.tf.alpha);
-    if (this.measures.length) p.meas = encodeMeasures(this.measures); // the distances travel with the link
+    if (this.measures.length) p.meas = encodeMeasures(this.measures); // the measurements travel with the link
+    if (this.rois.length) p.roi = encodeRois(this.rois); // so do the regions of interest (not what was measured in them: that is read again)
+    if (this.notes.length) p.notes = encodeNotes(this.notes); // and the pinned notes
     return p;
   }
 
@@ -518,13 +766,38 @@ export class SliceState {
       this.tf = { ...(tf ?? this.tf), alpha: alpha ?? this.tf.alpha };
       this._emit("tf");
     }
+    if (AXES.includes(get("fax"))) this.setFilterAxis(get("fax")); // (before the layout, so the Filter layout opens on it)
     const layout = get("layout");
     if (layout) this.setLayout(layout === "angled" ? "quad" : layout); // (the angled view is now any of the three panes)
     const meas = get("meas");
     if (meas) {
       this.measures = [];
-      for (const m of decodeMeasures(meas, this.dims)) this.measures.push({ id: this._measureId++, a: m.a, b: m.b, label: `M${this._measureId - 1}`, accA: 0, accB: 0, acc: 0 });
+      for (const m of decodeMeasures(meas, this.dims)) {
+        const id = this._measureId++;
+        const made = makeMeasure(id, m.kind, m.pts);
+        this.measures.push(made);
+      }
       this._emit("measure", { kind: "loaded" });
+    }
+    const roi = get("roi");
+    if (roi) {
+      this.rois = [];
+      this.roiStats.clear();
+      for (const r of decodeRois(roi, this.dims)) {
+        const id = this._roiId++;
+        const made = makeRoi(id, r.shape, r.axis, r.pts, r.depth);
+        this.rois.push(made);
+      }
+      this.roiSel = null;
+      this._emit("roi", { kind: "loaded" });
+    }
+    const notes = get("notes");
+    if (notes) {
+      this.notes = [];
+      for (const n of decodeNotes(notes, this.dims)) this.notes.push({ id: this._noteId++, p: n.p, text: n.text });
+      this.noteSel = null;
+      this.noteEdit = null;
+      this._emit("notes", { kind: "loaded" });
     }
   }
 }

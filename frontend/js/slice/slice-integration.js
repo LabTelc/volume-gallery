@@ -6,6 +6,7 @@ import { SliceViews } from "./slice-views.js";
 import { mountSliceControls, mountSlicePlaceholder } from "./slice-controls.js";
 import { mountMeasureControls } from "./measure-ui.js";
 import { mountDebugPanel } from "./debug-panel.js";
+import { mountFilterDebug } from "./filter-debug.js";
 
 /**
  * @param {object} o
@@ -15,8 +16,10 @@ import { mountDebugPanel } from "./debug-panel.js";
  * @param {URLSearchParams} o.params  the page's initial query parameters
  * @param {(message: string) => void} o.onError
  * @param {boolean} [o.debug]
+ * @param {string[]} [o.blockedLayouts]  layouts the person may not enter: their buttons are hidden and setLayout refuses them
+ * @param {{volumeId: number, title: string, role: string}|null} [o.dataset]  for the Filter layout's "Create dataset"
  */
-export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError, debug = false, fetchFn }) {
+export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError, debug = false, fetchFn, blockedLayouts = [], dataset = null }) {
   let views = null;
   let creating = null;
   let viewer = null;
@@ -29,6 +32,7 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
   let controlsHost = null;
   let histogram = null; // the volume's intensity histogram: drawn behind the opacity curve of the controls
   const buttons = [...seg.querySelectorAll("button[data-layout]")];
+  for (const b of buttons) if (blockedLayouts.includes(b.dataset.layout)) b.hidden = true; // (the Filter layout: not for guests)
 
   const highlight = (layout) => {
     for (const b of buttons) b.classList.toggle("active", b.dataset.layout === layout);
@@ -37,7 +41,7 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
 
   async function ensure() {
     if (views) return views;
-    creating ??= SliceViews.create({ grid, getAccessUrl, params, fetchFn })
+    creating ??= SliceViews.create({ grid, getAccessUrl, params, fetchFn, blockedLayouts, dataset })
       .then((v) => {
         views = v;
         if (histogram) v.state.setDataRange(histogram.min, histogram.max);
@@ -55,7 +59,11 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
           unmountMeasure?.();
           unmountMeasure = mountMeasureControls(controlsHost, { views: v, onEnable: enableMeasure });
         }
-        if (debug) unmountDebug = mountDebugPanel(grid.parentElement ?? grid, v);
+        if (debug) {
+          const offPanel = mountDebugPanel(grid.parentElement ?? grid, v);
+          const offFilter = mountFilterDebug(grid.parentElement ?? grid, v); // (the Filter layout's stage 1 and self-test)
+          unmountDebug = () => { offPanel(); offFilter(); };
+        }
         return v;
       })
       .finally(() => { creating = null; });
@@ -63,6 +71,7 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
   }
 
   async function requestLayout(layout) {
+    if (blockedLayouts.includes(layout)) layout = "quad"; // (a link or a saved view that opens the Filter layout)
     if (layout === "3d" && !views) { highlight("3d"); return; }
     seg.dataset.busy = "1";
     try {
@@ -122,13 +131,13 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
     applyInitial() {
       const layout = params.get("layout");
       if (layout && layout !== "3d") return requestLayout(layout);
-      if (params.get("meas")) return ensure().catch((err) => onError?.(`Measurements in the link need the slice views: ${err.message}`)); // the link carries measurements
+      if (params.get("meas") || params.get("roi") || params.get("notes")) return ensure().catch((err) => onError?.(`The measurements, regions and notes in the link need the slice views: ${err.message}`)); // the link carries measurements, regions of interest or notes
     },
     toggleMeasure,
     /** fn(on) whenever the ruler is switched on or off; returns an unsubscribe function. */
     onMeasuring(fn) { measuringListeners.add(fn); return () => measuringListeners.delete(fn); },
     get measuring() { return !!views?.state.measuring; },
-    /** fn(layout) whenever the layout changes ("3d", "quad", "xy", "xz", "yz"); returns an unsubscribe function. */
+    /** fn(layout) whenever the layout changes ("3d", "quad", "xy", "xz", "yz", "filter"); returns an unsubscribe function. */
     onLayout(fn) { layoutListeners.add(fn); return () => layoutListeners.delete(fn); },
     get layout() { return views?.state.layout ?? "3d"; },
     /** Lets the page stop a double-click in the 3D view from maximizing it: fn() -> true to ignore it. */

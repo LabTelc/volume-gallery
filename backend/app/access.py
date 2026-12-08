@@ -48,6 +48,19 @@ def is_staff(user: User) -> bool:
     return user.role in (Role.admin, Role.editor)
 
 
+def can_filter_process(session: Session, user: User, volume) -> bool:
+    """May `user` make filtered copies of `volume` (the Filter layout's "Create dataset")? Admins and editors may. A
+    reader may when an editor allowed it for the volume's project (ProjectAccess.can_process); the grant also has to
+    still show the project. Guests of a share link never may."""
+    if is_staff(user):
+        return True
+    if user.role != Role.reader or share_scope(user) is not None or volume.project_id is None:
+        return False
+    return session.exec(select(ProjectAccess.id).where(
+        ProjectAccess.user_id == user.id, ProjectAccess.project_id == volume.project_id, ProjectAccess.can_process == True,  # noqa: E712
+    )).first() is not None
+
+
 def share_scope(user: User) -> Optional[dict]:
     return getattr(user, "_share_scope", None)
 

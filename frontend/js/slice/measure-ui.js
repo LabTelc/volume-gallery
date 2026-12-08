@@ -1,7 +1,10 @@
 // The "Measure" section of the viewer's control panel (the ruler switch, where 3D clicks land, the list of
 // measurements) and the CSS the measuring tools share. The measurements live in SliceState; this only shows them.
 
-import { deltas, formatLength, measureLabel, measuresCsv, voxelDistance, MAX_MEASURES } from "./measure.js";
+import { deltas, formatLength, measureLabel, measuresCsv, MAX_MEASURES } from "./measure.js";
+import { formatPower, pathLength, pointsOf } from "./measure-kinds.js";
+import { formatValue, MAX_ROIS, MAX_ROI_DEPTH, roiCsv, roiIndex } from "./roi.js";
+import { MAX_NOTES, NOTE_MAX_LENGTH, notesCsv } from "./notes.js";
 
 const STYLE = `
 .slice-pane[data-measuring="1"] { cursor: crosshair; }
@@ -17,6 +20,19 @@ const STYLE = `
 .measure-d { font-family: var(--mono, ui-monospace, monospace); font-size: 1.05em; }
 .measure-sub { opacity: .65; font-size: .78em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .measure-empty { opacity: .6; font-size: .85em; padding: 4px 2px; }
+.measure-head { font-size: .72em; letter-spacing: .06em; text-transform: uppercase; opacity: .6; padding: 8px 0 2px; }
+.measure-actions { display: flex; gap: 4px; padding: 2px 0 4px; }
+.measure-actions[hidden] { display: none; }
+.measure-row.roi, .measure-row.note { flex-wrap: wrap; }
+.measure-row.roi.sel, .measure-row.note.sel { border-color: #ffd84a; }
+.roi-stats { margin: 0; flex-basis: 100%; display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; padding: 2px 8px 6px; font-size: .8em; }
+.roi-stats dt { opacity: .6; } .roi-stats dd { margin: 0; font-family: var(--mono, ui-monospace, monospace); }
+.roi-msg { flex-basis: 100%; padding: 2px 8px 6px; font-size: .8em; opacity: .75; }
+.roi-msg.err { color: #ff8a80; opacity: 1; }
+.roi-depth { flex-basis: 100%; display: flex; align-items: center; gap: 6px; padding: 0 8px 6px; font-size: .8em; }
+.roi-depth input { width: 4.5em; background: var(--panel-raised, #222); color: inherit; border: 1px solid var(--line, #333); border-radius: var(--radius, 4px); padding: 2px 4px; font: inherit; }
+.measure-row.note input[type="text"] { flex: 1; min-width: 0; background: transparent; color: inherit; border: 0; padding: 4px 6px; font: inherit; }
+.measure-row.note input[type="text"]:focus { outline: 1px solid #7ac7ff; }
 `;
 
 export function ensureMeasureStyles() {
@@ -52,7 +68,20 @@ const toggleRow = (role, label, checked, title) => `
     <span class="ctl-toggle-track"></span>
   </label>`;
 
-const HINT = "Click two points to measure between them. In a slice pane click (or press, drag and release); in the 3D view click \u2014 dragging still rotates. Drag an end to move it, Esc cancels, Delete removes the selected one, M turns the ruler on and off.";
+const TOOLS = [
+  ["line", "Distance"], ["angle", "Angle"], ["path", "Path (polyline)"],
+  ["rect", "Region: rectangle"], ["ellipse", "Region: ellipse"], ["polygon", "Region: polygon"], ["note", "Note"],
+];
+const HINTS = {
+  line: "Click two points to measure between them. In a slice pane click (or press, drag and release); in the 3D view click \u2014 dragging still rotates.",
+  angle: "Click a point on the first arm, then the vertex, then a point on the second arm. The angle is measured in physical units.",
+  path: "Click points along the path. End it by clicking its last point again, pressing Enter or Finish. Esc cancels, Backspace takes back a point.",
+  rect: "Drag out a rectangle in a slice pane (a pane on one of the volume's own axes). Its statistics appear below.",
+  ellipse: "Drag out an ellipse (the one inside the rectangle you drag) in a slice pane. Its statistics appear below.",
+  polygon: "Click the corners in a slice pane. Close it by clicking the first corner, pressing Enter or Finish. Esc cancels, Backspace takes back a corner.",
+  note: "Click a slice pane or the 3D view to pin a note there, then type its text in the list below. Notes are kept with saved views and links.",
+};
+const COMMON_HINT = "Drag a point to move it, Delete removes the selected one, M turns the ruler on and off.";
 
 /**
  * @param {HTMLElement} panelBody the panel's scrolling body
@@ -68,8 +97,17 @@ export function mountMeasureControls(panelBody, { views, onEnable }) {
   section.innerHTML = `
     <button type="button" class="ctl-collapsible-header"><span class="ctl-eyebrow">Measure</span></button>
     <div class="ctl-collapsible-body">
-      ${toggleRow("measure-on", "Ruler", !!st?.measuring, "Measure distances in the slice panes and the 3D view (M)")}
-      <div class="measure-hint">${HINT}</div>
+      ${toggleRow("measure-on", "Ruler", !!st?.measuring, "Measure, outline regions and pin notes in the slice panes and the 3D view (M)")}
+      <label class="ctl-select-row" title="What the next clicks make">
+        <span class="ctl-row-label ctl-select-label">Tool</span>
+        <select class="ctl-select-input" data-role="tool">${TOOLS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>
+      </label>
+      <div class="measure-hint" data-role="measure-hint"></div>
+      <div class="measure-actions" data-role="pending-row" hidden>
+        <button type="button" class="ctl-chip" data-role="finish" style="position:static">Finish</button>
+        <button type="button" class="ctl-chip" data-role="undo-point" style="position:static">Undo point</button>
+        <button type="button" class="ctl-chip" data-role="cancel-pending" style="position:static">Cancel</button>
+      </div>
       <label class="ctl-select-row" data-only3d title="Where a click in the 3D view lands: on the surface of what is shown (approximate, accuracy shown) or on the three slice planes (exact)">
         <span class="ctl-row-label ctl-select-label">3D points</span>
         <select class="ctl-select-input" data-role="pick3d">
@@ -78,7 +116,13 @@ export function mountMeasureControls(panelBody, { views, onEnable }) {
         </select>
       </label>
       <div class="measure-status" data-role="measure-status"></div>
+      <div class="measure-head" data-role="head-measures">Measurements</div>
       <div class="measure-list" data-role="measure-list"></div>
+      <div class="measure-head" data-role="head-rois">Regions of interest</div>
+      <div class="measure-list" data-role="roi-list"></div>
+      <div class="measure-head">Notes</div>
+      ${toggleRow("notes-show", "Show notes", st ? st.showNotes : true, "Show the pinned notes in the slice panes and the 3D view")}
+      <div class="measure-list" data-role="note-list"></div>
       <div class="ctl-select-row"><span class="ctl-row-label ctl-select-label"></span>
         <span><button type="button" class="ctl-chip" data-role="measure-copy" style="position:static">Copy as CSV</button>
         <button type="button" class="ctl-chip" data-role="measure-clear" style="position:static">Clear all</button></span></div>
@@ -91,53 +135,208 @@ export function mountMeasureControls(panelBody, { views, onEnable }) {
     else if (e.target.checked) onEnable();
   });
   if (!st) {
-    for (const role of ["pick3d", "measure-copy", "measure-clear"]) $(role).disabled = true;
+    for (const role of ["pick3d", "tool", "notes-show", "measure-copy", "measure-clear"]) $(role).disabled = true;
+    $("measure-hint").textContent = "";
+    for (const role of ["head-measures", "head-rois"]) $(role).hidden = true;
     $("measure-list").innerHTML = `<div class="measure-empty">Turn the ruler on to open the measuring tools (the slice views start in the background).</div>`;
     return () => section.remove();
   }
 
   const unit = () => st.unit ?? "micrometer";
-  function renderList() {
+  const iso = { x: 1, y: 1, z: 1 };
+  const kindName = { line: "Distance", angle: "Angle", path: "Path" };
+
+  // A list is drawn again when its data changes, but not while a field in it is being typed in (the field would lose the
+  // focus): it is drawn when the field is left.
+  const lists = new Map();
+  function paint(role, draw, { force = false } = {}) {
+    const box = $(role);
+    const typing = box.contains(document.activeElement) && document.activeElement.tagName === "INPUT";
+    if (typing && !force) { lists.set(role, draw); return; }
+    lists.delete(role);
+    draw(box);
+  }
+  section.addEventListener("focusout", () => setTimeout(() => { for (const [role, draw] of [...lists]) paint(role, draw); }, 0));
+
+  function drawMeasures(box) {
     const rows = st.measures.map((m) => {
-      const d = deltas(m.a, m.b, st.spacing);
-      const tip = `\u0394x ${formatLength(Math.abs(d.x), unit())}, \u0394y ${formatLength(Math.abs(d.y), unit())}, \u0394z ${formatLength(Math.abs(d.z), unit())}`;
-      const acc = m.acc ? ` \u00b7 \u00b1${+m.acc.toPrecision(2)} voxels` : "";
+      const pts = pointsOf(m);
+      const d = deltas(pts[0], pts[pts.length - 1], st.spacing);
+      const tip = m.kind === "angle" ? "Angle at the middle point" : `Δx ${formatLength(Math.abs(d.x), unit())}, Δy ${formatLength(Math.abs(d.y), unit())}, Δz ${formatLength(Math.abs(d.z), unit())}`;
+      const acc = m.acc ? ` · ±${+m.acc.toPrecision(2)} voxels` : "";
+      const sub = m.kind === "angle" ? `${m.label} · angle` : m.kind === "path" ? `${m.label} · path, ${pts.length - 1} segments · ${+pathLength(pts, iso).toPrecision(4)} voxels${acc}` : `${m.label} · ${+pathLength(pts, iso).toPrecision(4)} voxels${acc}`;
       return `<div class="measure-row ${m.id === st.measureSel ? "sel" : ""}" data-id="${m.id}">
-        <button type="button" class="measure-main" data-act="select" title="${esc(tip)}"><span class="measure-d">${esc(measureLabel(m, st.spacing, unit()))}</span><span class="measure-sub">${esc(m.label)} \u00b7 ${+voxelDistance(m.a, m.b).toPrecision(4)} voxels${acc}</span></button>
-        <button type="button" data-act="goto" title="Move the slice cursor to the first point">\u2316</button>
-        <button type="button" data-act="del" title="Delete this measurement">\u2715</button></div>`;
+        <button type="button" class="measure-main" data-act="select" title="${esc(tip)}"><span class="measure-d">${esc(measureLabel(m, st.spacing, unit()))}</span><span class="measure-sub">${esc(sub)}</span></button>
+        <button type="button" data-act="goto" title="Move the slice cursor to the ${m.kind === "angle" ? "vertex" : "first point"}">⌖</button>
+        <button type="button" data-act="del" title="Delete this measurement">✕</button></div>`;
     });
-    $("measure-list").innerHTML = rows.join("") || `<div class="measure-empty">${st.measuring ? "Click a first point." : "No measurements yet."}</div>`;
-    $("measure-clear").disabled = !st.measures.length;
-    $("measure-copy").disabled = !st.measures.length;
+    box.innerHTML = rows.join("") || `<div class="measure-empty">None yet.</div>`;
+  }
+
+  function statsBlock(r) {
+    const e = st.roiStats.get(r.id);
+    if (!e) return `<div class="roi-msg">Measuring…</div>`;
+    if (e.busy) return `<div class="roi-msg">Measuring… ${e.done ?? 0} of ${e.total ?? r.depth} slices</div>`;
+    if (e.error) return `<div class="roi-msg err">${esc(e.error)}</div>`;
+    const x = e.stats;
+    const u = unit();
+    const dl = [
+      ["Area", `${formatPower(x.area, u, 2)}${x.slices > 1 ? " (one slice)" : ""}`],
+      ["Volume", `${formatPower(x.volume, u, 3)}${x.slices > 1 ? ` (${x.slices} slices)` : ` (× ${formatPower(x.thickness, u, 1)} thick)`}`],
+      ["Mean ± SD", `${formatValue(x.mean)} ± ${formatValue(x.sd)}`],
+      ["Median", `${formatValue(x.median)}${x.medianExact ? "" : " (approx.)"}`],
+      ["Min – Max", `${formatValue(x.min)} – ${formatValue(x.max)}`],
+      ["Voxels", x.count.toLocaleString("en")],
+      ["Perimeter", formatPower(x.perimeter, u, 1)],
+      ["Equiv. ⌀", formatPower(x.equivalentDiameter, u, 1)],
+    ];
+    return `<dl class="roi-stats">${dl.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
+  }
+
+  function drawRois(box) {
+    const rows = st.rois.map((r) => {
+      const e = st.roiStats.get(r.id)?.stats;
+      const head = e ? `${formatPower(e.area, unit(), 2)} · mean ${formatValue(e.mean)}` : "…";
+      return `<div class="measure-row roi ${r.id === st.roiSel ? "sel" : ""}" data-id="${r.id}">
+        <button type="button" class="measure-main" data-act="select"><span class="measure-d">${esc(head)}</span><span class="measure-sub">${esc(r.label)} · ${r.axis.toUpperCase()} slice ${roiIndex(r) + 1}${r.depth > 1 ? ` ± ${Math.floor(r.depth / 2)}` : ""}</span></button>
+        <button type="button" data-act="goto" title="Go to this slice">⌖</button>
+        <button type="button" data-act="redo" title="Measure again">↻</button>
+        <button type="button" data-act="del" title="Delete this region">✕</button>
+        <label class="roi-depth" title="How many slices the region reaches through, centred on its own (1: just this slice)">Slices <input type="number" min="1" max="${MAX_ROI_DEPTH}" step="1" value="${r.depth}" data-act="depth"></label>
+        ${statsBlock(r)}</div>`;
+    });
+    box.innerHTML = rows.join("") || `<div class="measure-empty">None yet. Pick a region tool and draw in a slice pane.</div>`;
+  }
+
+  function drawNotes(box) {
+    const rows = st.notes.map((n) => `<div class="measure-row note ${n.id === st.noteSel ? "sel" : ""}" data-id="${n.id}">
+        <input type="text" data-act="text" maxlength="${NOTE_MAX_LENGTH}" value="${esc(n.text)}" placeholder="Note ${n.id}: type its text" aria-label="Text of note ${n.id}">
+        <button type="button" data-act="goto" title="Move the slice cursor to the note">⌖</button>
+        <button type="button" data-act="del" title="Delete this note">✕</button></div>`);
+    box.innerHTML = rows.join("") || `<div class="measure-empty">None yet.</div>`;
+  }
+
+  function renderTop() {
+    const kind = st.measureKind;
+    $("tool").value = kind;
+    $("measure-hint").textContent = `${HINTS[kind]} ${COMMON_HINT}`;
     $("measure-on").checked = st.measuring;
+    $("notes-show").checked = st.showNotes;
     $("pick3d").value = st.measure3dMode;
-    const tail = st.measures.length >= MAX_MEASURES ? ` Limit of ${MAX_MEASURES} reached.` : "";
-    const units = `Distances in ${unit() === "micrometer" && !st.unit ? "micrometres (the voxel spacing is taken to be in micrometres)" : unit()}.`;
+    const pendingRow = $("pending-row");
+    const making = st.pendingPts.length > 0 && (kind === "path" || kind === "polygon");
+    pendingRow.hidden = !making;
+    const need = kind === "path" ? 2 : 3;
+    $("finish").disabled = st.pendingPts.length < need;
+    $("finish").textContent = kind === "polygon" ? "Close polygon" : "Finish path";
+    $("measure-clear").disabled = !(st.measures.length || st.rois.length || st.notes.length);
+    $("measure-copy").disabled = $("measure-clear").disabled;
+    const tail = st.measures.length >= MAX_MEASURES ? ` Limit of ${MAX_MEASURES} measurements reached.` : st.rois.length >= MAX_ROIS ? ` Limit of ${MAX_ROIS} regions reached.` : st.notes.length >= MAX_NOTES ? ` Limit of ${MAX_NOTES} notes reached.` : "";
+    const units = `Lengths in ${unit() === "micrometer" && !st.unit ? "micrometres (the voxel spacing is taken to be in micrometres)" : unit()}. Region statistics are of the stored voxel values.`;
     $("measure-status").textContent = `${views.measure3d?.status ? views.measure3d.status + ". " : ""}${units}${tail}`;
   }
-  renderList();
+  const renderMeasures = () => { renderTop(); paint("measure-list", drawMeasures); };
+  const renderRois = () => { renderTop(); paint("roi-list", drawRois); };
+  const renderNotes = (force = false) => { renderTop(); paint("note-list", drawNotes, { force }); };
+  const renderAll = () => { renderTop(); paint("measure-list", drawMeasures); paint("roi-list", drawRois); paint("note-list", drawNotes); };
+  renderAll();
+
+  function rowOf(e, role) {
+    const row = e.target.closest(".measure-row");
+    return row && $(role).contains(row) ? row : null;
+  }
+
+  $("tool").addEventListener("change", (e) => { st.setMeasureKind(e.target.value); if (!st.measuring) st.setMeasuring(true); });
+  $("notes-show").addEventListener("change", (e) => st.setShowNotes(e.target.checked));
+  $("finish").addEventListener("click", () => { if (st.measureKind === "path") st.finishPath(); else st.finishPolygon(); });
+  $("undo-point").addEventListener("click", () => st.undoPending());
+  $("cancel-pending").addEventListener("click", () => st.setPending(null));
 
   $("measure-list").addEventListener("click", (e) => {
-    const row = e.target.closest(".measure-row");
+    const row = rowOf(e, "measure-list");
     const btn = e.target.closest("button");
     if (!row || !btn) return;
     const id = Number(row.dataset.id);
     const m = st.measures.find((q) => q.id === id);
     if (!m) return;
     if (btn.dataset.act === "del") st.removeMeasure(id);
-    else if (btn.dataset.act === "goto") { st.setCursor({ x: Math.floor(m.a.x), y: Math.floor(m.a.y), z: Math.floor(m.a.z) }, "measure"); st.selectMeasure(id); }
+    else if (btn.dataset.act === "goto") { const p = pointsOf(m)[m.kind === "angle" ? 1 : 0]; st.setCursor({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }, "measure"); st.selectMeasure(id); }
     else st.selectMeasure(id);
   });
+
+  $("roi-list").addEventListener("click", (e) => {
+    const row = rowOf(e, "roi-list");
+    const btn = e.target.closest("button");
+    if (!row || !btn) return;
+    const id = Number(row.dataset.id);
+    const r = st.rois.find((q) => q.id === id);
+    if (!r) return;
+    if (btn.dataset.act === "del") st.removeRoi(id);
+    else if (btn.dataset.act === "redo") { st.roiStats.delete(id); views.scheduleRoi(id, 0); renderRois(); }
+    else if (btn.dataset.act === "goto") {
+      const c = r.pts[0];
+      st.setCursor({ x: Math.floor(c.x), y: Math.floor(c.y), z: Math.floor(c.z) }, "measure");
+      st.selectRoi(id);
+    } else st.selectRoi(id);
+  });
+  $("roi-list").addEventListener("change", (e) => {
+    const row = rowOf(e, "roi-list");
+    if (!row || e.target.dataset.act !== "depth") return;
+    st.setRoiDepth(Number(row.dataset.id), e.target.value);
+    renderRois();
+  });
+
+  $("note-list").addEventListener("click", (e) => {
+    const row = rowOf(e, "note-list");
+    if (!row) return;
+    const id = Number(row.dataset.id);
+    const n = st.notes.find((q) => q.id === id);
+    const btn = e.target.closest("button");
+    if (!n) return;
+    if (btn?.dataset.act === "del") st.removeNote(id);
+    else if (btn?.dataset.act === "goto") { st.setCursor({ x: Math.floor(n.p.x), y: Math.floor(n.p.y), z: Math.floor(n.p.z) }, "measure"); st.selectNote(id); }
+    else st.selectNote(id);
+  });
+  const commitNote = (e) => {
+    const row = rowOf(e, "note-list");
+    if (!row || e.target.dataset.act !== "text") return;
+    st.setNoteText(Number(row.dataset.id), e.target.value);
+  };
+  $("note-list").addEventListener("change", commitNote);
+  $("note-list").addEventListener("input", (e) => { // the text follows the typing in the panes, without redrawing this list
+    const row = rowOf(e, "note-list");
+    if (row && e.target.dataset.act === "text") st.setNoteText(Number(row.dataset.id), e.target.value);
+  });
+  $("note-list").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.target.blur(); st.setNoteEdit(null); }
+    e.stopPropagation(); // (the panes' keys: Delete, Backspace, M ... are not for this field)
+  });
+
   $("pick3d").addEventListener("change", (e) => st.setMeasure3dMode(e.target.value));
   $("measure-clear").addEventListener("click", () => st.clearMeasures());
   $("measure-copy").addEventListener("click", async (e) => {
-    const csv = measuresCsv(st.measures, st.spacing, unit());
+    const parts = [];
+    if (st.measures.length) parts.push(measuresCsv(st.measures, st.spacing, unit()));
+    if (st.rois.length) parts.push(roiCsv(st.rois, (id) => st.roiStats.get(id)?.stats, unit()));
+    if (st.notes.length) parts.push(notesCsv(st.notes));
+    const csv = parts.join("\n\n");
     const btn = e.target;
     try { await navigator.clipboard.writeText(csv); btn.textContent = "Copied!"; } catch (_) { window.prompt("Copy the measurements", csv); btn.textContent = "Copy as CSV"; }
     setTimeout(() => { btn.textContent = "Copy as CSV"; }, 1500);
   });
 
-  const offs = [st.on("measure", renderList), st.on("measuring", renderList), st.on("measure3d", renderList), st.on("measure3d-status", renderList)];
+  const offs = [
+    st.on("measure", renderMeasures),
+    st.on("measuring", renderAll),
+    st.on("measurekind", renderAll),
+    st.on("measure3d", renderTop),
+    st.on("measure3d-status", renderTop),
+    st.on("roi", renderRois),
+    st.on("notes", (e) => {
+      if (e.kind === "text") return; // typed here: the field already shows it
+      renderNotes(e.kind === "added");
+      if (e.kind === "added" || e.kind === "edit") $("note-list").querySelector(`.measure-row[data-id="${st.noteEdit}"] input`)?.focus();
+    }),
+  ];
   return () => { offs.forEach((off) => off()); section.remove(); };
 }

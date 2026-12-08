@@ -56,3 +56,32 @@ test("a complete set of parameters (a bookmark) resets what it leaves out", () =
   t.applyParams(saved);
   assert.equal(t.tf.preset, "custom");
 });
+
+test("the Filter layout and its plane are part of the view's parameters", () => {
+  const a = make();
+  assert.equal(a.filterAxis, "xy");
+  a.setLayout("filter");
+  assert.deepEqual([a.toParams().layout, a.toParams().fax], ["filter", "xy"]);
+  let seen = null;
+  a.on("filteraxis", ({ axis }) => { seen = axis; });
+  a.setFilterAxis("yz");
+  assert.equal(seen, "yz");
+  a.setFilterAxis("nonsense");
+  assert.equal(a.filterAxis, "yz");
+  const b = make();
+  b.applyParams(new URLSearchParams("layout=filter&fax=xz"));
+  assert.equal(b.layout, "filter");
+  assert.equal(b.filterAxis, "xz");
+  b.setLayout("quad");
+  assert.equal(b.toParams().fax, undefined); // only written for the Filter layout
+});
+
+test("showing one pane alone makes it the plane the Filter layout opens on", () => {
+  const a = make();
+  a.setLayout("yz");
+  assert.equal(a.filterAxis, "yz");
+  a.setLayout("quad");
+  assert.equal(a.filterAxis, "yz");
+  a.applyParams({ layout: "filter", fax: "bogus" });
+  assert.equal(a.filterAxis, "yz");
+});

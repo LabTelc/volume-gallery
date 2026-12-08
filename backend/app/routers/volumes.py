@@ -13,7 +13,7 @@ from sqlmodel import Session, select
 
 from ..database import get_session, engine
 from ..models import User, Volume, VolumeAccess, Mesh, AssetStatus, AnimationPath, ViewBookmark, Project
-from ..models import ProcessingTask
+from ..models import ProcessingTask, Role
 from ..schemas import VolumeRead, AssetStatusRead, AssetUpdate, AccessGrant, FileAccessUrl, UserRead
 from ..deps import file_token_revoked, get_current_user, require_editor
 from ..security import create_file_token, decode_token
@@ -112,8 +112,28 @@ def _can_see_volume(user: User, volume: Volume, session: Session) -> bool:
     return access.can_see_dataset(user, "volume", volume, session)
 
 
-def _volume_read(v: Volume, mesh: Optional[Mesh] = None, projects: Optional[Dict[int, str]] = None) -> VolumeRead:
-    """`projects` is access.project_titles() for the caller: the volume names its project only if the caller may see it."""
+def _derived_spec(v: Volume) -> dict:
+    try:
+        spec = json.loads(v.derived_spec) if v.derived_spec else {}
+        return spec if isinstance(spec, dict) else {}
+    except ValueError:
+        return {}
+
+
+def _can_delete_volume(session: Session, user: User, v: Volume) -> bool:
+    """Editors delete volumes. A reader who may filter in the project (access.can_filter_process) also deletes the
+    filtered copies they made, so that they can free the room those take from their budget."""
+    if access.is_staff(user):
+        return True
+    return bool(v.derived_from_id) and v.created_by == user.id and access.can_filter_process(session, user, v)
+
+
+def _volume_read(v: Volume, mesh: Optional[Mesh] = None, projects: Optional[Dict[int, str]] = None,
+                 source_titles: Optional[Dict[int, str]] = None, can_delete: bool = False) -> VolumeRead:
+    """`projects` is access.project_titles() for the caller: the volume names its project only if the caller may see it.
+    `source_titles`: the titles of the volumes the caller may see (a filtered copy names the one it was made from only
+    when that is among them). `can_delete`: whether the caller may delete this volume without being an editor."""
+    spec = _derived_spec(v) if v.derived_from_id else {}
     log_lines = [line for line in (v.status_log or "").split("\n") if line]
     mesh_log = [line for line in ((mesh.status_log if mesh else "") or "").split("\n") if line]
     return VolumeRead(
@@ -132,6 +152,11 @@ def _volume_read(v: Volume, mesh: Optional[Mesh] = None, projects: Optional[Dict
         project_id=v.project_id if projects and v.project_id in projects else None,
         project_title=projects.get(v.project_id) if projects else None,
         tags=split_tags(v.tags),
+        derived_from_id=v.derived_from_id,
+        derived_from_title=(source_titles or {}).get(v.derived_from_id) if v.derived_from_id else None,
+        derived_filters=[str(f) for f in spec.get("filters", [])] if spec else [],
+        derived_level=spec.get("level") if spec else None,
+        can_delete=can_delete,
     )
 
 
@@ -143,7 +168,9 @@ def list_volumes(session: Session = Depends(get_session), user: User = Depends(g
     visible = [v for v in volumes if _can_see_volume(user, v, session)]
     meshes = {m.volume_id: m for m in session.exec(select(Mesh).where(Mesh.volume_id != None)).all()}  # noqa: E711
     projects = access.project_titles(user, session, [v.project_id for v in visible])
-    return [_volume_read(v, meshes.get(v.id), projects) for v in visible]
+    titles = {v.id: v.title for v in visible}
+    return [_volume_read(v, meshes.get(v.id), projects, titles, v.derived_from_id is not None and _can_delete_volume(session, user, v))
+            for v in visible]
 
 
 @router.get("/{volume_id}", response_model=VolumeRead)
@@ -153,7 +180,10 @@ def get_volume(
     volume = session.get(Volume, volume_id)
     if not volume or not _can_see_volume(user, volume, session):
         raise HTTPException(status_code=404, detail="Volume not found")
-    return _volume_read(volume, get_volume_mesh(session, volume.id), access.project_titles(user, session, [volume.project_id]))
+    source = session.get(Volume, volume.derived_from_id) if volume.derived_from_id else None
+    titles = {source.id: source.title} if source is not None and _can_see_volume(user, source, session) else {}
+    return _volume_read(volume, get_volume_mesh(session, volume.id), access.project_titles(user, session, [volume.project_id]), titles,
+                        volume.derived_from_id is not None and _can_delete_volume(session, user, volume))
 
 
 @router.get("/{volume_id}/status", response_model=AssetStatusRead)
@@ -509,30 +539,34 @@ def delete_thumbnail(
 
 @router.delete("/{volume_id}")
 def delete_volume(
-    volume_id: int, request: Request, session: Session = Depends(get_session), editor: User = Depends(require_editor)
+    volume_id: int, request: Request, session: Session = Depends(get_session), editor: User = Depends(get_current_user)
 ):
+    """Editors delete any volume; a reader only a filtered copy they made while they may still make them
+    (_can_delete_volume). `editor` is whoever is allowed."""
     volume = session.get(Volume, volume_id)
-    if not volume:
+    if volume is None and access.is_staff(editor):
         raise HTTPException(status_code=404, detail="Volume not found")
-    _invalidate_volume_cache(volume_id)
-    shutil.rmtree(_volume_dir(volume.slug), ignore_errors=True)
-    workdir.discard_job("volumes", volume.slug)
-    delete_volume_mesh(session, volume)
-    for grant in session.exec(select(VolumeAccess).where(VolumeAccess.volume_id == volume_id)).all():
-        session.delete(grant)
-    for saved in session.exec(select(AnimationPath).where(AnimationPath.volume_id == volume_id)).all():
-        session.delete(saved)
-    for saved in session.exec(select(ViewBookmark).where(ViewBookmark.volume_id == volume_id)).all():
-        session.delete(saved)
-    # the processing tasks (a task that is still running notices that its row is gone and stops). The report belongs
-    # to the project and stays.
-    for row in session.exec(select(ProcessingTask).where(ProcessingTask.volume_id == volume_id)).all():
-        session.delete(row)
-    forget_item(session, "volume", volume_id)
+    if volume is None or not _can_delete_volume(session, editor, volume):
+        raise HTTPException(status_code=403, detail=f"Requires one of roles: {[Role.admin.value, Role.editor.value]}")
+    purge_volume(session, volume)
     audit.record(session, request, editor, "volume.delete", "volume", volume.id, volume.slug, title=volume.title)
     session.delete(volume)
     session.commit()
     return {"ok": True}
+
+
+def purge_volume(session: Session, volume: Volume) -> None:
+    """Removes everything that belongs to a volume except its row: files, mesh, grants, saved paths and views, processing
+    tasks (a task that is still running notices that its row is gone and stops) and the entry in its folder. The report
+    belongs to the project and stays. The caller deletes the row and commits."""
+    _invalidate_volume_cache(volume.id)
+    shutil.rmtree(_volume_dir(volume.slug), ignore_errors=True)
+    workdir.discard_job("volumes", volume.slug)
+    delete_volume_mesh(session, volume)
+    for model in (VolumeAccess, AnimationPath, ViewBookmark, ProcessingTask):
+        for row in session.exec(select(model).where(model.volume_id == volume.id)).all():
+            session.delete(row)
+    forget_item(session, "volume", volume.id)
 
 
 # ---------- Editor: access control ----------
