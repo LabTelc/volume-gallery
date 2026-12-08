@@ -21,6 +21,10 @@ import { wheelSteps } from "./wheel.js";
 import { LOCK_MESSAGE, LOCK_MESSAGE_MS } from "./filter-lock.js";
 import { Overlay3D } from "./overlay-3d.js";
 import { hitHandle, paneMeasureSvg, pointFromPane, roundPoint } from "./measure.js";
+import { paneNotesSvg, paneRoiSvg } from "./annotation-svg.js";
+import { KINDS } from "./measure-kinds.js";
+import { PLANE_KEYS } from "./roi.js";
+import { computeRoiStats } from "./roi-compute.js";
 import { Measure3D } from "./measure-3d.js";
 import { ensureMeasureStyles } from "./measure-ui.js";
 import { FilterView } from "./filter-view.js";
@@ -103,6 +107,7 @@ export class Pane {
     this.mdrag = null;       // a mouse press that is measuring: placing a point or dragging one
     this.tmd = null;         // the same for one finger
     this.rubber = null;      // the live end of the measurement being made (a point)
+    this.draft = null;       // a rectangle or ellipse being dragged out: { shape, axis, pts }
     this.handles = [];       // the measurement points on this slice, in pane pixels (hit testing)
     this.wheelAcc = 0;
     this.lastDir = 1;
@@ -469,12 +474,20 @@ export class Pane {
           `<path d="M${x - 9},${y}h18M${x},${y - 9}v18" stroke="${col}"/><circle cx="${x}" cy="${y}" r="4" fill="none" stroke="${col}"/></g>`);
       }
     } else {
+      const kind = st.measureKind;
       const meas = paneMeasureSvg({
-        geom, measures: st.measures, pending: st.pending, rubber: this.rubber,
+        geom, measures: st.measures, pending: KINDS.includes(kind) ? st.pendingPts : [], pendingKind: KINDS.includes(kind) ? kind : "line", rubber: this.rubber,
         selected: st.measureSel, spacing: st.spacing, unit: st.unit ?? "micrometer", width, height, view, ppv, flip,
       });
-      this.handles = meas.handles;
-      parts.push(meas.svg);
+      const common = { geom, unit: st.unit ?? "micrometer", width, height, view, ppv, flip };
+      const roi = this.alongOwnAxis ? paneRoiSvg({
+        ...common, rois: st.rois, selected: st.roiSel, draft: this.draft,
+        pendingPoly: kind === "polygon" && st.pendingAxis ? { pts: st.pendingPts, axis: st.pendingAxis } : null, rubber: kind === "polygon" ? this.rubber : null,
+        statsOf: (id) => st.roiStats.get(id)?.stats,
+      }) : { svg: "", handles: [] };
+      const notes = st.showNotes ? paneNotesSvg({ ...common, notes: st.notes, selected: st.noteSel }) : { svg: "", handles: [] };
+      this.handles = [...meas.handles, ...roi.handles, ...notes.handles];
+      parts.push(roi.svg, meas.svg, notes.svg);
     }
     this.svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
     this.svg.innerHTML = parts.join("");
@@ -732,7 +745,11 @@ export class Pane {
       else if ((k === "l" || k === "L") && filterLayout) this.views.toggleFilterLock();
       else if (k === "m" && !filterLayout) s.setMeasuring(!s.measuring);
       else if (k === "Escape" && (s.pending || s.measuring)) { if (s.pending) s.setPending(null); else s.setMeasuring(false); this.rubber = null; }
+      else if (k === "Enter" && this.measuringHere && (s.measureKind === "path" || s.measureKind === "polygon")) { if (s.measureKind === "path") s.finishPath(); else s.finishPolygon(); this.rubber = null; }
+      else if (k === "Backspace" && s.pendingPts.length) s.undoPending();
       else if ((k === "Delete" || k === "Backspace") && s.measureSel !== null) s.removeMeasure(s.measureSel);
+      else if ((k === "Delete" || k === "Backspace") && s.roiSel !== null) s.removeRoi(s.roiSel);
+      else if ((k === "Delete" || k === "Backspace") && s.noteSel !== null) s.removeNote(s.noteSel);
       else handled = false;
       if (handled) e.preventDefault();
     });
@@ -783,88 +800,148 @@ export class Pane {
     return hitHandle(this.handles, x, y, tolerance);
   }
 
-  /** Completes the measurement with `pt`, or says why it cannot. */
-  finishMeasure(pt) {
+  /** Adds `pt` to the measurement (or polygon) being made, and says why not when a limit is reached. */
+  placeAt(pt) {
     const st = this.state;
-    if (st.addMeasure(st.pending, pt, st.pendingAcc, 0) === null) this.updateHud("At most 50 measurements: delete one first");
-    this.rubber = null;
+    const r = st.placePoint(pt, 0, this.axis);
+    if (r.full) this.flashHud("Limit reached: delete or finish something first", 2500);
+    if (r.done) this.rubber = null;
+    return r;
+  }
+
+  /** The point of the ruler (or region, or note) under a press: takes it up as a drag descriptor, or null when there is none. */
+  grabHandle(x, y, tolerance) {
+    const hit = this.measureHandleAt(x, y, tolerance), st = this.state;
+    if (!hit) return null;
+    const base = { sx: x, sy: y, moved: false };
+    const kind = hit.kind ?? "measure";
+    if (kind === "roi") { st.selectRoi(hit.id); return { ...base, kind: "roi-handle", mid: hit.id, end: hit.end }; }
+    if (kind === "roi-pending") return { ...base, kind: "poly-pending", end: hit.end };
+    if (kind === "note") { st.selectNote(hit.id); return { ...base, kind: "note", mid: hit.id }; }
+    if (hit.id !== null) { st.selectMeasure(hit.id); return { ...base, kind: "handle", mid: hit.id, end: hit.end }; }
+    return { ...base, kind: "pending", end: hit.end };
+  }
+
+  /**
+   * A press (or tap) on empty ground with the ruler: places a point, pins a note or starts a region, by the chosen tool.
+   * Returns the drag it may turn into (a line follows the pointer from its first point, a rectangle or ellipse is dragged
+   * out), or null.
+   */
+  startAt(x, y) {
+    const st = this.state, kind = st.measureKind;
+    const pt = this.measurePoint(x, y);
+    if (kind === "note") {
+      if (st.addNote(pt) === null) this.flashHud("At most 20 notes: delete one first", 2500);
+      return null;
+    }
+    if (kind === "rect" || kind === "ellipse" || kind === "polygon") {
+      if (!this.alongOwnAxis) { this.flashHud("Regions are drawn on the slices of the stack: reset the orientation first", 3000); return null; }
+      if (kind === "polygon") {
+        const n = PLANE_KEYS[this.axis].n;
+        if (st.pendingPts.length && (st.pendingAxis !== this.axis || Math.floor(pt[n]) !== Math.floor(st.pendingPts[0][n]))) {
+          this.flashHud("A polygon lies on one slice: finish it there (Enter) or press Esc", 3000);
+          return null;
+        }
+        this.placeAt(pt);
+        return null;
+      }
+      return { kind: "roi-draw", start: pt, sx: x, sy: y, moved: false };
+    }
+    const r = this.placeAt(pt);
+    return kind === "line" && !r.done && !r.full ? { kind: "rubber", sx: x, sy: y, moved: false } : null;
+  }
+
+  /** Follows the pointer with a drag descriptor of grabHandle() / startAt(). */
+  dragTo(d, x, y) {
+    const st = this.state;
+    if (!d.moved && Math.hypot(x - d.sx, y - d.sy) <= 3) return; // (a click is not a drag)
+    d.moved = true;
+    const pt = this.measurePoint(x, y);
+    if (d.kind === "handle") st.movePoint(d.mid, d.end, pt, 0);
+    else if (d.kind === "pending" || d.kind === "poly-pending") st.movePending(d.end, pt, 0);
+    else if (d.kind === "roi-handle") st.moveRoiPoint(d.mid, d.end, pt);
+    else if (d.kind === "note") st.moveNote(d.mid, pt);
+    else if (d.kind === "rubber") this.setRubber(pt);
+    else if (d.kind === "roi-draw") {
+      this.draft = { shape: st.measureKind, axis: this.axis, pts: [d.start, pt] };
+      this.views.requestRender();
+    }
+  }
+
+  /** The end of a drag (or a tap that was no drag). */
+  dropDrag(d) {
+    const st = this.state;
+    if (!d) return;
+    if (d.kind === "rubber" && d.moved && st.pending && this.rubber) this.placeAt(this.rubber); // press, drag, release
+    else if (d.kind === "roi-draw") {
+      const draft = this.draft;
+      this.draft = null;
+      if (d.moved && draft && st.addRoi(draft.shape, draft.axis, draft.pts) === null) this.flashHud("At most 12 regions: delete one first", 2500);
+    } else if (!d.moved && d.kind === "pending" && st.measureKind === "path" && d.end === st.pendingPts.length - 1 && st.pendingPts.length >= 2) st.finishPath(); // a click on the last point ends the path
+    else if (!d.moved && d.kind === "poly-pending" && d.end === 0 && st.pendingPts.length >= 3) st.finishPolygon(); // a click on the first point closes the polygon
+    if (!st.pending) this.rubber = null;
   }
 
   measureDown(x, y, id) {
     const st = this.state;
-    const hit = this.measureHandleAt(x, y, 10);
-    if (hit) { // take that point
-      if (hit.id !== null) st.selectMeasure(hit.id);
-      this.mdrag = { id, kind: hit.id === null ? "pending" : "handle", mid: hit.id, end: hit.end };
-      st.beginInteraction();
-      return;
+    let d = this.grabHandle(x, y, 10);
+    if (!d) {
+      st.selectMeasure(null);
+      st.selectRoi(null);
+      st.selectNote(null);
+      d = this.startAt(x, y);
     }
-    st.selectMeasure(null);
-    const pt = this.measurePoint(x, y);
-    if (st.pending) { // the second click
-      this.finishMeasure(pt);
-      this.mdrag = { id, kind: "none" };
-      return;
-    }
-    st.setPending(pt, 0);
-    this.mdrag = { id, kind: "rubber", sx: x, sy: y, moved: false };
+    this.mdrag = { id, ...(d ?? { kind: "none" }) };
     st.beginInteraction();
   }
 
   measureMove(x, y) {
-    const d = this.mdrag, st = this.state;
-    if (d.kind === "handle") st.movePoint(d.mid, d.end, this.measurePoint(x, y), 0);
-    else if (d.kind === "pending") st.setPending(this.measurePoint(x, y), 0);
-    else if (d.kind === "rubber") {
-      if (!d.moved && Math.hypot(x - d.sx, y - d.sy) > 4) d.moved = true;
-      if (d.moved) this.setRubber(this.measurePoint(x, y)); // dragging from the first point: the line follows
-    }
+    this.dragTo(this.mdrag, x, y);
   }
 
   measureEnd() {
     const d = this.mdrag, st = this.state;
     this.mdrag = null;
     st.endInteraction();
-    if (d.kind === "rubber" && d.moved && st.pending && this.rubber) this.finishMeasure(this.rubber); // press, drag, release
-    else if (d.kind === "none" || d.kind === "handle") this.rubber = null;
+    this.dropDrag(d);
     this.views.requestRender();
   }
 
-  /** A tap with the ruler tool on a touch screen: select a point, or place the next one. */
+  /** A tap with the ruler tool on a touch screen: select or take up a point, or place the next one. */
   measureTap(x, y) {
     const st = this.state;
-    const hit = this.measureHandleAt(x, y, 20);
-    if (hit && hit.id !== null) { st.selectMeasure(hit.id); return; }
-    const pt = this.measurePoint(x, y);
-    if (st.pending) this.finishMeasure(pt);
-    else st.setPending(pt, 0);
+    const grab = this.grabHandle(x, y, 20);
+    if (grab) { this.dropDrag(grab); return; }
+    st.selectMeasure(null);
+    st.selectRoi(null);
+    st.selectNote(null);
+    this.startAt(x, y);
+    this.draft = null;
+    if (!st.pending) this.rubber = null;
   }
 
-  /** One finger dragging with the ruler tool: moves the point it started on, or draws a line from the pending point. */
+  /** One finger dragging with the ruler tool: moves the point it started on, or draws (a line, a rectangle, an ellipse) from where it started. */
   touchMeasureDrag(x, y, dx, dy) {
     const st = this.state;
     if (!this.tmd) {
       const sx = x - dx, sy = y - dy;
-      const hit = this.measureHandleAt(sx, sy, 24);
-      if (hit) {
-        if (hit.id !== null) st.selectMeasure(hit.id);
-        this.tmd = { kind: hit.id === null ? "pending" : "handle", mid: hit.id, end: hit.end };
-      } else {
-        if (!st.pending) st.setPending(this.measurePoint(sx, sy), 0);
-        this.tmd = { kind: "rubber" };
+      let d = this.grabHandle(sx, sy, 24);
+      if (!d) {
+        const kind = st.measureKind;
+        if (kind === "line") {
+          if (!st.pending) this.placeAt(this.measurePoint(sx, sy));
+          d = { kind: "rubber", sx, sy, moved: true };
+        } else if (kind === "rect" || kind === "ellipse") d = this.startAt(sx, sy);
       }
+      this.tmd = d ?? { kind: "none", sx, sy, moved: false };
     }
-    const pt = this.measurePoint(x, y);
-    if (this.tmd.kind === "handle") st.movePoint(this.tmd.mid, this.tmd.end, pt, 0);
-    else if (this.tmd.kind === "pending") st.setPending(pt, 0);
-    else this.setRubber(pt);
+    this.dragTo(this.tmd, x, y);
   }
 
   touchMeasureEnd() {
-    const d = this.tmd, st = this.state;
+    const d = this.tmd;
     this.tmd = null;
-    if (d?.kind === "rubber" && st.pending && this.rubber) this.finishMeasure(this.rubber);
-    this.rubber = null;
+    this.dropDrag(d);
   }
 
   // Touch: one finger taps and drags (what a drag does is the chosen tool), two fingers pinch and pan.
@@ -1030,6 +1107,8 @@ export class SliceViews {
     this.filterHover = null; // the pointer in plane coordinates, marked in both panes of the Filter layout
 
     this._needSync = false;
+    this._roiTimers = new Map(); // region id -> the timer that will measure it (after the last edit)
+    this._roiJobs = new Map();   // region id -> the AbortController of the measurement running
     this._offs = [
       state.on("cursor", ({ changed }) => {
         for (const axis of AXES) {
@@ -1051,6 +1130,11 @@ export class SliceViews {
       state.on("option", () => this.requestRender()),
       state.on("measuring", () => { for (const p of Object.values(this.panes)) p.syncMeasuring(); this.requestRender(); }),
       state.on("measure", () => { if (!state.pending) for (const p of Object.values(this.panes)) p.rubber = null; this.requestRender(); }),
+      state.on("measurekind", () => { for (const p of Object.values(this.panes)) { p.rubber = null; p.draft = null; } this.requestRender(); }),
+      state.on("notes", () => this.requestRender()),
+      state.on("roi", (e) => { this.requestRender(); this.onRoiEvent(e); }),
+      state.on("slab", () => this.recomputeRois()),
+      state.on("channel", () => this.recomputeRois()),
     ];
     for (const axis of AXES) this.panes[axis].prevIdx = state.cursor[AXIS_INFO[axis].normal];
     device.lost.then((l) => {
@@ -1059,6 +1143,7 @@ export class SliceViews {
       this.filter = null;
       this.fail(`GPU device lost: ${l.message}`);
     });
+    for (const r of state.rois) this.scheduleRoi(r.id, 0); // regions that came with the link
     this.applyLayout();
     this._viewerLoop = this._viewerLoop.bind(this);
   }
@@ -1332,9 +1417,63 @@ export class SliceViews {
     for (const axis of AXES) this.panes[axis].showTouchTool();
   }
 
+  // ---------------------------------------------------------- regions of interest
+
+  onRoiEvent(e) {
+    if (e.kind === "added" || e.kind === "moved" || e.kind === "depth") this.scheduleRoi(e.id);
+    else if (e.kind === "loaded") for (const r of this.state.rois) this.scheduleRoi(r.id, 0);
+    else if (e.kind === "removed" || e.kind === "cleared") {
+      const live = new Set(this.state.rois.map((r) => r.id));
+      for (const id of [...this._roiTimers.keys(), ...this._roiJobs.keys()]) if (!live.has(id)) this.cancelRoi(id);
+    }
+  }
+
+  /** Measures a region soon (after `delay` ms with no further edit: a corner being dragged is measured when it stops). */
+  scheduleRoi(id, delay = 300) {
+    clearTimeout(this._roiTimers.get(id));
+    this._roiTimers.set(id, setTimeout(() => { this._roiTimers.delete(id); this.computeRoi(id); }, delay));
+  }
+
+  cancelRoi(id) {
+    clearTimeout(this._roiTimers.get(id));
+    this._roiTimers.delete(id);
+    this._roiJobs.get(id)?.abort();
+    this._roiJobs.delete(id);
+  }
+
+  /** Measures all regions again (the slab or the channel changed, or the person asked). */
+  recomputeRois() {
+    for (const r of this.state.rois) { this.state.roiStats.delete(r.id); this.scheduleRoi(r.id, 100); }
+    this.requestRender();
+  }
+
+  async computeRoi(id) {
+    const st = this.state;
+    const roi = st.rois.find((r) => r.id === id);
+    if (!roi || this._disposed) return;
+    this._roiJobs.get(id)?.abort();
+    const ac = new AbortController();
+    this._roiJobs.set(id, ac);
+    st.setRoiStats(id, { busy: true, done: 0, total: roi.depth });
+    try {
+      const stats = await computeRoiStats({
+        roi, state: st, client: this.client, channel: st.channel, signal: ac.signal,
+        maxSide: Math.min(this.device.limits.maxTextureDimension2D, 16384),
+        onProgress: (done, total) => { if (!ac.signal.aborted) st.setRoiStats(id, { busy: true, done, total }); },
+      });
+      if (!ac.signal.aborted) st.setRoiStats(id, { stats });
+    } catch (err) {
+      if (ac.signal.aborted || err?.cancelled || err?.name === "AbortError") return; // replaced by a newer measurement
+      st.setRoiStats(id, { error: String(err?.message ?? err) });
+    } finally {
+      if (this._roiJobs.get(id) === ac) this._roiJobs.delete(id);
+    }
+  }
+
   dispose() {
     if (this._disposed) return;
     this._disposed = true;
+    for (const id of [...this._roiTimers.keys(), ...this._roiJobs.keys()]) this.cancelRoi(id);
     cancelAnimationFrame(this._raf);
     cancelAnimationFrame(this._loop);
     this._offs.forEach((off) => off());

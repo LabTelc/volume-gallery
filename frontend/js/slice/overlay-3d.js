@@ -9,6 +9,9 @@
 
 import { AXIS_COLORS, lineInBox, planeBoxPolygon } from "./geometry.js";
 import { distance, formatLength, measureLabel, voxelToWorld } from "./measure.js";
+import { KINDS, liveText, pointsOf } from "./measure-kinds.js";
+import { roiOutline } from "./roi.js";
+import { shortNote } from "./notes.js";
 
 /** Multiplies a column-major 4x4 matrix with a vec4. */
 export function mulMat4Vec4(m, v) {
@@ -91,7 +94,7 @@ export class Overlay3D {
     this.svg.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden";
     host.appendChild(this.svg);
     this._lastKey = "";
-    this.handles = []; // the measurement points as drawn, in pixels of the host: [{ id, end, x, y }] (id null: the pending point)
+    this.handles = []; // the measurement points as drawn, in pixels of the host: [{ id, end, x, y, kind? }] (id null: a point being placed; end: the index of the point; kind "note": a pinned note)
     this.rubber = null; // the live end of the measurement being made, a point in voxel coordinates
     this._off = state.on("change", () => { this._lastKey = ""; });
   }
@@ -105,7 +108,7 @@ export class Overlay3D {
   /** Call every frame (cheap): redraws only when the camera, cursor or size changed. */
   update(viewer) {
     const st = this.state;
-    const measuring = st.measures.length > 0 || !!st.pending;
+    const measuring = st.measures.length > 0 || st.pendingPts.length > 0 || st.rois.length > 0 || (st.showNotes && st.notes.length > 0);
     const visible = (st.show3dPlanes || st.show3dCursor || measuring) && (st.layout === "3d" || st.layout === "quad");
     this.svg.style.display = visible ? "" : "none";
     if (!visible || !viewer?.camera) return;
@@ -141,12 +144,15 @@ export class Overlay3D {
     this.svg.innerHTML = parts.join("");
   }
 
-  /** The measurements: a line per measurement with its length, a ring on each end (the rings are what can be dragged). */
+  /**
+   * The measurements (a polyline per measurement with its value, a ring on each point: the rings are what can be dragged), the
+   * outlines of the regions of interest, and the pinned notes.
+   */
   _drawMeasures(parts, vp, w, h, size) {
     const st = this.state;
     const unit = st.unit ?? "micrometer";
     const world = (p) => voxelToWorld(p, st.dims, size);
-    const text = (x, y, s, color) => parts.push(`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-family="ui-monospace,Menlo,monospace" font-size="12" fill="${color}" stroke="#000" stroke-opacity="0.8" stroke-width="3.5" paint-order="stroke" text-anchor="middle">${s.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</text>`);
+    const text = (x, y, s, color, anchor = "middle") => parts.push(`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-family="ui-monospace,Menlo,monospace" font-size="12" fill="${color}" stroke="#000" stroke-opacity="0.8" stroke-width="3.5" paint-order="stroke" text-anchor="${anchor}">${s.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</text>`);
     const seg = (a, b, color, dashed, width) => {
       const s = projectSegment(vp, a, b, w, h);
       if (!s) return null;
@@ -162,19 +168,50 @@ export class Overlay3D {
       parts.push(`<circle cx="${px[0].toFixed(1)}" cy="${px[1].toFixed(1)}" r="${sel ? 6 : 5}" fill="${color}" fill-opacity="0.35" stroke="#000" stroke-opacity="0.7" stroke-width="3"/>`,
         `<circle cx="${px[0].toFixed(1)}" cy="${px[1].toFixed(1)}" r="${sel ? 6 : 5}" fill="none" stroke="${color}" stroke-width="${sel ? 2.4 : 1.8}"/>`);
     };
+    // Draws the segments through `pts` and places `label` on the vertex (an angle) or on the middle segment (anything else)
+    const chain = (pts, kind, color, dashed, width, label) => {
+      const segs = [];
+      for (let i = 1; i < pts.length; i++) segs.push(seg(world(pts[i - 1]), world(pts[i]), color, dashed, width));
+      if (!label) return;
+      if (kind === "angle" && pts.length === 3) {
+        const v = projectPoint(vp, world(pts[1]), w, h);
+        if (v) text(v[0], v[1] - 14, label, color);
+        return;
+      }
+      const s = segs[Math.floor((segs.length - 1) / 2)] ?? segs.find(Boolean);
+      if (s) text((s[0] + s[2]) / 2, (s[1] + s[3]) / 2 - 8, label, color);
+    };
     for (const m of st.measures) {
       const sel = m.id === st.measureSel;
       const color = sel ? "#ffd84a" : "#47e0c6";
-      const s = seg(world(m.a), world(m.b), color, false, sel ? 2.2 : 1.5);
-      ring(m.a, color, m.id, "a", sel);
-      ring(m.b, color, m.id, "b", sel);
-      if (s) text((s[0] + s[2]) / 2, (s[1] + s[3]) / 2 - 8, `${measureLabel(m, st.spacing, unit)}${m.acc ? ` \u00b1${+m.acc.toPrecision(2)} vox` : ""}`, color);
+      const pts = pointsOf(m);
+      chain(pts, m.kind, color, false, sel ? 2.2 : 1.5, `${measureLabel(m, st.spacing, unit)}${m.acc ? ` \u00b1${+m.acc.toPrecision(2)} vox` : ""}`);
+      pts.forEach((p, i) => ring(p, color, m.id, i, sel));
     }
-    if (st.pending) {
-      ring(st.pending, "#ffd84a", null, "a", true);
-      if (this.rubber) {
-        const s = seg(world(st.pending), world(this.rubber), "#ffd84a", true, 1.5);
-        if (s) text((s[0] + s[2]) / 2, (s[1] + s[3]) / 2 - 8, formatLength(distance(st.pending, this.rubber, st.spacing), unit), "#ffd84a");
+    if (st.pendingPts.length && KINDS.includes(st.measureKind)) {
+      const kind = st.measureKind;
+      const pend = st.pendingPts;
+      const pts = this.rubber ? [...pend, this.rubber] : pend;
+      chain(pts, kind, "#ffd84a", true, 1.5, this.rubber ? liveText(kind, pts, st.spacing, unit, formatLength) : null);
+      pend.forEach((p, i) => ring(p, "#ffd84a", null, i, true));
+    }
+    // regions of interest: their outline on the slice they lie on (drawn and edited in a slice pane)
+    for (const roi of st.rois) {
+      const color = roi.id === st.roiSel ? "#ffd84a" : "#ff9f43";
+      const ring3 = roiOutline(roi, 48).map(world);
+      for (let i = 0; i < ring3.length; i++) seg(ring3[i], ring3[(i + 1) % ring3.length], color, false, roi.id === st.roiSel ? 2.2 : 1.5);
+      const c = projectPoint(vp, [0, 1, 2].map((k) => ring3.reduce((sum, q) => sum + q[k], 0) / ring3.length), w, h);
+      if (c) text(c[0], c[1], roi.label, color);
+    }
+    if (st.showNotes) {
+      for (const n of st.notes) {
+        const px = projectPoint(vp, world(n.p), w, h);
+        if (!px) continue;
+        const sel = n.id === st.noteSel;
+        const color = sel ? "#ffd84a" : "#7ac7ff";
+        this.handles.push({ kind: "note", id: n.id, end: 0, x: px[0], y: px[1] });
+        parts.push(`<circle cx="${px[0].toFixed(1)}" cy="${px[1].toFixed(1)}" r="${sel ? 6.5 : 5.5}" fill="${color}" stroke="#000" stroke-opacity="0.8" stroke-width="2"/>`);
+        text(px[0] + 10, px[1] + 4, n.text ? shortNote(n.text) : `Note ${n.id}`, color, "start");
       }
     }
   }

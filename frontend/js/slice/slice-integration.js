@@ -131,7 +131,7 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
     applyInitial() {
       const layout = params.get("layout");
       if (layout && layout !== "3d") return requestLayout(layout);
-      if (params.get("meas")) return ensure().catch((err) => onError?.(`Measurements in the link need the slice views: ${err.message}`)); // the link carries measurements
+      if (params.get("meas") || params.get("roi") || params.get("notes")) return ensure().catch((err) => onError?.(`The measurements, regions and notes in the link need the slice views: ${err.message}`)); // the link carries measurements, regions of interest or notes
     },
     toggleMeasure,
     /** fn(on) whenever the ruler is switched on or off; returns an unsubscribe function. */

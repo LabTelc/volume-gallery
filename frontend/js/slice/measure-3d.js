@@ -77,9 +77,11 @@ export class Measure3D {
     this._setStatus("Preparing 3D picking\u2026");
     const signal = this._abort.signal;
     const onProgress = (d, t) => this._setStatus(`Preparing 3D picking\u2026 ${d} of ${t}`);
-    const fromBricks = () => loadCoarseVolume(provider, { dtype: st.dtype, dataRange: this.viewer.metadata?.dataRange, signal, onProgress });
-    // The server's own samples first (the scale of the histogram and the slice views); kiln's bricks if that does not work
+    // (kiln's bricks hold what its atlas holds: 16-bit integers as float16 on GPUs without r16unorm, floats normalised by
+    // the renderer's floatMin/floatMax, which kiln can still refine after the volume opens; see brickDecoder)
     const meta = provider.getMetadata();
+    const fromBricks = () => loadCoarseVolume(provider, { dtype: st.dtype ?? (meta.isFloat ? "float32" : meta.bitDepth === 16 ? "uint16" : undefined), ...this._brickFormat(), signal, onProgress });
+    // The server's own samples first (the scale of the histogram and the slice views); kiln's bricks if that does not work
     const baseUrl = this.views.client?.baseUrl;
     const build = baseUrl
       ? loadCoarseVolumeFromPlanes({ baseUrl, levels: meta.levels, fullDims: meta.dimensions, signal, onProgress })
@@ -95,6 +97,21 @@ export class Measure3D {
     return this._loading;
   }
 
+  /** How kiln stores the volume in its bricks right now: { f16, dataRange } (see brickDecoder). */
+  _brickFormat() {
+    const r = this.viewer?.renderer;
+    const range = r && Number.isFinite(r.floatMin) && Number.isFinite(r.floatMax) ? [r.floatMin, r.floatMax] : this.viewer?.metadata?.dataRange;
+    return { f16: (r?.texelScale ?? 1) !== 1, dataRange: range ? [Number(range[0]), Number(range[1])] : undefined };
+  }
+
+  /** A copy made of float bricks is stale once the renderer's data range moved: load it again. */
+  _coarseStale() {
+    const c = this.coarse;
+    if (c?.source !== "bricks" || !c.dataRange || !this.viewer?.metadata?.isFloat) return false;
+    const now = this._brickFormat().dataRange;
+    return !!now && (now[0] !== c.dataRange[0] || now[1] !== c.dataRange[1]);
+  }
+
   _local(e) {
     const r = this.host.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -104,7 +121,7 @@ export class Measure3D {
     const cam = this.viewer.camera;
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (!w || !h) return null;
-    return pixelRay(cam.getViewMatrix(), cam.getProjectionMatrix(w / h), w, h, x, y, cam.position ? Array.from(cam.position) : null);
+    return pixelRay(cam.getViewMatrix(), cam.getProjectionMatrix(w / h), w, h, x, y, cam.position ? Array.from(cam.position) : null, cam.projection === "orthographic");
   }
 
   /** The 3D point under pixel (x, y): { point, acc } (acc: accuracy in voxels, 0 = exact), or null. */
@@ -118,6 +135,7 @@ export class Measure3D {
       const hit = pickPlanes(ray, AXES.map((a) => st.paneGeom(a)), st.dims, size);
       return hit ? { point: hit.point, acc: 0 } : null;
     }
+    if (this._coarseStale()) { this.coarse = null; this._setStatus("The data range changed: preparing 3D picking again…"); }
     if (!this.coarse) { this.ensureCoarse(); return null; }
     const r = v.renderer;
     const hit = pickVolume(this.coarse, ray, size, st.dims, {
@@ -133,7 +151,7 @@ export class Measure3D {
       let min = Infinity, max = -Infinity, sum = 0, nonzero = 0;
       for (let i = 0; i < d.length; i += 7) { const q = d[i]; if (q < min) min = q; if (q > max) max = q; sum += q; if (q > 0) nonzero++; }
       Object.assign(trace, {
-        dtype: st.dtype, dataRange: v.metadata?.dataRange, mode: v.mode, isoValue: v.isoValue, window: [v.windowCenter, v.windowWidth], densityScale: r?.densityScale,
+        dtype: st.dtype, dataRange: v.metadata?.dataRange, coarseSource: this.coarse.source, brickFormat: this._brickFormat(), orthographic: v.camera?.projection === "orthographic", mode: v.mode, isoValue: v.isoValue, window: [v.windowCenter, v.windowWidth], densityScale: r?.densityScale,
         tfPoints: v.transferFunction?.getOpacityPoints?.(), clip: r?.clipMin ? [Array.from(r.clipMin), Array.from(r.clipMax)] : null,
         size: Array.from(size), ray, coarse: { dims: this.coarse.dims, lod: this.coarse.lod, min, max, mean: sum / Math.ceil(d.length / 7), nonzeroFraction: nonzero / Math.ceil(d.length / 7) },
         hit: hit && { point: hit.point, value: hit.value, t: hit.t },
@@ -152,14 +170,15 @@ export class Measure3D {
     const { x, y } = this._local(e);
     const st = this.views.state;
     // (the overlay redraws on the next frame: a ring of a measurement that was just deleted must not catch the press)
-    const live = this._handles().filter((h) => (h.id === null ? !!st.pending : st.measures.some((m) => m.id === h.id)));
+    const live = this._handles().filter((h) => (h.kind === "note" ? st.notes.some((n) => n.id === h.id) : h.id === null ? h.end < st.pendingPts.length : st.measures.some((m) => m.id === h.id)));
     const hit = hitHandle(live, x, y, HANDLE_PX);
     if (hit) { // take the point: the camera controls must not see this press
       e.stopImmediatePropagation();
       e.preventDefault();
       try { this.host.setPointerCapture(e.pointerId); } catch (_) { /* synthetic pointer */ }
-      this.views.state.selectMeasure(hit.id);
-      this._drag = { id: e.pointerId, mid: hit.id, end: hit.end, moved: false };
+      if (hit.kind === "note") st.selectNote(hit.id);
+      else if (hit.id !== null) st.selectMeasure(hit.id);
+      this._drag = { id: e.pointerId, kind: hit.kind ?? "measure", mid: hit.id, end: hit.end, moved: false, x, y };
       this.views.state.beginInteraction();
       return;
     }
@@ -169,6 +188,8 @@ export class Measure3D {
   _move(e) {
     if (e.pointerId === this._drag?.id) {
       e.stopImmediatePropagation();
+      const { x, y } = this._local(e);
+      if (!this._drag.moved && Math.hypot(x - this._drag.x, y - this._drag.y) <= CLICK_PX) return; // (a click on a point is not a drag)
       this._drag.moved = true;
       this._dragTo(e);
       return;
@@ -180,7 +201,7 @@ export class Measure3D {
     }
     // hovering with a first point set: preview the line to what is under the pointer
     const st = this.views.state;
-    if (!this.active || !st.pending || e.pointerType === "touch" || e.buttons) return;
+    if (!this.active || !st.pending || e.pointerType === "touch" || e.buttons || !(st.measureKind === "line" || st.measureKind === "angle" || st.measureKind === "path")) return;
     const now = performance.now();
     if (now - this._hoverAt < HOVER_MS) return;
     this._hoverAt = now;
@@ -190,9 +211,11 @@ export class Measure3D {
   }
 
   _dragTo(e) {
-    const st = this.views.state, v = this.viewer;
-    const m = this._drag.mid === null ? { [this._drag.end]: st.pending } : st.measures.find((q) => q.id === this._drag.mid);
-    const point = m?.[this._drag.end];
+    const st = this.views.state, v = this.viewer, d = this._drag;
+    let point;
+    if (d.kind === "note") point = st.notes.find((n) => n.id === d.mid)?.p;
+    else if (d.mid === null) point = st.pendingPts[d.end];
+    else { const m = st.measures.find((q) => q.id === d.mid); point = m && (m.pts ?? [m.a, m.b])[d.end]; }
     if (!point || !v) return;
     const { x, y } = this._local(e);
     const ray = this._ray(x, y);
@@ -201,8 +224,9 @@ export class Measure3D {
     const len = Math.hypot(...fwd) || 1;
     const next = ray && repositionAtDepth(point, ray, fwd.map((c) => c / len), st.dims, v.engine.config.normalizedSize);
     if (!next) return;
-    if (this._drag.mid === null) st.setPending(next, st.pendingAcc);
-    else st.movePoint(this._drag.mid, this._drag.end, next, 0);
+    if (d.kind === "note") st.moveNote(d.mid, next);
+    else if (d.mid === null) st.movePending(d.end, next, st.pendingAcc[d.end] ?? 0);
+    else st.movePoint(d.mid, d.end, next, 0);
   }
 
   _endDrag(e) {
@@ -214,16 +238,29 @@ export class Measure3D {
 
   _up(e) {
     this._pointers.delete(e.pointerId);
-    if (this._drag && e.pointerId === this._drag.id) { e.stopImmediatePropagation(); this._endDrag(e); return; }
+    if (this._drag && e.pointerId === this._drag.id) {
+      e.stopImmediatePropagation();
+      const d = this._drag, st = this.views.state;
+      this._endDrag(e);
+      if (!d.moved && d.mid === null && st.measureKind === "path" && d.end === st.pendingPts.length - 1 && st.pendingPts.length >= 2) { // a click on the last point ends the path
+        st.finishPath();
+        this.views.overlay3d?.setRubber(null);
+      }
+      return;
+    }
     const d = this._down;
     this._down = null;
     if (!d || d.id !== e.pointerId || d.moved || performance.now() - d.t > CLICK_MS || !this.active) return;
     this._place(d.x, d.y);
   }
 
-  /** A click at (x, y): the first point, or the second one that completes the measurement. */
+  /** A click at (x, y): the next point of the measurement, or a note. */
   _place(x, y) {
     const st = this.views.state;
+    if (st.measureKind === "rect" || st.measureKind === "ellipse" || st.measureKind === "polygon") {
+      this._setStatus("Regions of interest are drawn in a slice pane (their outline then shows here)");
+      return;
+    }
     const trace = {};
     const hit = this.pick(x, y, trace);
     if (!hit && trace.insideAtCamera) {
@@ -239,12 +276,13 @@ export class Measure3D {
       console.warn("[measure] the pick landed on the face of the volume's box, not on a structure:", JSON.parse(JSON.stringify(trace)));
       this._setStatus(`The point is on the box face: the data there (${+trace.startValue.toPrecision(3)}) already counts as visible with the current settings. Details are in the browser console ([measure])`);
     } else if (/^Nothing there/.test(this.status)) this._setStatus(this.readyText ?? ""); // the hint has done its job
-    if (st.pending) {
-      if (st.addMeasure(st.pending, hit.point, st.pendingAcc, hit.acc) === null) this._setStatus("At most 50 measurements: delete one first");
-      this.views.overlay3d?.setRubber(null);
-    } else {
-      st.setPending(hit.point, hit.acc);
+    if (st.measureKind === "note") {
+      if (st.addNote(hit.point) === null) this._setStatus("At most 20 notes: delete one first");
+      return;
     }
+    const r = st.placePoint(hit.point, hit.acc);
+    if (r.full) this._setStatus("Limit reached: delete or finish something first");
+    if (r.done) this.views.overlay3d?.setRubber(null);
   }
 
   _clearHover() { this.views.overlay3d?.setRubber(null); }

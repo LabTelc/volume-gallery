@@ -10,6 +10,7 @@
 // structure (approximate: the accuracy is that of the coarse level; refine the point in a slice pane).
 
 import { clamp, dot3, nearestInPolygon, planeToPixel } from "./geometry.js";
+import { decodeOne, encodeOne, liveText, measureValue, pointsOf } from "./measure-kinds.js";
 
 export const MAX_MEASURES = 50;
 const UNIT_METRES = { nanometer: 1e-9, micrometer: 1e-6, millimeter: 1e-3, centimeter: 1e-2, meter: 1 };
@@ -36,8 +37,8 @@ export function formatLength(value, unit = "micrometer") {
   return `${+v.toPrecision(Math.abs(v) >= 100 ? 4 : 3)} ${label}`;
 }
 
-/** "1.23 mm" for a measurement, given the spacing and unit of the volume. */
-export const measureLabel = (m, spacing, unit) => formatLength(distance(m.a, m.b, spacing), unit);
+/** "1.23 mm" for a distance, "37.5\u00b0" for an angle, the length along it for a path: what a measurement shows. */
+export const measureLabel = (m, spacing, unit) => measureValue(m, spacing, unit, formatLength).text;
 
 /** The three components of the vector a -> b in physical units. */
 export const deltas = (a, b, spacing) => ({ x: (b.x - a.x) * spacing.x, y: (b.y - a.y) * spacing.y, z: (b.z - a.z) * spacing.z });
@@ -63,30 +64,35 @@ export const roundPoint = (p) => ({ x: Math.round(p.x * 100) / 100, y: Math.roun
 
 // ------------------------------------------------------------------------------------ URL form
 
-/** "x,y,z,x,y,z;x,y,z,x,y,z": measurements as text (labels are not kept). */
+/** "x,y,z,x,y,z;a:x,y,z,...": measurements as text (labels are not kept). A line is just its two points, as before. */
 export function encodeMeasures(list) {
-  return list.slice(0, MAX_MEASURES).map((m) => [m.a.x, m.a.y, m.a.z, m.b.x, m.b.y, m.b.z].map((v) => +v.toFixed(2)).join(",")).join(";");
+  return list.slice(0, MAX_MEASURES).map(encodeOne).join(";");
 }
 
-/** The measurements in a text made by encodeMeasures; anything malformed or out of the volume is dropped. */
+/** The measurements in a text made by encodeMeasures, as { kind, pts, a, b }; anything malformed or out of the volume is dropped. */
 export function decodeMeasures(text, dims) {
   const out = [];
   if (typeof text !== "string" || text.length > 20000) return out;
   for (const part of text.split(";").slice(0, MAX_MEASURES)) {
-    const n = part.split(",").map(Number);
-    if (n.length !== 6 || !n.every(Number.isFinite)) continue;
-    const a = { x: n[0], y: n[1], z: n[2] }, b = { x: n[3], y: n[4], z: n[5] };
-    if (![a, b].every((p) => p.x >= 0 && p.x <= dims.x && p.y >= 0 && p.y <= dims.y && p.z >= 0 && p.z <= dims.z)) continue;
-    out.push({ a, b });
+    const m = decodeOne(part, dims);
+    if (m) out.push({ ...m, a: m.pts[0], b: m.pts[m.pts.length - 1] });
   }
   return out;
 }
 
-/** The measurements as CSV text (header included): point coordinates in voxels, the distance in the volume's unit and in voxels. */
+/**
+ * The measurements as CSV text (header included): the kind, the value (a length in the volume's unit, or an angle in
+ * degrees), the length in voxels (lines and paths), and the points in voxel coordinates ("x y z" separated by ";").
+ */
 export function measuresCsv(list, spacing, unit) {
-  const rows = [["id", "label", "ax", "ay", "az", "bx", "by", "bz", `distance (${unit ?? "micrometer"})`, "distance (voxels)"]];
+  const rows = [["id", "label", "kind", "value", "unit", "length (voxels)", "points"]];
   for (const m of list) {
-    rows.push([m.id, `"${String(m.label ?? "").replace(/"/g, '""')}"`, m.a.x, m.a.y, m.a.z, m.b.x, m.b.y, m.b.z, +distance(m.a, m.b, spacing).toPrecision(6), +voxelDistance(m.a, m.b).toPrecision(6)]);
+    const pts = pointsOf(m);
+    const v = measureValue(m, spacing, unit, formatLength);
+    const kind = v.kind;
+    let voxels = "";
+    if (kind !== "angle") voxels = +pts.slice(1).reduce((sum, p, i) => sum + voxelDistance(pts[i], p), 0).toPrecision(6);
+    rows.push([m.id, `"${String(m.label ?? "").replace(/"/g, '""')}"`, kind, v.value === null ? "" : +v.value.toPrecision(6), kind === "angle" ? "degrees" : unit ?? "micrometer", voxels, `"${pts.map((p) => `${p.x} ${p.y} ${p.z}`).join("; ")}"`]);
   }
   return rows.map((r) => r.join(",")).join("\n");
 }
@@ -96,17 +102,18 @@ export function measuresCsv(list, spacing, unit) {
 const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
 const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-function labelSvg(x, y, text, color) {
-  return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-family="${MONO}" font-size="12" fill="${color}" stroke="#000" stroke-opacity="0.8" stroke-width="3.5" paint-order="stroke" text-anchor="middle">${esc(text)}</text>`;
+export function labelSvg(x, y, text, color, anchor = "middle") {
+  return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-family="${MONO}" font-size="12" fill="${color}" stroke="#000" stroke-opacity="0.8" stroke-width="3.5" paint-order="stroke" text-anchor="${anchor}">${esc(text)}</text>`;
 }
 
 /**
- * SVG of the measurements in a slice pane (`geom`: its PaneGeometry; `view`: the absolute view, see absView). `measures` is the state's list; the point being placed (`pending`) and the
- * live line to the pointer (`rubber`, a point) are drawn too. Endpoints on this slice are solid; a measurement
- * with only one end on the slice shows the projected line dashed. Returns { svg, handles } where handles are
- * the draggable endpoints on this slice: [{ id, end: "a"|"b", x, y }] in pane pixels (id null for the pending point).
+ * SVG of the measurements in a slice pane (`geom`: its PaneGeometry; `view`: the absolute view, see absView). `measures` is the state's list.
+ * The points of the measurement being made (`pending`: an array of points, `pendingKind`: its kind) and the live line to the
+ * pointer (`rubber`, a point) are drawn too. A point on this slice is solid; a segment with an end on another slice is
+ * dashed. An angle has an arc at its vertex. Returns { svg, handles } where handles are the draggable points on this slice:
+ * [{ id, end, x, y }] in pane pixels (`end` is the index of the point; id null for the points being placed).
  */
-export function paneMeasureSvg({ geom, measures, pending = null, rubber = null, selected = null, spacing, unit, width, height, view, ppv, flip }) {
+export function paneMeasureSvg({ geom, measures, pending = [], pendingKind = "line", rubber = null, selected = null, spacing, unit, width, height, view, ppv, flip }) {
   const parts = [];
   const handles = [];
   const px = (p) => {
@@ -123,27 +130,50 @@ export function paneMeasureSvg({ geom, measures, pending = null, rubber = null, 
     const dash = dashed ? ` stroke-dasharray="6 5"` : "";
     parts.push(`<line ${common} stroke="#000" stroke-opacity="0.7" stroke-width="${sel ? 4.5 : 3.5}"${dash}/>`, `<line ${common} stroke="${color}" stroke-width="${sel ? 2.2 : 1.5}"${dash}/>`);
   };
+  // The arc that marks an angle: a short arc about the vertex v, from the direction of a to that of b (the smaller way round)
+  const arc = (a, v, b, color) => {
+    const la = Math.hypot(a.x - v.x, a.y - v.y), lb = Math.hypot(b.x - v.x, b.y - v.y);
+    if (la < 12 || lb < 12) return;
+    const r = Math.min(26, 0.45 * Math.min(la, lb));
+    const ta = Math.atan2(a.y - v.y, a.x - v.x), tb = Math.atan2(b.y - v.y, b.x - v.x);
+    let d = tb - ta;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d <= -Math.PI) d += 2 * Math.PI;
+    const p = (t) => `${(v.x + r * Math.cos(t)).toFixed(1)},${(v.y + r * Math.sin(t)).toFixed(1)}`;
+    const path = `M${p(ta)}A${r.toFixed(1)},${r.toFixed(1)} 0 0 ${d > 0 ? 1 : 0} ${p(tb)}`;
+    parts.push(`<path d="${path}" fill="none" stroke="#000" stroke-opacity="0.7" stroke-width="3.5"/>`, `<path d="${path}" fill="none" stroke="${color}" stroke-width="1.5"/>`);
+  };
   for (const m of measures) {
-    const aOn = onSlice(geom, m.a), bOn = onSlice(geom, m.b);
-    if (!aOn && !bOn) continue;
+    const pts = pointsOf(m);
+    const on = pts.map((p) => onSlice(geom, p));
+    if (!on.some(Boolean)) continue;
     const sel = m.id === selected;
     const color = sel ? "#ffd84a" : "#47e0c6";
-    const pa = px(m.a), pb = px(m.b);
-    line(pa, pb, color, !(aOn && bOn), sel);
-    if (aOn) handle(pa, color, m.id, "a", sel);
-    if (bOn) handle(pb, color, m.id, "b", sel);
-    const len = measureLabel(m, spacing, unit);
-    const out = aOn && bOn ? "" : " \u2197"; // an end is on another slice
-    parts.push(labelSvg((pa.x + pb.x) / 2, (pa.y + pb.y) / 2 - 8, `${len}${out}`, color));
+    const pp = pts.map(px);
+    for (let i = 1; i < pp.length; i++) line(pp[i - 1], pp[i], color, !(on[i - 1] && on[i]), sel);
+    if (m.kind === "angle" && pp.length === 3 && on.every(Boolean)) arc(pp[0], pp[1], pp[2], color);
+    pp.forEach((pt, i) => { if (on[i]) handle(pt, color, m.id, i, sel); });
+    const out = on.every(Boolean) ? "" : " ↗"; // a point is on another slice
+    const text = `${measureLabel(m, spacing, unit)}${out}`;
+    if (m.kind === "angle" && pp.length === 3) parts.push(labelSvg(pp[1].x, pp[1].y - 14, text, color));
+    else { // the middle segment
+      const k = Math.floor((pp.length - 1) / 2);
+      parts.push(labelSvg((pp[k].x + pp[k + 1].x) / 2, (pp[k].y + pp[k + 1].y) / 2 - 8, text, color));
+    }
   }
-  if (pending) {
-    const on = onSlice(geom, pending);
-    const pp = px(pending);
-    if (on) handle(pp, "#ffd84a", null, "a", true);
-    if (rubber) {
-      const pr = px(rubber);
-      line(pp, pr, "#ffd84a", true, false);
-      parts.push(labelSvg((pp.x + pr.x) / 2, (pp.y + pr.y) / 2 - 8, formatLength(distance(pending, rubber, spacing), unit), "#ffd84a"));
+  const pend = Array.isArray(pending) ? pending : pending ? [pending] : [];
+  if (pend.length) {
+    const yellow = "#ffd84a";
+    const chain = rubber ? [...pend, rubber] : pend;
+    const pc = chain.map(px);
+    for (let i = 1; i < pc.length; i++) line(pc[i - 1], pc[i], yellow, true, false);
+    pend.forEach((p, i) => { if (onSlice(geom, p)) handle(pc[i], yellow, null, i, true); });
+    if (pendingKind === "angle" && pc.length === 3) arc(pc[0], pc[1], pc[2], yellow);
+    const text = liveText(pendingKind, chain, spacing, unit, formatLength);
+    if (rubber && text) {
+      const k = pendingKind === "angle" && pc.length === 3 ? null : pc.length - 2;
+      if (k === null) parts.push(labelSvg(pc[1].x, pc[1].y - 14, text, yellow));
+      else parts.push(labelSvg((pc[k].x + pc[k + 1].x) / 2, (pc[k].y + pc[k + 1].y) / 2 - 8, text, yellow));
     }
   }
   return { svg: parts.join(""), handles };
@@ -195,16 +225,19 @@ const norm3 = (v) => { const l = Math.hypot(...v); return l > 0 ? v.map((x) => x
 /**
  * The ray through pixel (px, py) of a width x height viewport (origin top-left), from the camera's view and
  * projection matrices (column-major, as kiln's camera gives them). `origin` is the camera position when known.
+ * As the ray march does (shaders/index.ts): a perspective ray starts at the camera, an orthographic one (`orthographic`
+ * true) on its own pixel's unprojection of NDC z = -1, since all its rays are parallel and the camera position would
+ * put every pixel's ray through the middle of the view.
  * Returns { origin, dir } in world space, dir a unit vector, or null.
  */
-export function pixelRay(view, proj, width, height, px, py, origin = null) {
+export function pixelRay(view, proj, width, height, px, py, origin = null, orthographic = false) {
   const vp = multiply(proj, view);
   const inv = invert4(vp);
   if (!inv) return null;
   const ndc = [(px / width) * 2 - 1, 1 - (py / height) * 2];
   const at = (z) => { const w = mulVec(inv, [ndc[0], ndc[1], z, 1]); return [w[0] / w[3], w[1] / w[3], w[2] / w[3]]; };
   const near = at(0.2), far = at(0.8);
-  const o = origin ?? near;
+  const o = orthographic ? at(-1) : origin ?? near;
   return { origin: o, dir: norm3([far[0] - near[0], far[1] - near[1], far[2] - near[2]]) };
 }
 
@@ -277,18 +310,27 @@ export function halfToFloat(bits) {
   return halfCache[bits];
 }
 
+/** kiln's UINT16_FLOAT16_OFFSET (utils/float16.ts): uint16 data on an r16float atlas is stored as float16(value - this). */
+export const UINT16_FLOAT16_OFFSET = 2048;
+
 /**
  * How a stored voxel becomes the density 0..1 the renderer works with, by the kind of brick it comes in:
  *  - Uint8Array (r8unorm): /255;
- *  - Uint16Array of 16-bit integer data (r16unorm): a fraction of 65535, NOT float16 bits;
+ *  - Uint16Array of 16-bit integer data on r16unorm: a fraction of 65535;
+ *  - Uint16Array of 16-bit integer data on r16float (`f16`: the GPU has no texture-formats-tier1, kiln's
+ *    renderer.texelScale is then 65535): float16 bits of value - UINT16_FLOAT16_OFFSET, so (half + offset) / 65535.
+ *    Read as a fraction of 65535 instead, 0 (the air) comes out as 0.9 and every face of the box looks solid;
  *  - Uint16Array of float data (r16float: float16 bits) and Float32Array: the value, which the renderer scales to 0..1 over
- *    the data range ((v - floatMin) / (floatMax - floatMin)), so this does too: `dataRange` is the viewer's metadata.dataRange.
+ *    the data range ((v - floatMin) / (floatMax - floatMin)), so this does too: `dataRange` is the renderer's floatMin/floatMax.
  * @param {ArrayBufferView} src  a brick's data
- * @param {{dtype?: string, dataRange?: number[]}} [o]  the volume's data type (as in volume.json) and range
+ * @param {{dtype?: string, dataRange?: number[], f16?: boolean}} [o]  the volume's data type (as in volume.json), range, and
+ *   whether 16-bit integer data is stored as float16
  */
-export function brickDecoder(src, { dtype, dataRange } = {}) {
+export function brickDecoder(src, { dtype, dataRange, f16 = false } = {}) {
   if (src instanceof Uint8Array) return (v) => v / 255;
-  if (src instanceof Uint16Array && dtype === "uint16") return (v) => v / 65535;
+  if (src instanceof Uint16Array && dtype === "uint16") {
+    return f16 ? (v) => clamp((halfToFloat(v) + UINT16_FLOAT16_OFFSET) / 65535, 0, 1) : (v) => v / 65535;
+  }
   const lo = Number(dataRange?.[0]), hi = Number(dataRange?.[1]);
   const scale = hi > lo ? (v) => clamp((v - lo) / (hi - lo), 0, 1) : (v) => v;
   return src instanceof Uint16Array ? (v) => scale(halfToFloat(v)) : scale;
@@ -335,10 +377,11 @@ export function chooseLevel(levels, maxVoxels) {
  * Builds a CoarseVolume from a kiln DataProvider: loads every brick of one coarse level (a few dozen bricks, about
  * as much data as a small image) and copies their cores into one array.
  * @param {object} provider  kiln's DataProvider (getMetadata, loadBrick)
- * @param {{maxVoxels?: number, signal?: AbortSignal, onProgress?: (done: number, total: number) => void, concurrency?: number, dtype?: string, dataRange?: number[]}} [o]
- *   dtype / dataRange: the volume's data type and, for float data, the range the viewer derived (see brickDecoder)
+ * @param {{maxVoxels?: number, signal?: AbortSignal, onProgress?: (done: number, total: number) => void, concurrency?: number, dtype?: string, dataRange?: number[], f16?: boolean}} [o]
+ *   dtype / dataRange / f16: the volume's data type, for float data the range the renderer uses, and whether 16-bit
+ *   integer data is stored as float16 (see brickDecoder)
  */
-export async function loadCoarseVolume(provider, { maxVoxels = 8_000_000, signal, onProgress, concurrency = 4, dtype, dataRange } = {}) {
+export async function loadCoarseVolume(provider, { maxVoxels = 8_000_000, signal, onProgress, concurrency = 4, dtype, dataRange, f16 = false } = {}) {
   const meta = provider.getMetadata();
   const level = chooseLevel(meta.levels, maxVoxels);
   const [X, Y, Z] = level.dimensions;
@@ -356,7 +399,7 @@ export async function loadCoarseVolume(provider, { maxVoxels = 8_000_000, signal
       const res = await provider.loadBrick(level.lod, bx, by, bz, 0, signal);
       if (res?.data) {
         const src = res.data;
-        const toFloat = brickDecoder(src, { dtype, dataRange });
+        const toFloat = brickDecoder(src, { dtype, dataRange, f16 });
         seen.types.add(src.constructor.name);
         seen.lengths.add(src.length);
         const x0 = bx * B, y0 = by * B, z0 = bz * B;
@@ -372,7 +415,8 @@ export async function loadCoarseVolume(provider, { maxVoxels = 8_000_000, signal
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, worker));
   const full = meta.dimensions;
-  return new CoarseVolume({ dims: { x: X, y: Y, z: Z }, data, lod: level.lod, factor: { x: full[0] / X, y: full[1] / Y, z: full[2] / Z } });
+  const vol = new CoarseVolume({ dims: { x: X, y: Y, z: Z }, data, lod: level.lod, factor: { x: full[0] / X, y: full[1] / Y, z: full[2] / Z } });
+  return Object.assign(vol, { source: "bricks", dataRange: dataRange ? [Number(dataRange[0]), Number(dataRange[1])] : null, f16 });
 }
 
 const PLANE_KINDS = { uint8: [Uint8Array, 255], uint16: [Uint16Array, 65535] }; // dtype -> [array type, the value that is 1]
@@ -414,7 +458,7 @@ export async function loadCoarseVolumeFromPlanes({ baseUrl, levels, fullDims, ma
     }
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, Z) }, worker));
-  return new CoarseVolume({ dims: { x: X, y: Y, z: Z }, data, lod: level.lod, factor: { x: fullDims[0] / X, y: fullDims[1] / Y, z: fullDims[2] / Z } });
+  return Object.assign(new CoarseVolume({ dims: { x: X, y: Y, z: Z }, data, lod: level.lod, factor: { x: fullDims[0] / X, y: fullDims[1] / Y, z: fullDims[2] / Z } }), { source: "planes" });
 }
 
 const interp = (points, x) => {
@@ -431,6 +475,28 @@ const interp = (points, x) => {
 export function opacityCurve(value, { windowCenter = 0.5, windowWidth = 1, points }) {
   const x = clamp((value - (windowCenter - windowWidth / 2)) / Math.max(windowWidth, 1e-6), 0, 1);
   return points?.length ? interp([...points].sort((a, b) => a.x - b.x), x) : x;
+}
+
+const TF_SIZE = 256; // kiln's TransferFunction texture: 256 texels of rgba8unorm
+
+/**
+ * The opacity the renderer reads at a windowed value: kiln writes floor(curve(i / 255) * 255) / 255 into texel i of a
+ * 256-texel texture (TransferFunction.updateTexture) and the shader samples it with linear filtering. Opacities under
+ * 1/255 are 0 there: a faint ramp that the curve itself would count can be invisible on screen.
+ * Returns a function windowed (0..1) -> opacity.
+ */
+export function tfOpacitySampler(points) {
+  const pts = points?.length ? [...points].sort((a, b) => a.x - b.x) : null;
+  const table = new Float32Array(TF_SIZE);
+  for (let i = 0; i < TF_SIZE; i++) {
+    const t = i / (TF_SIZE - 1);
+    table[i] = Math.floor(clamp(pts ? interp(pts, t) : t, 0, 1) * 255) / 255;
+  }
+  return (w) => {
+    const u = clamp(w * TF_SIZE - 0.5, 0, TF_SIZE - 1); // texel centres at (i + 0.5) / 256, clamped at the ends
+    const i = Math.floor(u), f = u - i;
+    return i >= TF_SIZE - 1 ? table[TF_SIZE - 1] : table[i] * (1 - f) + table[i + 1] * f;
+  };
 }
 
 // Volume rendering as kiln-render does it (src/shaders/dvr.wgsl, rayMarchDVR): front to back, every sample adds
@@ -478,7 +544,7 @@ export function pickVolume(vol, ray, size, dims, { mode = "dvr", isoValue = 0.5,
     return vol.sample(n[0], n[1], n[2]);
   };
   // The window, as the shaders apply it (applyWindow): the value of the data as shown, 0..1
-  const win = (v) => clamp((v - ((tf.windowCenter ?? 0.5) - (tf.windowWidth ?? 1) / 2)) / Math.max(tf.windowWidth ?? 1, 1e-6), 0, 1);
+  const win = (v) => clamp((v - ((tf.windowCenter ?? 0.5) - (tf.windowWidth ?? 1) / 2)) / Math.max(tf.windowWidth ?? 1, 0.001), 0, 1); // (as applyWindow)
   const result = (t, value) => {
     const n = at(t);
     return { point: roundPoint({ x: n[0] * dims.x, y: n[1] * dims.y, z: n[2] * dims.z }), value, accuracy: vol.accuracy, t };
@@ -495,9 +561,11 @@ export function pickVolume(vol, ray, size, dims, { mode = "dvr", isoValue = 0.5,
     const perLength = Math.max(tf.densityScale ?? 1, 0) * Math.max(dims.x, dims.y, dims.z) / 2; // 1 / (world length that lets 1/e through)
     const gradOpacity = tf.gradientOpacity ?? 0;
     const edgeGain = EDGE_GAIN / Math.max(tf.windowWidth ?? 1, 0.001);
+    const tfOpacity = tfOpacitySampler(tf.points);
     const opacityAt = (t, v) => {
-      if ((v - ((tf.windowCenter ?? 0.5) - (tf.windowWidth ?? 1) / 2)) / Math.max(tf.windowWidth ?? 1, 1e-6) <= 0.01) return 0; // dvr.wgsl: windowed > 0.01
-      let o = opacityCurve(v, tf);
+      const w = win(v);
+      if (w <= 0.01) return 0; // dvr.wgsl: windowed > 0.01
+      let o = tfOpacity(w);
       if (gradOpacity > 0 && o > 0) {
         // (central differences, the edge voxels held at the border: the box face is not an edge of the data)
         const n = at(t), e = [1 / vol.dims.x, 1 / vol.dims.y, 1 / vol.dims.z], f = vol.factor;

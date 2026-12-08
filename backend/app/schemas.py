@@ -494,6 +494,10 @@ class BookmarkOptions(BaseModel):
         return v
 
 
+ANNOTATION_PARAMS = ("meas", "roi", "notes")  # the slice views' parameters that hold what a person drew or wrote (see frontend/js/slice/cursor.js)
+ANNOTATION_PARAM_LIMIT = 20000
+
+
 class BookmarkSpec(BaseModel):
     options: BookmarkOptions
     pose: Optional[PoseSpec] = None                  # the camera as a pose: what a path uses as a keyframe
@@ -504,7 +508,9 @@ class BookmarkSpec(BaseModel):
     @field_validator("slices")
     @classmethod
     def _slices_small(cls, v):
-        if v is not None and (len(v) > 20 or any(len(k) > 20 or len(x) > 4000 for k, x in v.items())):
+        # The measurements, regions of interest and pinned notes of the slice views travel in the same dict; they may be longer
+        # than the other parameters (20 notes of 140 characters, percent-encoded, are about 17000 characters).
+        if v is not None and (len(v) > 20 or any(len(k) > 20 or len(x) > (ANNOTATION_PARAM_LIMIT if k in ANNOTATION_PARAMS else 4000) for k, x in v.items())):
             raise ValueError("slice parameters too large")
         return v
 
