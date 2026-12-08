@@ -10,6 +10,8 @@ if (role !== "editor" && role !== "admin") window.location.href = "/index.html";
 const params = new URLSearchParams(window.location.search);
 const kind = params.get("kind") || "volume"; // "project" | "volume" | "mesh" | "pointcloud"
 const itemId = params.get("id");
+// An item id is a number: anything else in ?id= is a bad (or crafted) link, and goes no further than this
+if (!/^[1-9][0-9]{0,15}$/.test(itemId ?? "")) window.location.replace("/index.html");
 
 // Dispatch table so the rest of this page can stay kind-agnostic.
 const KIND = {
@@ -373,7 +375,11 @@ async function load() {
 
   if (item.has_thumbnail) {
     api.thumbnailUrl(kind, itemId).then((url) => {
-      if (url) document.getElementById("thumb-preview").innerHTML = `<img src="${url}" alt="" />`;
+      if (!url) return;
+      const img = document.createElement("img"); // (DOM, not HTML: the URL holds the item's id from the address bar)
+      img.src = url;
+      img.alt = "";
+      document.getElementById("thumb-preview").replaceChildren(img);
     });
   }
   document.getElementById("thumb-upload-btn").addEventListener("click", async () => {

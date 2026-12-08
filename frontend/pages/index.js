@@ -499,7 +499,10 @@ function loadThumbnails(listEl) {
     const url = await api.thumbnailUrl(kind, id);
     if (!url) return;
     thumbCache.set(key, url);
-    el.innerHTML = `<img src="${url}" alt="" />`;
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = "";
+    el.replaceChildren(img);
   });
 }
 

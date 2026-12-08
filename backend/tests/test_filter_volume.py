@@ -482,3 +482,25 @@ class TestWhatCopiesTake:
         assert db.get(Volume, ids["pinned"]) is not None and db.get(Volume, ids["editor"]) is not None
         events = [e for e in db.exec(select(AuditEvent)).all() if e.action == "volume.expire"]
         assert len(events) == 1 and events[0].target_id == ids["old"]
+
+
+def test_volume_json_file_names_cannot_leave_the_volume_folder(tmp_path):
+    """binFile / indexFile in volume.json are data: one pointing outside the volume's folder is refused, and a level is an int."""
+    from app.helpers.slices import SliceError, VolumeSlicesKiln, file_in
+
+    root = tmp_path / "vol"
+    root.mkdir()
+    (tmp_path / "outside.bin").write_bytes(b"x")
+    assert file_in(root, "lod0.bin") == (root / "lod0.bin").absolute()
+    assert file_in(root, "sub/lod0.bin") == (root / "sub" / "lod0.bin").absolute()
+    for bad in ("../outside.bin", "..", "", str(tmp_path / "outside.bin")):
+        with pytest.raises(SliceError):
+            file_in(root, bad)
+
+    level = {"lod": 0, "dimensions": [4, 4, 4], "bricks": [1, 1, 1], "binFile": "../outside.bin", "indexFile": "lod0_index.json"}
+    (root / "volume.json").write_text(json.dumps({"brickSize": 64, "format": "uint8", "levels": [level]}), encoding="utf-8")
+    with pytest.raises(SliceError, match="Invalid file name"):
+        VolumeSlicesKiln(root, 0)
+    for bad_level in ("0", 0.0, True, "../x"):
+        with pytest.raises(SliceError, match="integer"):
+            VolumeSlicesKiln(root, bad_level)

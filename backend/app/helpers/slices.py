@@ -76,6 +76,16 @@ class SliceError(Exception):
         self.status = status
 
 
+def file_in(root, name) -> Path:
+    """`root / name`, refused unless it stays inside `root`. File names in volume.json (binFile, indexFile) are data:
+    one like "../../x" must not reach a file outside the volume's folder (and a level is an int, nothing else)."""
+    base = os.path.abspath(os.path.normpath(os.fspath(root)))
+    full = os.path.abspath(os.path.normpath(os.path.join(base, os.fspath(name))))
+    if not full.startswith(base + os.sep):
+        raise SliceError(f"Invalid file name in the volume's metadata: {name!r}")
+    return Path(full)
+
+
 # --------------------------------------------------------------------------- cache
 
 
@@ -229,6 +239,9 @@ class VolumeSlicesKiln:
     """
 
     def __init__(self, dataset_root: Path, level: int = 0, cache: Optional[SlabCache] = None):
+        if isinstance(level, bool) or not isinstance(level, (int, np.integer)):
+            raise SliceError(f"Level must be an integer, not {type(level).__name__}")
+        level = int(level)
         self.root = Path(dataset_root)
         self.level = level
         self._cache = cache
@@ -290,11 +303,11 @@ class VolumeSlicesKiln:
         self.block_shape = (16, 16, 16)
         self.unit = vol_meta.get("unit", None)
 
-        index_file = self.root / lvl_meta.get("indexFile", f"lod{level}_index.json")
-        self.bin_file = self.root / lvl_meta.get("binFile", f"lod{level}.bin")
-        npy_index_file = self.root / f"lod{level}_index.npy"
-        npy_zindex_file = self.root / f"lod{level}_zindex.npy"
-        npy_subindex_file = self.root / f"lod{level}_subindex.npy"
+        index_file = file_in(self.root, lvl_meta.get("indexFile") or f"lod{level}_index.json")
+        self.bin_file = file_in(self.root, lvl_meta.get("binFile") or f"lod{level}.bin")
+        npy_index_file = file_in(self.root, f"lod{level}_index.npy")
+        npy_zindex_file = file_in(self.root, f"lod{level}_zindex.npy")
+        npy_subindex_file = file_in(self.root, f"lod{level}_subindex.npy")
 
         if not self.bin_file.exists() or (not npy_index_file.exists() and not index_file.exists()):
             raise SliceError(f"Missing shard binary or index file for level {level}", 404)

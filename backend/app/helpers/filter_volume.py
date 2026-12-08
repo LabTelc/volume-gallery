@@ -24,7 +24,7 @@ from typing import Callable, Dict, List, Optional
 import numpy as np
 
 from . import slice_filters as sf
-from .slices import SliceError, VolumeSlicesKiln
+from .slices import SliceError, VolumeSlicesKiln, file_in
 from .tiff_export import _levels, level_spacing, read_meta
 from .volume import decompose_tiff_stack
 
@@ -56,8 +56,8 @@ def plan_levels(vol_dir: Path, meta: Optional[dict] = None, size_factor: float =
     for lv in levels:
         name = lv.get("binFile") or f"lod{lv['lod']}.bin"
         try:
-            stored.append(os.stat(Path(vol_dir) / name).st_size)
-        except OSError:
+            stored.append(os.stat(file_in(vol_dir, name)).st_size)
+        except (OSError, SliceError):
             stored.append(0)
     out = []
     for i, lv in enumerate(levels):

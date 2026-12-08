@@ -490,17 +490,17 @@ export const api = {
     uploadThumbnail(kind, id, file) {
         const fd = new FormData();
         fd.append("thumbnail_file", file);
-        return request(`/api/${ASSET_API[kind]}/${id}/thumbnail`, {method: "POST", body: fd});
+        return request(`/api/${ASSET_API[kind]}/${encodeURIComponent(id)}/thumbnail`, {method: "POST", body: fd});
     },
     deleteThumbnail(kind, id) {
-        return request(`/api/${ASSET_API[kind]}/${id}/thumbnail`, {method: "DELETE"});
+        return request(`/api/${ASSET_API[kind]}/${encodeURIComponent(id)}/thumbnail`, {method: "DELETE"});
     },
     // The URL of a thumbnail for an <img>: the browser sends the session cookie itself. Only a guest (bearer header,
     // which an <img> cannot send) gets the image fetched and handed out as a blob: URL; null when it cannot be read.
     async thumbnailUrl(kind, id) {
-        if (!isGuestSession()) return `/api/${ASSET_API[kind]}/${id}/thumbnail`;
+        if (!isGuestSession()) return `/api/${ASSET_API[kind]}/${encodeURIComponent(id)}/thumbnail`;
         try {
-            const res = await request(`/api/${ASSET_API[kind]}/${id}/thumbnail`);
+            const res = await request(`/api/${ASSET_API[kind]}/${encodeURIComponent(id)}/thumbnail`);
             return URL.createObjectURL(await res.blob());
         } catch (_) {
             return null;
