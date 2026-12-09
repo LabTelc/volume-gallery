@@ -33,6 +33,10 @@ const STYLE = `
 .roi-depth input { width: 4.5em; background: var(--panel-raised, #222); color: inherit; border: 1px solid var(--line, #333); border-radius: var(--radius, 4px); padding: 2px 4px; font: inherit; }
 .measure-row.note input[type="text"] { flex: 1; min-width: 0; background: transparent; color: inherit; border: 0; padding: 4px 6px; font: inherit; }
 .measure-row.note input[type="text"]:focus { outline: 1px solid #7ac7ff; }
+.measure-row button.measure-eye { display: flex; align-items: center; opacity: .75; }
+.measure-row button.measure-eye:hover { opacity: 1; }
+.measure-row.is-hidden { border-style: dashed; }
+.measure-row.is-hidden .measure-main, .measure-row.is-hidden input[type="text"], .measure-row.is-hidden .roi-stats { opacity: .45; }
 `;
 
 export function ensureMeasureStyles() {
@@ -60,6 +64,13 @@ function newSection(panelBody) {
   };
   return { section, header };
 }
+
+// The eye in a row of the list: shows or hides that one measurement, region or note in the panes and the 3D view
+const EYE_OPEN = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`;
+const EYE_SHUT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19c-6.4 0-10-7-10-7a18.4 18.4 0 0 1 5.1-5.9M9.9 5.2A9.6 9.6 0 0 1 12 5c6.4 0 10 7 10 7a18.5 18.5 0 0 1-2.2 3.2M14.1 14.1a3 3 0 1 1-4.2-4.2M2 2l20 20"/></svg>`;
+const eyeButton = (item, what) => `<button type="button" class="measure-eye" data-act="vis" aria-pressed="${item.hidden ? "false" : "true"}"
+  title="${item.hidden ? `Show this ${what}` : `Hide this ${what}`} in the slice panes and the 3D view" aria-label="${item.hidden ? "Show" : "Hide"} ${what}">${item.hidden ? EYE_SHUT : EYE_OPEN}</button>`;
+const hiddenClass = (item) => (item.hidden ? " is-hidden" : "");
 
 const toggleRow = (role, label, checked, title) => `
   <label class="ctl-toggle-row" title="${esc(title)}">
@@ -165,8 +176,9 @@ export function mountMeasureControls(panelBody, { views, onEnable }) {
       const tip = m.kind === "angle" ? "Angle at the middle point" : `Δx ${formatLength(Math.abs(d.x), unit())}, Δy ${formatLength(Math.abs(d.y), unit())}, Δz ${formatLength(Math.abs(d.z), unit())}`;
       const acc = m.acc ? ` · ±${+m.acc.toPrecision(2)} voxels` : "";
       const sub = m.kind === "angle" ? `${m.label} · angle` : m.kind === "path" ? `${m.label} · path, ${pts.length - 1} segments · ${+pathLength(pts, iso).toPrecision(4)} voxels${acc}` : `${m.label} · ${+pathLength(pts, iso).toPrecision(4)} voxels${acc}`;
-      return `<div class="measure-row ${m.id === st.measureSel ? "sel" : ""}" data-id="${m.id}">
+      return `<div class="measure-row ${m.id === st.measureSel ? "sel" : ""}${hiddenClass(m)}" data-id="${m.id}">
         <button type="button" class="measure-main" data-act="select" title="${esc(tip)}"><span class="measure-d">${esc(measureLabel(m, st.spacing, unit()))}</span><span class="measure-sub">${esc(sub)}</span></button>
+        ${eyeButton(m, "measurement")}
         <button type="button" data-act="goto" title="Move the slice cursor to the ${m.kind === "angle" ? "vertex" : "first point"}">⌖</button>
         <button type="button" data-act="del" title="Delete this measurement">✕</button></div>`;
     });
@@ -197,8 +209,9 @@ export function mountMeasureControls(panelBody, { views, onEnable }) {
     const rows = st.rois.map((r) => {
       const e = st.roiStats.get(r.id)?.stats;
       const head = e ? `${formatPower(e.area, unit(), 2)} · mean ${formatValue(e.mean)}` : "…";
-      return `<div class="measure-row roi ${r.id === st.roiSel ? "sel" : ""}" data-id="${r.id}">
+      return `<div class="measure-row roi ${r.id === st.roiSel ? "sel" : ""}${hiddenClass(r)}" data-id="${r.id}">
         <button type="button" class="measure-main" data-act="select"><span class="measure-d">${esc(head)}</span><span class="measure-sub">${esc(r.label)} · ${r.axis.toUpperCase()} slice ${roiIndex(r) + 1}${r.depth > 1 ? ` ± ${Math.floor(r.depth / 2)}` : ""}</span></button>
+        ${eyeButton(r, "region")}
         <button type="button" data-act="goto" title="Go to this slice">⌖</button>
         <button type="button" data-act="redo" title="Measure again">↻</button>
         <button type="button" data-act="del" title="Delete this region">✕</button>
@@ -209,8 +222,9 @@ export function mountMeasureControls(panelBody, { views, onEnable }) {
   }
 
   function drawNotes(box) {
-    const rows = st.notes.map((n) => `<div class="measure-row note ${n.id === st.noteSel ? "sel" : ""}" data-id="${n.id}">
+    const rows = st.notes.map((n) => `<div class="measure-row note ${n.id === st.noteSel ? "sel" : ""}${hiddenClass(n)}" data-id="${n.id}">
         <input type="text" data-act="text" maxlength="${NOTE_MAX_LENGTH}" value="${esc(n.text)}" placeholder="Note ${n.id}: type its text" aria-label="Text of note ${n.id}">
+        ${eyeButton(n, "note")}
         <button type="button" data-act="goto" title="Move the slice cursor to the note">⌖</button>
         <button type="button" data-act="del" title="Delete this note">✕</button></div>`);
     box.innerHTML = rows.join("") || `<div class="measure-empty">None yet.</div>`;
@@ -260,6 +274,7 @@ export function mountMeasureControls(panelBody, { views, onEnable }) {
     const m = st.measures.find((q) => q.id === id);
     if (!m) return;
     if (btn.dataset.act === "del") st.removeMeasure(id);
+    else if (btn.dataset.act === "vis") st.setMeasureHidden(id, !m.hidden);
     else if (btn.dataset.act === "goto") { const p = pointsOf(m)[m.kind === "angle" ? 1 : 0]; st.setCursor({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }, "measure"); st.selectMeasure(id); }
     else st.selectMeasure(id);
   });
@@ -272,6 +287,7 @@ export function mountMeasureControls(panelBody, { views, onEnable }) {
     const r = st.rois.find((q) => q.id === id);
     if (!r) return;
     if (btn.dataset.act === "del") st.removeRoi(id);
+    else if (btn.dataset.act === "vis") st.setRoiHidden(id, !r.hidden);
     else if (btn.dataset.act === "redo") { st.roiStats.delete(id); views.scheduleRoi(id, 0); renderRois(); }
     else if (btn.dataset.act === "goto") {
       const c = r.pts[0];
@@ -294,6 +310,7 @@ export function mountMeasureControls(panelBody, { views, onEnable }) {
     const btn = e.target.closest("button");
     if (!n) return;
     if (btn?.dataset.act === "del") st.removeNote(id);
+    else if (btn?.dataset.act === "vis") st.setNoteHidden(id, !n.hidden);
     else if (btn?.dataset.act === "goto") { st.setCursor({ x: Math.floor(n.p.x), y: Math.floor(n.p.y), z: Math.floor(n.p.z) }, "measure"); st.selectNote(id); }
     else st.selectNote(id);
   });

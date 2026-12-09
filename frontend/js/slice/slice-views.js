@@ -22,7 +22,7 @@ import { LOCK_MESSAGE, LOCK_MESSAGE_MS } from "./filter-lock.js";
 import { Overlay3D } from "./overlay-3d.js";
 import { hitHandle, paneMeasureSvg, pointFromPane, roundPoint } from "./measure.js";
 import { paneNotesSvg, paneRoiSvg } from "./annotation-svg.js";
-import { KINDS } from "./measure-kinds.js";
+import { KINDS, shown } from "./measure-kinds.js";
 import { PLANE_KEYS } from "./roi.js";
 import { computeRoiStats } from "./roi-compute.js";
 import { Measure3D } from "./measure-3d.js";
@@ -476,16 +476,16 @@ export class Pane {
     } else {
       const kind = st.measureKind;
       const meas = paneMeasureSvg({
-        geom, measures: st.measures, pending: KINDS.includes(kind) ? st.pendingPts : [], pendingKind: KINDS.includes(kind) ? kind : "line", rubber: this.rubber,
+        geom, measures: st.measures.filter(shown), pending: KINDS.includes(kind) ? st.pendingPts : [], pendingKind: KINDS.includes(kind) ? kind : "line", rubber: this.rubber,
         selected: st.measureSel, spacing: st.spacing, unit: st.unit ?? "micrometer", width, height, view, ppv, flip,
       });
       const common = { geom, unit: st.unit ?? "micrometer", width, height, view, ppv, flip };
       const roi = this.alongOwnAxis ? paneRoiSvg({
-        ...common, rois: st.rois, selected: st.roiSel, draft: this.draft,
+        ...common, rois: st.rois.filter(shown), selected: st.roiSel, draft: this.draft,
         pendingPoly: kind === "polygon" && st.pendingAxis ? { pts: st.pendingPts, axis: st.pendingAxis } : null, rubber: kind === "polygon" ? this.rubber : null,
         statsOf: (id) => st.roiStats.get(id)?.stats,
       }) : { svg: "", handles: [] };
-      const notes = st.showNotes ? paneNotesSvg({ ...common, notes: st.notes, selected: st.noteSel }) : { svg: "", handles: [] };
+      const notes = st.showNotes ? paneNotesSvg({ ...common, notes: st.notes.filter(shown), selected: st.noteSel }) : { svg: "", handles: [] };
       this.handles = [...meas.handles, ...roi.handles, ...notes.handles];
       parts.push(roi.svg, meas.svg, notes.svg);
     }

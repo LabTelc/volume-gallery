@@ -113,16 +113,22 @@ export function makeMeasure(id, kind, pts, accs = []) {
 
 const r2 = (v) => +v.toFixed(2);
 
-/** One measurement as text: "x,y,z,x,y,z" for a line (as before kinds existed), "a:" + nine numbers, "p:" + three per point. */
+/**
+ * One measurement as text: "x,y,z,x,y,z" for a line (as before kinds existed), "a:" + nine numbers, "p:" + three per point.
+ * A hidden one starts with "~" (a viewer from before visibility drops it: it shows nothing that was hidden).
+ */
 export function encodeOne(m) {
   const pts = pointsOf(m);
   const nums = pts.flatMap((p) => [r2(p.x), r2(p.y), r2(p.z)]).join(",");
   const kind = m.kind ?? "line";
-  return kind === "angle" ? `a:${nums}` : kind === "path" ? `p:${nums}` : nums;
+  const text = kind === "angle" ? `a:${nums}` : kind === "path" ? `p:${nums}` : nums;
+  return m.hidden ? `~${text}` : text;
 }
 
-/** The measurement in a text made by encodeOne, as { kind, pts } (no ids), or null when it is malformed or has a point outside `dims`. */
+/** The measurement in a text made by encodeOne, as { kind, pts } (no ids; hidden: true when it is), or null when it is malformed or has a point outside `dims`. */
 export function decodeOne(part, dims) {
+  const hidden = part.startsWith("~");
+  if (hidden) part = part.slice(1);
   let kind = "line", body = part;
   const prefix = /^([ap]):/.exec(part);
   if (prefix) { kind = prefix[1] === "a" ? "angle" : "path"; body = part.slice(2); }
@@ -138,5 +144,8 @@ export function decodeOne(part, dims) {
     if (p.x < 0 || p.x > dims.x || p.y < 0 || p.y > dims.y || p.z < 0 || p.z > dims.z) return null;
     pts.push(p);
   }
-  return { kind, pts };
+  return hidden ? { kind, pts, hidden } : { kind, pts };
 }
+
+/** Whether a measurement, region or note is drawn (the eye in its row of the list: see SliceState.setMeasureHidden). */
+export const shown = (item) => !item.hidden;

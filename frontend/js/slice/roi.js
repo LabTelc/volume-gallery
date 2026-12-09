@@ -251,7 +251,7 @@ const SHAPE_OF = Object.fromEntries(Object.entries(LETTER).map(([k, v]) => [v, k
 
 /** "r:xy,1,x,y,z,x,y,z;g:xz,5,..." : shape letter, pane, depth, then the points. */
 export function encodeRois(list) {
-  return list.slice(0, MAX_ROIS).map((r) => `${LETTER[r.shape]}:${r.axis},${r.depth},${r.pts.flatMap((p) => [p.x, p.y, p.z].map((v) => +v.toFixed(2))).join(",")}`).join(";");
+  return list.slice(0, MAX_ROIS).map((r) => `${r.hidden ? "~" : ""}${LETTER[r.shape]}:${r.axis},${r.depth},${r.pts.flatMap((p) => [p.x, p.y, p.z].map((v) => +v.toFixed(2))).join(",")}`).join(";");
 }
 
 /** The regions in a text made by encodeRois (no ids); malformed ones and ones with a point outside `dims` are dropped. */
@@ -259,17 +259,17 @@ export function decodeRois(text, dims) {
   const out = [];
   if (typeof text !== "string" || text.length > 20000) return out;
   for (const part of text.split(";").slice(0, MAX_ROIS)) {
-    const m = /^([reg]):(xy|xz|yz),(\d{1,3}),(.+)$/.exec(part);
+    const m = /^(~?)([reg]):(xy|xz|yz),(\d{1,3}),(.+)$/.exec(part); // ("~": hidden)
     if (!m) continue;
-    const shape = SHAPE_OF[m[1]], axis = m[2], depth = Number(m[3]);
-    const n = m[4].split(",").map(Number);
+    const hidden = m[1] === "~", shape = SHAPE_OF[m[2]], axis = m[3], depth = Number(m[4]);
+    const n = m[5].split(",").map(Number);
     if (!n.length || n.length % 3 || !n.every(Number.isFinite)) continue;
     const count = n.length / 3;
     if (shape !== "polygon" ? count !== 2 : count < 3 || count > MAX_ROI_POINTS) continue;
     const pts = [];
     for (let i = 0; i < count; i++) pts.push({ x: n[3 * i], y: n[3 * i + 1], z: n[3 * i + 2] });
     if (pts.some((p) => p.x < 0 || p.x > dims.x || p.y < 0 || p.y > dims.y || p.z < 0 || p.z > dims.z)) continue;
-    out.push({ shape, axis, depth: Math.min(MAX_ROI_DEPTH, Math.max(1, depth)), pts });
+    out.push({ shape, axis, depth: Math.min(MAX_ROI_DEPTH, Math.max(1, depth)), pts, ...(hidden ? { hidden } : {}) });
   }
   return out;
 }

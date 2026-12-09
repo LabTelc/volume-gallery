@@ -9,7 +9,7 @@
 
 import { AXIS_COLORS, lineInBox, planeBoxPolygon } from "./geometry.js";
 import { distance, formatLength, measureLabel, voxelToWorld } from "./measure.js";
-import { KINDS, liveText, pointsOf } from "./measure-kinds.js";
+import { KINDS, liveText, pointsOf, shown } from "./measure-kinds.js";
 import { roiOutline } from "./roi.js";
 import { shortNote } from "./notes.js";
 
@@ -108,7 +108,7 @@ export class Overlay3D {
   /** Call every frame (cheap): redraws only when the camera, cursor or size changed. */
   update(viewer) {
     const st = this.state;
-    const measuring = st.measures.length > 0 || st.pendingPts.length > 0 || st.rois.length > 0 || (st.showNotes && st.notes.length > 0);
+    const measuring = st.measures.some(shown) || st.pendingPts.length > 0 || st.rois.some(shown) || (st.showNotes && st.notes.some(shown));
     const visible = (st.show3dPlanes || st.show3dCursor || measuring) && (st.layout === "3d" || st.layout === "quad");
     this.svg.style.display = visible ? "" : "none";
     if (!visible || !viewer?.camera) return;
@@ -182,6 +182,7 @@ export class Overlay3D {
       if (s) text((s[0] + s[2]) / 2, (s[1] + s[3]) / 2 - 8, label, color);
     };
     for (const m of st.measures) {
+      if (m.hidden) continue;
       const sel = m.id === st.measureSel;
       const color = sel ? "#ffd84a" : "#47e0c6";
       const pts = pointsOf(m);
@@ -197,6 +198,7 @@ export class Overlay3D {
     }
     // regions of interest: their outline on the slice they lie on (drawn and edited in a slice pane)
     for (const roi of st.rois) {
+      if (roi.hidden) continue;
       const color = roi.id === st.roiSel ? "#ffd84a" : "#ff9f43";
       const ring3 = roiOutline(roi, 48).map(world);
       for (let i = 0; i < ring3.length; i++) seg(ring3[i], ring3[(i + 1) % ring3.length], color, false, roi.id === st.roiSel ? 2.2 : 1.5);
@@ -205,6 +207,7 @@ export class Overlay3D {
     }
     if (st.showNotes) {
       for (const n of st.notes) {
+        if (n.hidden) continue;
         const px = projectPoint(vp, world(n.p), w, h);
         if (!px) continue;
         const sel = n.id === st.noteSel;

@@ -25,6 +25,14 @@ export const GAMMA_MAX = 5;
 export const ANGLE_LIMITS = { rx: 180, ry: 90, rz: 180 };
 const ZERO_PSI = () => ({ xy: 0, xz: 0, yz: 0 });
 
+/** Sets `item.hidden` (kept only while true, so a shown item looks as it always did); true when it changed. */
+function setHidden(item, hidden) {
+  if (!item || !!item.hidden === !!hidden) return false;
+  if (hidden) item.hidden = true;
+  else delete item.hidden;
+  return true;
+}
+
 export class SliceState {
   /**
    * @param {{dims:{x:number,y:number,z:number}, spacing:{x:number,y:number,z:number}, dtype:string,
@@ -572,6 +580,14 @@ export class SliceState {
     this._emit("measure", { kind: "selected", id });
   }
 
+  /** Shows or hides one measurement (it stays in the list, in links and in the CSV; a hidden one is not drawn nor dragged). */
+  setMeasureHidden(id, hidden) {
+    const m = this.measures.find((q) => q.id === id);
+    if (!setHidden(m, hidden)) return;
+    if (m.hidden && this.measureSel === id) this.measureSel = null; // (Delete must not remove what cannot be seen)
+    this._emit("measure", { kind: "hidden", id });
+  }
+
   setMeasure3dMode(mode) {
     if (mode !== "surface" && mode !== "planes") return;
     this.measure3dMode = mode;
@@ -626,6 +642,14 @@ export class SliceState {
     this.roiStats.delete(id);
     if (this.roiSel === id) this.roiSel = null;
     this._emit("roi", { kind: "removed", id });
+  }
+
+  /** Shows or hides one region (its statistics are still measured). */
+  setRoiHidden(id, hidden) {
+    const r = this.rois.find((q) => q.id === id);
+    if (!setHidden(r, hidden)) return;
+    if (r.hidden && this.roiSel === id) this.roiSel = null;
+    this._emit("roi", { kind: "hidden", id });
   }
 
   selectRoi(id) {
@@ -683,6 +707,15 @@ export class SliceState {
     if (id === this.noteEdit) return;
     this.noteEdit = id;
     this._emit("notes", { kind: "edit", id });
+  }
+
+  /** Shows or hides one note (Show notes still hides them all). */
+  setNoteHidden(id, hidden) {
+    const n = this.notes.find((q) => q.id === id);
+    if (!setHidden(n, hidden)) return;
+    if (n.hidden && this.noteSel === id) this.noteSel = null;
+    if (n.hidden && this.noteEdit === id) this.noteEdit = null;
+    this._emit("notes", { kind: "hidden", id });
   }
 
   setShowNotes(on) {
@@ -775,6 +808,7 @@ export class SliceState {
       for (const m of decodeMeasures(meas, this.dims)) {
         const id = this._measureId++;
         const made = makeMeasure(id, m.kind, m.pts);
+        if (m.hidden) made.hidden = true;
         this.measures.push(made);
       }
       this._emit("measure", { kind: "loaded" });
@@ -786,6 +820,7 @@ export class SliceState {
       for (const r of decodeRois(roi, this.dims)) {
         const id = this._roiId++;
         const made = makeRoi(id, r.shape, r.axis, r.pts, r.depth);
+        if (r.hidden) made.hidden = true;
         this.rois.push(made);
       }
       this.roiSel = null;
@@ -794,7 +829,7 @@ export class SliceState {
     const notes = get("notes");
     if (notes) {
       this.notes = [];
-      for (const n of decodeNotes(notes, this.dims)) this.notes.push({ id: this._noteId++, p: n.p, text: n.text });
+      for (const n of decodeNotes(notes, this.dims)) this.notes.push({ id: this._noteId++, p: n.p, text: n.text, ...(n.hidden ? { hidden: true } : {}) });
       this.noteSel = null;
       this.noteEdit = null;
       this._emit("notes", { kind: "loaded" });
