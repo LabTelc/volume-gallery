@@ -23,4 +23,4 @@ markdown-it-py==4.3.0
 pypdf==7.2.0
 # --- Job queue ---
 redis==8.2.0
-rq==3.0.0
+rq==3.0.1
