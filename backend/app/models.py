@@ -317,6 +317,29 @@ class ProjectImage(SQLModel, table=True):
     created_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
 
 
+# ---------- dual dataset comparison ----------
+
+class Comparison(SQLModel, table=True):
+    """Two volumes of one project shown side by side (the compare view, viewers/compare.html), and how B lies relative
+    to A: the "Align datasets" task. The alignment is user-guided (landmark pairs and/or a manual nudge, done in the
+    browser) and is applied live by the viewer; nothing is resampled or written to disk (see comparisons.py).
+    `transform` is JSON: {"matrix": [9] (= s * Q, row-major), "translation": [3], "mode": "rigid" | "similarity",
+    "landmarks": [{"a": [x, y, z], "b": [x, y, z]}]}, all in micrometres of each volume's own physical frame (the
+    corner of its first voxel is the origin), mapping a point of A to the same point of B: p_B = matrix * p_A + t.
+    Visible to whoever can see both volumes; made, aligned and deleted by editors."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    project_id: Optional[int] = Field(default=None, foreign_key="project.id", index=True)
+    volume_a_id: int = Field(foreign_key="volume.id", index=True)
+    volume_b_id: int = Field(foreign_key="volume.id", index=True)
+    title: str = Field(default="")
+    transform: str = Field(default="")       # "" until the first alignment is saved: then B is placed centre on centre
+    status: str = Field(default="draft")     # "draft" (not aligned yet) | "aligned"
+    created_by: Optional[int] = Field(default=None, foreign_key="user.id")
+    created_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
+    updated_by: Optional[int] = Field(default=None, foreign_key="user.id")
+    updated_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
+
+
 # ---------- processing tasks ----------
 
 class TaskStatus(str, enum.Enum):

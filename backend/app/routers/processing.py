@@ -77,6 +77,9 @@ def _names(session: Session, tasks: List[ProcessingTask]) -> Dict[int, str]:
 def _visible(session: Session, user: User, task: ProcessingTask) -> bool:
     if user.role in _EDITORS:
         return True
+    if task.kind == processing.KIND_REGISTER:   # (seen by whoever sees the comparison: both volumes)
+        from .comparisons import can_see_registration
+        return can_see_registration(session, user, task)
     if task.project_id:
         project = session.get(Project, task.project_id)
         return project is not None and access.can_see_project(user, project, session)

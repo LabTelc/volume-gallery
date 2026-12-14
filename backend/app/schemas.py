@@ -915,3 +915,66 @@ class FilterUsage(BaseModel):
 
 class PinCopy(BaseModel):
     pinned: bool
+
+
+# ---------- dual dataset comparison (models.Comparison, routers/comparisons.py) ----------
+
+class ComparisonCreate(BaseModel):
+    volume_a_id: int
+    volume_b_id: int
+    title: Optional[str] = Field(default=None, max_length=200)
+
+
+class ComparisonLandmark(BaseModel):
+    a: List[float]   # micrometres in A's frame
+    b: List[float]   # micrometres in B's frame
+
+
+class ComparisonTransform(BaseModel):
+    """p_B = matrix * p_A + translation, micrometres (see comparisons.py)."""
+    matrix: List[float]
+    translation: List[float]
+    mode: Literal["rigid", "similarity"] = "similarity"
+    landmarks: List[ComparisonLandmark] = []
+
+
+class RegistrationRequest(BaseModel):
+    """Asks the server to refine a comparison's alignment (registration.py). `start`: the alignment to start from (what
+    the compare view shows, saved or not); without it, the saved one."""
+    start: Optional[ComparisonTransform] = None
+    mode: Optional[Literal["rigid", "similarity"]] = None   # default: the start's
+    metric: Literal["ncc", "mi"] = "ncc"
+    quality: Literal["fast", "fine"] = "fast"
+
+
+class ComparisonUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=200)
+    transform: Optional[ComparisonTransform] = None
+    status: Optional[Literal["draft", "aligned"]] = None
+
+
+class ComparisonVolume(BaseModel):
+    id: int
+    slug: str
+    title: str
+    status: AssetStatus
+    extent_um: Optional[List[float]] = None   # the volume's size in micrometres (x, y, z)
+
+
+class ComparisonRead(BaseModel):
+    id: int
+    title: str
+    project_id: Optional[int] = None
+    project_title: Optional[str] = None
+    volume_a: ComparisonVolume
+    volume_b: ComparisonVolume
+    status: Literal["draft", "aligned"]
+    transform: Optional[ComparisonTransform] = None
+    scale: Optional[float] = None
+    residuals: List[float] = []       # per landmark pair, micrometres
+    rms: Optional[float] = None
+    can_edit: bool = False
+    created_by_name: Optional[str] = None
+    updated_by_name: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime

@@ -53,7 +53,7 @@ export function taskPercent(task) {
   return Math.max(0, Math.min(100, Math.floor((100 * task.progress_done) / task.progress_total)));
 }
 
-const KINDS = { tiff_export: "TIFF stack", filter_volume: "Filtered dataset" };
+const KINDS = { tiff_export: "TIFF stack", filter_volume: "Filtered dataset", register_volumes: "Registration" };
 
 /** What a task is, for a list: "TIFF stack \u00b7 full resolution". */
 export function taskTitle(task) {
@@ -63,7 +63,28 @@ export function taskTitle(task) {
     const filters = (task.params && task.params.filters) || [];
     return `${kind} \u00b7 ${filters.join(", ") || "copy"} \u00b7 ${levelLabel(Number(task.params && task.params.level) || 0).toLowerCase()}`;
   }
+  if (task.kind === "register_volumes") return `${kind} \u00b7 ${(task.params && task.params.comparison_title) || "comparison"}`;
   return kind;
+}
+
+/** The automatic registration of a comparison (its result is a transform, offered in the compare view). */
+export function isRegistrationTask(task) {
+  return !!task && task.kind === "register_volumes";
+}
+
+const fmtUm = (um) => (Math.abs(um) >= 1e4 ? `${+(um / 1000).toPrecision(3)} mm` : `${+um.toPrecision(3)} \u00b5m`);
+
+/**
+ * What a registration found, in a sentence: "Similarity 0.256 \u2192 0.938 (correlation): B turned 6.7\u00b0 and moved
+ * 55.2 \u00b5m." ("" without a result).
+ */
+export function registrationSummary(result) {
+  if (!result) return "";
+  const name = result.metric === "mi" ? "mutual information" : "correlation";
+  const sim = (v) => (Number.isFinite(v) ? v.toFixed(3) : "\u2013");
+  if (!result.improved) return `The alignment could not be improved (similarity ${sim(result.before)}, ${name}): it may be too far off for the search, or already as good as the data allows.`;
+  const scale = result.scale_change != null && Math.abs(result.scale_change - 1) > 1e-4 ? `, scaled \u00d7${+result.scale_change.toFixed(4)}` : "";
+  return `Similarity ${sim(result.before)} \u2192 ${sim(result.after)} (${name}): B turned ${+(result.turn_deg ?? 0).toFixed(2)}\u00b0 and moved ${fmtUm(result.shift_um ?? 0)}${scale}.`;
 }
 
 /** Tasks whose result is a new dataset, not a file to download. */

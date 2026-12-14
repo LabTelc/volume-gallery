@@ -1,0 +1,365 @@
+/* The docked control panel of a viewer (.ctl-*): its sections, sliders, toggles and the transfer function editor. Shared by
+   the volume viewer (viewers/volume.html) and the compare view (viewers/compare.html). */
+/* --- Side panel (mirrors kilnrender.com's widget design): docked on the
+   right, closeable, with a segmented mode switch, a swap region for
+   mode-dependent controls (transfer function / windowing / density) and
+   collapsible Scene, Info and Advanced sections. --- */
+.ctl-panel {
+  flex: 0 0 340px;
+  width: 340px;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  color: var(--text);
+  font-size: 12px;
+}
+.ctl-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--panel-raised);
+  color: var(--accent);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-size: 12px;
+  padding: 0.55em 0.6em 0.55em 0.9em;
+  flex-shrink: 0;
+}
+.ctl-close {
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  font-size: 20px;
+  line-height: 1;
+  padding: 0.1em 0.4em;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.ctl-close:hover { color: var(--text); background: var(--viewer-hover); }
+.ctl-panel-body { padding: 0.85em; overflow-y: auto; flex: 1; min-height: 0; }
+/* Only slices on screen: the 3D render controls are hidden, the slice views and the ruler stay */
+.ctl-panel.slice-only .ctl-panel-body > :not([data-role="slice-section"]):not([data-role="measure-section"]) { display: none; }
+.ctl-panel.slice-only [data-only3d] { display: none; }
+.ctl-panel-body::-webkit-scrollbar { width: 6px; }
+.ctl-panel-body::-webkit-scrollbar-track { background: transparent; }
+.ctl-panel-body::-webkit-scrollbar-thumb { background: var(--viewer-track); border-radius: 3px; }
+
+.ctl-segmented {
+  display: flex;
+  background: color-mix(in srgb, var(--panel-raised) 72%, transparent);
+  border-radius: 6px;
+  padding: 2px;
+  margin-bottom: 0.9em;
+}
+.ctl-segment {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  padding: 0.45em 0;
+  border-radius: 5px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.ctl-segment.active { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.ctl-segment:not(.active):hover { color: var(--text); background: color-mix(in srgb, var(--panel-raised) 82%, transparent); }
+
+.ctl-select-row { display: flex; align-items: center; justify-content: space-between; gap: 0.6em; margin-bottom: 0.7em; }
+.ctl-row-label { color: var(--text-dim); font-size: 11px; flex-shrink: 0; }
+/* the New dataset form: one label width, so the level, the name and the from / to fields of the region start at the same place */
+.filter-dataset .ctl-select-row { justify-content: flex-start; }
+.filter-dataset .ctl-select-row > .ctl-row-label { flex: 0 0 5.2em; }
+.filter-dataset .ctl-select-row > .ctl-select-input { flex: 1 1 0; width: 0; }
+.filter-dataset input[type="number"] { text-align: right; }
+.filter-dataset summary { cursor: pointer; margin: 2px 0 6px; font-size: 11px; color: var(--text-dim); }
+.ctl-select-input {
+  background: color-mix(in srgb, var(--panel-raised) 82%, transparent);
+  border: 1px solid var(--viewer-border);
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 11px;
+  padding: 0.3em 0.4em;
+  flex: 1;
+  min-width: 0;
+}
+
+.ctl-tf-canvas-container {
+  position: relative;
+  margin-bottom: 0.4em;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--viewer-border);
+}
+/* The stage is padded so handles at x/y = 0 or 1 sit fully inside the hit
+   area; the overlay canvas covers the whole stage and owns pointer input.
+   It stays black in both themes: it is the backdrop of the rendered curve. */
+.ctl-tf-stage { position: relative; padding: 10px; background: #000; }
+.ctl-tf-canvas { display: block; width: 100%; height: 190px; background: #000; }
+.ctl-tf-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ctl-tf-axis { display: flex; justify-content: space-between; margin: 0 2px 2px; font-family: var(--mono); font-size: 10px; color: var(--text-dim); }
+.ctl-tf-help { font-size: 10px; line-height: 1.4; color: var(--text-dim); text-align: center; margin: 0 0 1em; }
+
+/* Colour-stop editor under the TF canvas (preset "Custom"). It uses the panel's own surface (the
+   black stage above is only the backdrop of the curve), and its side padding matches .ctl-tf-stage
+   so the strip lines up with the canvas x axis. */
+.ctl-tf-colors {
+  background: var(--panel-raised);
+  border-top: 1px solid var(--viewer-border);
+  padding: 12px 10px 10px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.ctl-tf-colors[hidden] { display: none; }
+.ctl-cs-bar {
+  position: relative;
+  height: 14px;
+  margin: 0 0 12px;
+  border: 1px solid var(--viewer-border);
+  border-radius: 4px;
+  cursor: copy;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+}
+.ctl-cs-bar:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.ctl-cs-stop {
+  position: absolute;
+  top: -5px;
+  width: 10px;
+  height: 22px;
+  margin-left: -5px;
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  border-radius: 3px;
+  background: var(--c);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.75);
+  cursor: ew-resize;
+  transition: transform 0.08s ease;
+}
+.ctl-cs-stop.end { cursor: pointer; }
+.ctl-cs-stop:hover { transform: scaleY(1.08); }
+.ctl-cs-stop.sel { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.75), 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); z-index: 1; }
+.ctl-cs-bar.static { cursor: default; }
+.ctl-tf-canvas-container > .ctl-tf-colors:first-child { border-top: 0; }
+.ctl-cs-row { display: flex; align-items: center; gap: 6px; }
+.ctl-cs-row .ctl-cs-spacer { flex: 1; }
+/* css/style.css gives every <input> width: 100% and a roomy padding; these two are compact fields. */
+.ctl-cs-row input[type="color"] {
+  flex: none;
+  width: 30px;
+  height: 24px;
+  padding: 2px;
+  border: 1px solid var(--viewer-border);
+  border-radius: 4px;
+  background: var(--panel);
+  cursor: pointer;
+}
+.ctl-cs-row input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.ctl-cs-row input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 2px; }
+.ctl-cs-row input[type="color"]::-moz-color-swatch { border: 0; border-radius: 2px; }
+.ctl-cs-pos { display: inline-flex; align-items: center; gap: 4px; margin: 0; color: var(--text-dim); font-size: 11px; }
+.ctl-cs-row input[type="number"],
+.ctl-num {
+  flex: none;
+  width: 5em;
+  height: 24px;
+  padding: 0 6px;
+  -moz-appearance: textfield;
+  appearance: textfield;
+  font-family: var(--mono);
+  font-size: 11px;
+  text-align: right;
+  background: var(--panel);
+  border: 1px solid var(--viewer-border);
+  border-radius: 4px;
+  color: var(--text);
+}
+.ctl-num { width: 6.5em; }
+.ctl-cs-row input[type="number"]::-webkit-inner-spin-button,
+.ctl-cs-row input[type="number"]::-webkit-outer-spin-button,
+.ctl-num::-webkit-inner-spin-button,
+.ctl-num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.ctl-cs-row input:disabled { opacity: 0.4; cursor: default; }
+/* Small in-panel buttons. (.ctl-chip is the floating, absolutely positioned chip over the viewer, so it
+   cannot be used inside the panel flow.) */
+.ctl-mini-btn {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--viewer-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.ctl-mini-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.ctl-mini-btn:disabled { opacity: 0.4; cursor: default; }
+
+.ctl-slider-row { display: flex; align-items: center; gap: 0.6em; margin-bottom: 0.7em; }
+.ctl-slider-label { width: 62px; flex-shrink: 0; color: var(--text-dim); font-size: 11px; }
+.ctl-slider-track { position: relative; flex: 1; height: 4px; background: var(--viewer-track); border-radius: 2px; }
+.ctl-slider-fill { position: absolute; top: 0; left: 0; height: 100%; background: var(--accent); border-radius: 2px; pointer-events: none; }
+.ctl-slider-input {
+  position: absolute;
+  top: -6px;
+  left: 0;
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  /* css/style.css gives every <input> a border and padding; on a range input
+     that shrinks the thumb's travel range and makes the fill stop short of it. */
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.ctl-slider-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  width: 12px; height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--panel);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.ctl-slider-input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 12px; height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--panel);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.ctl-slider-input::-moz-range-track { background: transparent; }
+.ctl-row-value { width: 42px; flex-shrink: 0; text-align: right; color: var(--text-dim); font-size: 10.5px; }
+.ctl-mono { font-family: var(--mono); }
+
+.ctl-range-track { position: relative; flex: 1; height: 4px; background: var(--viewer-track); border-radius: 2px; }
+.ctl-range-fill { position: absolute; top: 0; height: 100%; background: var(--accent); border-radius: 2px; pointer-events: none; }
+.ctl-range-input {
+  position: absolute;
+  top: -6px;
+  left: 0;
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  /* css/style.css gives every <input> a border and padding; on a range input
+     that shrinks the thumb's travel range and makes the fill stop short of it. */
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  pointer-events: none;
+}
+.ctl-range-input::-webkit-slider-thumb {
+  pointer-events: auto;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  width: 12px; height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--panel);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+.ctl-range-input::-moz-range-thumb {
+  pointer-events: auto;
+  box-sizing: border-box;
+  width: 12px; height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--panel);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+.ctl-range-input::-moz-range-track { background: transparent; }
+
+.ctl-toggle-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.7em; cursor: pointer; }
+.ctl-toggle-row.disabled { cursor: not-allowed; opacity: 0.55; }
+.ctl-toggle-label { font-size: 11px; color: var(--text-dim); }
+.ctl-toggle-input { position: absolute; opacity: 0; width: 0; height: 0; }
+.ctl-toggle-track {
+  position: relative;
+  width: 30px; height: 16px;
+  background: var(--viewer-track);
+  border-radius: 8px;
+  transition: background 0.15s ease;
+  flex-shrink: 0;
+}
+.ctl-toggle-track::after {
+  content: "";
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 12px; height: 12px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.ctl-toggle-input:checked + .ctl-toggle-track { background: rgba(232, 163, 61, 0.35); }
+.ctl-toggle-input:checked + .ctl-toggle-track::after { transform: translateX(14px); background: var(--accent); }
+
+.ctl-slice-toggle { position: relative; display: flex; align-items: center; flex-shrink: 0; cursor: pointer; }
+.ctl-subhead { margin: 0.2em 0 0.7em; }
+
+.ctl-collapsible { border-top: 1px solid rgba(255, 255, 255, 0.06); margin-top: 0.4em; padding-top: 0.4em; }
+.ctl-collapsible-header {
+  display: flex; align-items: center; gap: 0.4em;
+  background: none; border: none;
+  padding: 0.4em 0;
+  cursor: pointer;
+  width: 100%;
+}
+.ctl-collapsible-arrow { color: var(--text-dim); transition: transform 0.15s ease; flex-shrink: 0; }
+.ctl-collapsible.open .ctl-collapsible-arrow { transform: rotate(90deg); }
+.ctl-crop { border-top: 1px solid var(--viewer-border); padding-top: 0.55em; margin-top: 0.4em; }
+.ctl-crop:first-child { border-top: none; margin-top: 0; padding-top: 0; }
+.ctl-crop-body { padding-top: 0.3em; }
+.ctl-crop-body[hidden] { display: none; }
+.ctl-crop-body .ctl-segmented { margin-bottom: 0.7em; }
+.ctl-crop-edit { margin-bottom: 0.6em; padding-bottom: 0.2em; }
+.ctl-crop-edit > .ctl-row-label { display: block; margin-bottom: 0.3em; }
+.ctl-crop-edit .ctl-segmented { margin-bottom: 0.5em; }
+.ctl-crop-edit .ctl-segment:disabled { opacity: 0.4; cursor: default; }
+.ctl-crop-hint { font-size: 11px; line-height: 1.35; opacity: 0.75; }
+.crop-mode-pill { position: absolute; left: 10px; top: 10px; z-index: 5; display: flex; border-radius: 999px; overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.25); background: rgba(0,0,0,0.6); color: #eee; backdrop-filter: blur(4px); }
+.crop-mode-pill[hidden] { display: none; }
+.crop-mode-pill button { font: inherit; font-size: 11px; padding: 0.3em 0.8em; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.crop-mode-pill button.active { background: var(--accent); color: #000; font-weight: 600; }
+.crop-edit-on canvas { cursor: crosshair; }
+.ctl-crop-count { margin-left: auto; font-size: 10px; color: var(--accent); font-weight: 600; }
+.ctl-eyebrow { text-transform: uppercase; font-size: 10px; letter-spacing: 0.08em; color: var(--text-dim); font-weight: 600; }
+.ctl-collapsible-body { display: none; padding-top: 0.5em; }
+.ctl-collapsible.open .ctl-collapsible-body { display: block; }
+
+ /* The info box lives in the side panel (a closed-by-default collapsible before "Advanced") */
+.ctl-collapsible-body .viewer-stats-text { font-family: var(--mono); font-size: 0.75em; color: var(--text-dim); line-height: 1.65; }
+.viewer-stats-text { white-space: pre-wrap; }
+
+@media (max-width: 700px) {
+  .viewer-topbar { flex-wrap: wrap; }
+  .icon-btn .icon-btn-label { display: none; }
+  #help-btn .icon-btn-label { display: inline; } /* Help always keeps its word */
+  /* Narrow screens: the panel floats over the render instead of docking. */
+  .ctl-panel { position: absolute; right: 0; top: 0; bottom: 0; width: min(340px, 90%); flex: none; z-index: 5; }
+}

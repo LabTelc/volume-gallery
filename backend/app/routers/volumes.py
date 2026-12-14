@@ -18,7 +18,7 @@ from ..schemas import VolumeRead, AssetStatusRead, AssetUpdate, AccessGrant, Fil
 from ..deps import file_token_revoked, get_current_user, require_editor
 from ..security import create_file_token, decode_token
 from ..config import settings
-from .. import access, audit, workdir, jobs
+from .. import access, audit, comparisons, workdir, jobs
 from ..organize import apply_asset_update, forget_item, split_tags
 from ..helpers import SliceError, open_volume_slices, plane_response_parts, stream_blocks, MAX_BLOCKS_PER_REQUEST
 from ..helpers import volume_meta_path, process_zip, decompose_tiff_stack, SHARDED_FILE_RE
@@ -557,7 +557,8 @@ def delete_volume(
 
 def purge_volume(session: Session, volume: Volume) -> None:
     """Removes everything that belongs to a volume except its row: files, mesh, grants, saved paths and views, processing
-    tasks (a task that is still running notices that its row is gone and stops) and the entry in its folder. The report
+    tasks (a task that is still running notices that its row is gone and stops), the comparisons it is part of and the
+    entry in its folder. The report
     belongs to the project and stays. The caller deletes the row and commits."""
     _invalidate_volume_cache(volume.id)
     shutil.rmtree(_volume_dir(volume.slug), ignore_errors=True)
@@ -567,6 +568,7 @@ def purge_volume(session: Session, volume: Volume) -> None:
         for row in session.exec(select(model).where(model.volume_id == volume.id)).all():
             session.delete(row)
     forget_item(session, "volume", volume.id)
+    comparisons.forget_volume(session, volume.id)   # (the comparisons it is part of: they need both volumes)
 
 
 # ---------- Editor: access control ----------

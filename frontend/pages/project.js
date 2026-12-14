@@ -11,6 +11,7 @@ import { wireShortcodes } from "../js/report-shortcodes-ui.js";
 import { wrapSelection, prefixLines, insertText, insertDisplayMath, imageMarkdown } from "../js/markdown-edit.js";
 import { buildAnchors, mapScroll } from "../js/scroll-sync.js";
 import { openTiffExportDialog } from "../js/tiff-export.js";
+import { comparisonRows, openComparePicker, wireComparisonRows } from "../js/compare/compare-ui.js";
 
 await requireLogin();
 const role = getRole();
@@ -35,6 +36,7 @@ document.getElementById("shell").innerHTML = `
         ${pageHint("report", role)}
         <div id="error" style="display:none" class="error-box"></div>
         <section id="datasets-section" class="report-section project-datasets"></section>
+        <section id="comparisons-section" class="report-section project-comparisons" hidden></section>
         <section class="report-section report-sheet">
           <h2 class="sheet-title">Report</h2>
           <div id="report-section"></div>
@@ -176,6 +178,30 @@ function renderDatasets() {
     const d = list.find((x) => x.type === "volume" && x.id === Number(btn.dataset.tiff));
     if (d) openTiffExportDialog(d);
   }));
+}
+
+// ------------------------------------------------------------------------- comparisons of two of its volumes
+
+// Two volumes of the project side by side, B aligned to A (viewers/compare.html). Shown when there are some, and to
+// editors (who make them) once the project has two ready volumes.
+async function renderComparisons() {
+  const box = $("comparisons-section");
+  const volumes = (state.project.datasets || []).filter((d) => d.type === "volume");
+  let list = [];
+  try {
+    list = await api.listComparisons({ projectId });
+  } catch (_) {
+    list = [];
+  }
+  const canMake = isEditor && !isGuest && volumes.filter((v) => v.status === "ready").length >= 2;
+  box.hidden = !list.length && !canMake;
+  if (box.hidden) return;
+  box.innerHTML = `<h2>Comparisons${list.length ? ` <span class="dim">(${list.length})</span>` : ""}</h2>
+    <p class="dim">Two volumes side by side, B aligned to A, with the cursor and the planes linked.</p>
+    ${list.length ? `<div class="comparison-list">${comparisonRows(list, { canEdit: isEditor })}</div>` : ""}
+    ${canMake ? `<p><button type="button" id="compare-btn">Compare two datasets…</button></p>` : ""}`;
+  wireComparisonRows(box, list, renderComparisons);
+  box.querySelector("#compare-btn")?.addEventListener("click", () => openComparePicker({ volumes }));
 }
 
 // A thumbnail is fetched with the sign-in (an <img> cannot send the guest token), like a report image.
@@ -865,6 +891,7 @@ async function reloadAttachments() {
   renderTop();
   setBackLink();
   renderDatasets();
+  renderComparisons();   // (its own request: the page does not wait for it)
   renderReading();
   renderAttachments();
   loadPdfFonts();   // (afterwards: the page does not wait for the list of fonts)

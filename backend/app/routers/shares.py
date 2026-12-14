@@ -14,7 +14,7 @@ from ..config import settings
 from ..database import get_session
 from ..deps import require_editor
 from .. import audit
-from ..models import AnimationPath, Mesh, PointCloud, Project, ShareLink, ShareView, User, ViewBookmark, Volume
+from ..models import AnimationPath, Comparison, Mesh, PointCloud, Project, ShareLink, ShareView, User, ViewBookmark, Volume
 from ..schemas import ShareConfigRead, ShareLinkCreate, ShareLinkRead
 from ..security import create_share_session_token
 from ..utils import NEVER_EXPIRES, NEVER_EXPIRES_THRESHOLD, get_utc_now
@@ -30,6 +30,9 @@ _MAX_EXPIRY_MINUTES = 525600  # 1 year
 _NEVER_LINK_SESSION = timedelta(days=30)
 # The view log (ShareView) is kept this long; older rows are pruned now and then as links are opened.
 _VIEW_LOG_DAYS = 400
+# A short link of a project whose view query names one of its comparisons ("cmp=<id>") opens the compare view
+COMPARISON_PARAM = "cmp"
+_COMPARE_PATH = "/viewers/compare.html"
 _VIEWER_PATHS = {
     "project": "/project.html",  # the report and the project's datasets (a project link)
     "volume": "/viewers/volume.html",
@@ -95,6 +98,19 @@ def _check_linked_items_shareable(session: Session, user: User, volume_id: int, 
             raise HTTPException(
                 status_code=409, detail=f"This {what} has a short link already (/s/{existing.code}): delete that one first",
             )
+
+
+def _check_comparison_link(session: Session, asset_type: str, asset_id: int, query: str) -> None:
+    """A link may open a comparison ("cmp=<id>") only when it is a project's link and both volumes of the comparison
+    are in that project: the guest it lets in must be able to see them."""
+    cmp_id = linked_id(query, COMPARISON_PARAM)
+    if cmp_id is None:
+        return
+    row = session.get(Comparison, cmp_id)
+    ok = asset_type == "project" and row is not None and all(
+        (v := session.get(Volume, vid)) is not None and v.project_id == asset_id for vid in (row.volume_a_id, row.volume_b_id))
+    if not ok:
+        raise HTTPException(status_code=400, detail="A link to a comparison must be a link of the project both its volumes are in")
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -182,6 +198,7 @@ def create_share_link(
     clean_query = (payload.view_query or "").lstrip("?&")
     if payload.asset_type == "volume":
         _check_linked_items_shareable(session, editor, payload.asset_id, clean_query)
+    _check_comparison_link(session, payload.asset_type, payload.asset_id, clean_query)
     now = get_utc_now()
     share = ShareLink(
         code=code,
@@ -261,6 +278,8 @@ def resolve_short_share_link(code: str, session: Session = Depends(get_session))
         min_lod=share.min_lod,
     )
     viewer_base = _VIEWER_PATHS.get(share.asset_type, "/viewers/volume.html")
+    if share.asset_type == "project" and linked_id(share.view_query or "", COMPARISON_PARAM) is not None:
+        viewer_base = _COMPARE_PATH   # (it reads the comparison from "cmp"; "id" is the project's)
     extra = f"&{share.view_query}" if share.view_query else ""
     target_url = f"{viewer_base}?id={share.asset_id}{extra}#vg_st={scoped_token}&vg_sc={share.code}"
     return RedirectResponse(url=target_url, status_code=302)

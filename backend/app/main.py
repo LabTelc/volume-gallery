@@ -15,7 +15,7 @@ from .config import settings, check_secret_key
 from . import audit, sessions, workdir, jobs, processing
 from .utils import _now
 from .routers import auth, users, volumes, meshes, pointclouds, branding, shares, uploads, folders, paths, bookmarks, admin
-from .routers import attachments, projects, reports, processing as processing_router
+from .routers import attachments, projects, reports, processing as processing_router, comparisons as comparisons_router
 from .web_security import SecurityMiddleware
 
 
@@ -139,6 +139,7 @@ app.include_router(bookmarks.router)
 app.include_router(attachments.router)
 app.include_router(reports.router)
 app.include_router(processing_router.router)
+app.include_router(comparisons_router.router)
 app.include_router(admin.router)
 
 class FrontendFiles(StaticFiles):

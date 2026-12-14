@@ -13,6 +13,9 @@ becomes "expired" (rows of expired and failed tasks are forgotten after FORGET_A
                                                  nginx from the same place as the volume's other files
     <projects>/<slug>/exports/t<task id>.pdf     the same for a task of a project (the PDF of its report)
 
+A registration of a comparison ("register_volumes", registration.py) has no file either: the transform it found is
+kept in the task's params ("result") and the compare view offers it to the person.
+
 A new kind of task is added by writing a function `runner(session, task, progress)` that does the work, fills in
 `task.result_name`, `task.result_bytes` and `task.download_name` and calls `progress(done, total)` now and then
 (it raises TaskCancelled when somebody deleted the task: let it pass; a half-written file is the runner's to
@@ -40,8 +43,11 @@ from .utils import _now, get_utc_now
 KIND_TIFF = "tiff_export"
 KIND_REPORT_PDF = "report_pdf"
 KIND_FILTER_VOLUME = "filter_volume"   # a new volume made by filtering every slice of another (helpers/filter_volume.py)
+KIND_REGISTER = "register_volumes"     # the automatic registration of a comparison (registration.py)
 #: Kinds whose result is not a file to download: the new volume stays; the task row only records how it was made.
 DATASET_KINDS = (KIND_FILTER_VOLUME,)
+#: Kinds with no file at all: what they found is kept in the task's params ("result") and does not expire.
+NO_FILE_KINDS = DATASET_KINDS + (KIND_REGISTER,)
 EXPORTS_DIR = "exports"
 ACTIVE = (TaskStatus.queued, TaskStatus.running)
 FORGET_AFTER = timedelta(days=30)   # how long the rows of expired and failed tasks stay in the list
@@ -254,6 +260,55 @@ def _run_filter_volume(session: Session, task: ProcessingTask, progress: Callabl
     _invalidate_volume_cache(target.id)
 
 
+def _run_register(session: Session, task: ProcessingTask, progress: Callable[[int, int], None]) -> None:
+    """Registers volume B of a comparison to its volume A, starting from the alignment the person made (params
+    "start"); the refined transform goes in params["result"] for the compare view to offer (nothing else changes)."""
+    from . import comparisons, registration
+    from .models import Comparison
+
+    params = params_of(task)
+    comparison = session.get(Comparison, int(params.get("comparison_id") or 0))
+    if comparison is None:
+        raise TaskError("The comparison was deleted")
+    a, b = session.get(Volume, comparison.volume_a_id), session.get(Volume, comparison.volume_b_id)
+    if a is None or b is None or a.status != AssetStatus.ready or b.status != AssetStatus.ready:
+        raise TaskError("Both volumes of the comparison must exist and be ready")
+    dir_a, dir_b = settings.VOLUMES_DIR / a.slug, settings.VOLUMES_DIR / b.slug
+    extent_a, extent_b = comparisons.physical_extent(dir_a), comparisons.physical_extent(dir_b)
+    try:
+        start = comparisons.clean_transform(params.get("start") or {}, extent_a, extent_b)
+    except comparisons.TransformError as exc:
+        raise TaskError(f"The starting alignment is not valid: {exc}") from exc
+    mode = params.get("mode") or start["mode"]
+
+    def log(message: str) -> None:
+        print(f"[Task {task.id}] {message}")
+        add_log(task, message)
+        session.add(task)
+        session.commit()
+
+    log(f"Registering '{b.title}' to '{a.title}' ({mode}, {params.get('metric', 'ncc')}, {params.get('quality', 'fast')})")
+    try:
+        result = registration.register(dir_a, dir_b, start, mode=mode, metric=params.get("metric", "ncc"),
+                                       quality=params.get("quality", "fast"), progress=progress, log=log)
+    except registration.RegistrationError as exc:
+        raise TaskError(str(exc)) from exc
+    try:
+        cleaned = comparisons.clean_transform({"matrix": result["matrix"], "translation": result["translation"], "mode": mode,
+                                               "landmarks": start["landmarks"]}, extent_a, extent_b)
+    except comparisons.TransformError as exc:
+        raise TaskError(f"The registration ended outside what an alignment may be: {exc}") from exc
+    res, rms = comparisons.residuals(cleaned)
+    result.update(matrix=cleaned["matrix"], translation=cleaned["translation"], mode=mode, rms=rms)
+    params["result"] = result
+    task.params = json.dumps(params)
+    task.result_bytes = 0
+    name = "correlation" if result["metric"] == "ncc" else "mutual information"
+    add_log(task, (f"Similarity ({name}) {result['before']:.4f} -> {result['after']:.4f}: B turned {result['turn_deg']:.2f}°, "
+                   f"moved {result['shift_um']:.1f} µm" if result["improved"] else
+                   f"The alignment could not be improved (similarity ({name}) {result['before']:.4f})"))
+
+
 def discard_dataset(session: Session, task: ProcessingTask, reason: Optional[str] = None) -> None:
     """What a filtered copy that did not finish leaves behind. With a `reason` (it failed) the volume stays in the
     list as failed, its files removed; without (it was stopped) the volume is deleted as if it had never been made."""
@@ -281,6 +336,7 @@ RUNNERS: Dict[str, Callable[[Session, ProcessingTask, Callable[[int, int], None]
     KIND_TIFF: _run_tiff_export,
     KIND_REPORT_PDF: _run_report_pdf,
     KIND_FILTER_VOLUME: _run_filter_volume,
+    KIND_REGISTER: _run_register,
 }
 
 
@@ -320,9 +376,9 @@ def run_task(task_id: int) -> None:
             runner(session, task, progress)
             task.status = TaskStatus.ready
             task.finished_at = get_utc_now()
-            task.expires_at = None if task.kind in DATASET_KINDS else task.finished_at + timedelta(hours=settings.EXPORT_RETENTION_HOURS)
+            task.expires_at = None if task.kind in NO_FILE_KINDS else task.finished_at + timedelta(hours=settings.EXPORT_RETENTION_HOURS)
             task.progress_done = task.progress_total = max(task.progress_total, task.progress_done)
-            add_log(task, f"Ready ({fmt_bytes(task.result_bytes or 0)})")
+            add_log(task, "Ready" if task.kind == KIND_REGISTER else f"Ready ({fmt_bytes(task.result_bytes or 0)})")
         except TaskCancelled:
             remove_result(task)
             discard_dataset(session, task)
@@ -375,9 +431,9 @@ def cleanup_expired(now: Optional[datetime] = None) -> int:
                 remove_result(task)
                 session.delete(task)
         for task in session.exec(select(ProcessingTask).where(
-                ProcessingTask.kind.in_(DATASET_KINDS), ProcessingTask.status == TaskStatus.ready)).all():
+                ProcessingTask.kind.in_(NO_FILE_KINDS), ProcessingTask.status == TaskStatus.ready)).all():
             ended = aware(task.finished_at) or aware(task.created_at)
-            if ended is not None and now - ended > FORGET_AFTER:   # (only the record: the new volume stays)
+            if ended is not None and now - ended > FORGET_AFTER:   # (only the record: a new volume stays)
                 session.delete(task)
         from . import filter_budget   # (the time limit of filtered copies made by readers; off unless VG_FILTER_TTL_DAYS is set)
 

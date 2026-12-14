@@ -924,6 +924,44 @@ export const api = {
     listTasks() {
         return request("/api/processing/tasks");
     },
+    // Dual dataset comparison (routers/comparisons.py): two volumes of a project and how B is aligned to A
+    listComparisons({projectId = null, volumeId = null} = {}) {
+        const q = new URLSearchParams();
+        if (projectId != null) q.set("project_id", String(projectId));
+        if (volumeId != null) q.set("volume_id", String(volumeId));
+        const qs = q.toString();
+        return request(`/api/comparisons${qs ? `?${qs}` : ""}`);
+    },
+    getComparison(id) {
+        return request(`/api/comparisons/${encodeURIComponent(id)}`);
+    },
+    createComparison({volumeAId, volumeBId, title = null}) {
+        return request("/api/comparisons", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({volume_a_id: volumeAId, volume_b_id: volumeBId, title}),
+        });
+    },
+    updateComparison(id, payload) {
+        return request(`/api/comparisons/${encodeURIComponent(id)}`, {
+            method: "PATCH",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload),
+        });
+    },
+    deleteComparison(id) {
+        return request(`/api/comparisons/${encodeURIComponent(id)}`, {method: "DELETE"});
+    },
+    // Automatic registration (a processing task): {start?, mode?, metric: "ncc"|"mi", quality: "fast"|"fine"};
+    // resolves with the task (while one of the comparison runs, that one)
+    registerComparison(id, body) {
+        return request(`/api/comparisons/${encodeURIComponent(id)}/register`, {
+            method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
+        });
+    },
+    listRegistrations(id) {
+        return request(`/api/comparisons/${encodeURIComponent(id)}/registrations`);
+    },
     getTask(id) {
         return request(`/api/processing/tasks/${id}`);
     },

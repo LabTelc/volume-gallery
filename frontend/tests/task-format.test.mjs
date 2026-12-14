@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { levelLabel, formatVoxelSize, describeVoxelSize, pickDefaultLevel, timeLeft, taskPercent, taskTitle, lastLogMessage } from "../js/task-format.js";
+import { levelLabel, formatVoxelSize, describeVoxelSize, pickDefaultLevel, timeLeft, taskPercent, taskTitle, lastLogMessage, isRegistrationTask, registrationSummary } from "../js/task-format.js";
 
 test("level labels", () => {
   assert.equal(levelLabel(0), "Full resolution");
@@ -57,4 +57,16 @@ test("describeVoxelSize says whether the voxel is isotropic", () => {
   assert.equal(describeVoxelSize([10, 10, 10], "um"), "isotropic voxel size 10 \u00b5m");
   assert.equal(describeVoxelSize([10, 10, 20], "um"), "voxel size 10 \u00d7 10 \u00d7 20 \u00b5m");
   assert.equal(describeVoxelSize(null, "um"), "");
+});
+
+test("a registration is named after its comparison and summed up in a sentence", () => {
+  const task = { kind: "register_volumes", params: { comparison_title: "A \u2194 B" } };
+  assert.equal(taskTitle(task), "Registration \u00b7 A \u2194 B");
+  assert.ok(isRegistrationTask(task) && !isRegistrationTask({ kind: "tiff_export" }));
+  assert.equal(registrationSummary({ improved: true, metric: "ncc", before: 0.25617, after: 0.93825, turn_deg: 6.712, shift_um: 55.21, scale_change: 1 }),
+    "Similarity 0.256 \u2192 0.938 (correlation): B turned 6.71\u00b0 and moved 55.2 \u00b5m.");
+  assert.match(registrationSummary({ improved: true, metric: "mi", before: 1.06, after: 1.24, turn_deg: 1, shift_um: 12500, scale_change: 1.0123 }),
+    /mutual information.*12\.5 mm, scaled \u00d71\.0123\.$/);
+  assert.match(registrationSummary({ improved: false, metric: "ncc", before: 0.3 }), /could not be improved \(similarity 0\.300, correlation\)/);
+  assert.equal(registrationSummary(null), "");
 });

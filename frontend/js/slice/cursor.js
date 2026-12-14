@@ -243,6 +243,26 @@ export class SliceState {
     return true;
   }
 
+  /**
+   * Sets the orientation (a rotation matrix, physical frame), the panes' roll and the cursor at once, as another set of
+   * views linked to this one dictates (the compare view: js/compare/). The views' zoom and pan are left alone: the
+   * caller sets them. Emits "orientation" when the planes turned and "cursor" when the cursor moved.
+   */
+  setFrame({ R, psi, pos }, source = null) {
+    if (R && R.length === 9 && R.every(Number.isFinite)) {
+      const next = orthonormalize(R);
+      const nextPsi = psi ? Object.fromEntries(AXES.map((a) => [a, Number.isFinite(psi[a]) ? psi[a] : 0])) : this.psi;
+      const turned = next.some((c, i) => Math.abs(c - this.R[i]) > 1e-12) || AXES.some((a) => nextPsi[a] !== this.psi[a]);
+      if (turned) {
+        this.R = next;
+        this.psi = nextPsi;
+        this._ver++;
+        this._emit("orientation", { source });
+      }
+    }
+    if (pos) this.setPos(pos, source);
+  }
+
   /** Back to the axis-aligned planes. */
   resetOrientation(source = null) {
     if (this.R.every((c, i) => c === IDENTITY[i]) && AXES.every((a) => this.psi[a] === 0)) return false;

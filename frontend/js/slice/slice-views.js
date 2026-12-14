@@ -1096,7 +1096,7 @@ export class SliceViews {
     this.renderer.setLut(lutFor(state.tf));
     this._raf = 0;
     this._disposed = false;
-    this.pane3d = grid.querySelector("#pane-3d");
+    this.pane3d = grid.querySelector(".slice-pane-3d"); // (by class: the compare view has two grids, each with its own)
     this.viewer = null;
     this.overlay3d = this.pane3d ? new Overlay3D(this.pane3d, state) : null;
     this.measure3d = this.pane3d ? new Measure3D({ views: this, host: this.pane3d }) : null;
