@@ -14,11 +14,13 @@ class Token(BaseModel):
 class SessionInfo(BaseModel):
     """Who is signed in (GET /api/auth/me) and what a sign-in answers with. The browser's credential is the HttpOnly
     cookie, which scripts cannot read: this is all the frontend gets to know. `access_token`/`token_type` are only
-    present while VG_ALLOW_BEARER_AUTH is on (API / CLI clients)."""
+    present while VG_ALLOW_BEARER_AUTH is on (API / CLI clients). `desktop` is true in the desktop edition only
+    (VG_DESKTOP; the frontend then leaves out what a single local user has no use for), absent otherwise."""
     username: str
     role: Role
     access_token: Optional[str] = None
     token_type: Optional[str] = None
+    desktop: Optional[bool] = None
 
 
 class UserCreate(BaseModel):

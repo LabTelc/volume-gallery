@@ -12,7 +12,7 @@ from .database import init_db, engine
 from .models import User, Role, Volume, Mesh, PointCloud, AssetStatus
 from .security import hash_password, validate_new_password
 from .config import settings, check_secret_key
-from . import audit, sessions, workdir, jobs, processing
+from . import audit, desktop_auth, sessions, workdir, jobs, processing
 from .utils import _now
 from .routers import auth, users, volumes, meshes, pointclouds, branding, shares, uploads, folders, paths, bookmarks, admin
 from .routers import attachments, projects, reports, processing as processing_router, comparisons as comparisons_router
@@ -49,6 +49,9 @@ def _bootstrap_admin():
         if has_any_user:
             return
         password = settings.BOOTSTRAP_ADMIN_PASSWORD
+        if settings.DESKTOP_MODE and not password:
+            desktop_auth.local_admin(session)  # signed in to by token, never by password (desktop_auth.py)
+            return
         if not password:
             print(
                 "[volume-gallery] WARNING: no users exist and VG_ADMIN_PASSWORD is not set. "

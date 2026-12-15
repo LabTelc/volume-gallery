@@ -1,0 +1,7 @@
+# The desktop edition's build: the backend's own requirements plus the packager and the tray icon.
+#   pip install -r desktop/requirements-desktop.txt
+-r ../backend/requirements.txt
+
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+pystray==0.19.5

@@ -24,7 +24,7 @@ def _now() -> str:
 # Secrets the external converters (MeshLab, nxsbuild, nxscompress, PotreeConverter) have no use for. They parse
 # uploaded files with a lot of native code: if one of them is ever made to misbehave, it must not find these in its
 # environment.
-_SECRET_ENV = ("VG_SECRET_KEY", "VG_ADMIN_PASSWORD", "VG_REDIS_URL")
+_SECRET_ENV = ("VG_SECRET_KEY", "VG_ADMIN_PASSWORD", "VG_REDIS_URL", "VG_DESKTOP_TOKEN")
 
 
 def tool_env(**extra: str) -> dict:

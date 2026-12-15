@@ -1,5 +1,5 @@
 // The page script of viewers/mesh.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
-import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, safeUrl } from "../js/api.js";
+import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, safeUrl, isDesktop } from "../js/api.js";
 import { backToFolderButton } from "../js/back-link.js";
 import { toggleHelpPanel } from "../js/help.js";
 import { makeDescriptionExpandable } from "../js/description.js";
@@ -99,7 +99,7 @@ async function init() {
       <div class="viewer-topbar-actions">
         ${volumeId ? `<a href="/viewers/volume.html?id=${encodeURIComponent(volumeId)}"><button type="button" class="icon-btn">${ICON.back}<span>Back to volume</span></button></a>` : ""}
         ${mesh.can_download ? `<button id="download-btn" class="icon-btn">${ICON.download}<span>Download</span></button>` : ""}
-        <button id="share-btn" class="icon-btn" title="Copy a link to this exact view">${ICON.share}<span class="icon-btn-label">Copy link</span></button>
+        ${isDesktop() ? "" : `<button id="share-btn" class="icon-btn" title="Copy a link to this exact view">${ICON.share}<span class="icon-btn-label">Copy link</span></button>`}
         <button id="fullscreen-btn" class="icon-btn primary">${ICON.expand}<span>Fullscreen</span></button>
       </div>
     </div>
@@ -192,7 +192,7 @@ async function init() {
   });
 
         // Share view URL button
-  document.getElementById("share-btn").addEventListener("click", async () => {
+  document.getElementById("share-btn")?.addEventListener("click", async () => { // (none in the desktop edition)
     const btn = document.getElementById("share-btn");
     const origHtml = btn.innerHTML;
 

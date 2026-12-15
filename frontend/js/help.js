@@ -344,7 +344,9 @@ const PAGE_HINTS = {
   },
   manage: {
     topic: "managing",
-    text: (role) => role === "admin"
+    text: (role, { desktop } = {}) => desktop
+      ? "Edit the item\u2019s details, replace the thumbnail or the attached mesh, or delete the item for good."
+      : role === "admin"
       ? "Edit the item\u2019s details, replace the thumbnail or the attached mesh, share the item with readers (or revoke access), create share links, or delete the item for good."
       : "Edit the item\u2019s details, replace the thumbnail or the attached mesh, manage who can see the item, create share links, or delete it for good. Choosing new readers needs an administrator.",
   },
@@ -375,12 +377,13 @@ const store = {
   del: (k) => { try { localStorage.removeItem(k); } catch { /* ditto */ } },
 };
 
-/** HTML of the short note for a page (empty if the user hid it). Put it near the top of <main>. */
-export function pageHint(page, role) {
+/** HTML of the short note for a page (empty if the user hid it). Put it near the top of <main>.
+ *  `opts.desktop` picks the desktop edition's wording where it differs (no sharing there). */
+export function pageHint(page, role, opts = {}) {
   const hint = PAGE_HINTS[page];
   if (!hint || store.get(HINT_PREFIX + page)) return "";
   return `<aside class="page-hint" data-hint="${page}">
-    <p>${esc(hint.text(role))} <a href="${helpUrl(hint.topic)}">More in Help</a></p>
+    <p>${esc(hint.text(role, opts))} <a href="${helpUrl(hint.topic)}">More in Help</a></p>
     <button type="button" class="page-hint-close" aria-label="Hide this note" title="Hide this note">\u00d7</button>
   </aside>`;
 }

@@ -16,6 +16,8 @@ export const CSRF_VALUE = "vg";
 
 // Who is signed in ({username, role}), from /api/auth/me. Null until loadSession() has answered, or when nobody is.
 let currentUser = null;
+// Whether the server is the desktop edition (one local user, see backend/app/desktop.py): from the same answer.
+let desktopEdition = false;
 
 // Consume #vg_st=<token>&vg_sc=<code> from /s/<code> redirect immediately on module load
 (function _consumeShareHash() {
@@ -69,12 +71,20 @@ export async function loadSession() {
     const res = await fetch("/api/auth/me", {credentials: "same-origin", cache: "no-store"});
     if (res.status === 401) {
         currentUser = null;
+        desktopEdition = false;
         return null;
     }
     if (!res.ok) throw new Error(`Could not check the sign-in (${res.status})`);
     const me = await res.json();
     currentUser = {username: me.username, role: me.role};
+    desktopEdition = me.desktop === true;
     return currentUser;
+}
+
+// Whether this is the desktop edition: then the pages leave out what only a shared server needs (user accounts,
+// share links and copied links, the audit log, signing out). Known once loadSession() has answered.
+export function isDesktop() {
+    return desktopEdition;
 }
 
 // Forgets everything about the sign-in in this page and the caches that belong to whoever was signed in. (The cookie
@@ -1190,9 +1200,11 @@ export function renderShell(activePage, role, username) {
             navItems.push({href: "/upload.html", label: "Upload", key: "upload"});
         }
         navItems.push({href: "/processing.html", label: "Queue", key: "processing", badge: true});
-        // Editors manage the filtered datasets here; for admins it is under Admin, with the disks
-        if (role === "editor") navItems.push({href: "/storage.html", label: "Storage", key: "storage"});
-        if (role === "admin") {
+        // Editors manage the filtered datasets here; for admins it is under Admin, with the disks. The desktop
+        // edition has one local admin and no Admin section: Users, Shares and the Audit log are for a shared server.
+        if (role === "editor" || (role === "admin" && isDesktop())) {
+            navItems.push({href: "/storage.html", label: "Storage", key: "storage"});
+        } else if (role === "admin") {
             // Admin-only pages sit under a divider of their own, apart from everyday work.
             navItems.push({divider: "Admin"});
             navItems.push({href: "/admin.html", label: "Users", key: "admin"});
@@ -1204,7 +1216,8 @@ export function renderShell(activePage, role, username) {
         // In a viewer the full Help opens in a new tab, so the viewer keeps its state (the viewer's own
         // Help button shows a small panel next to the view).
         navItems.push({href: "/help.html", label: "Help", key: "help", newTab: window.location.pathname.startsWith("/viewers/")});
-        navItems.push({href: "/account.html", label: "Account", key: "account"});
+        // The desktop edition's local admin has no password to change (the launcher signs it in).
+        if (!isDesktop()) navItems.push({href: "/account.html", label: "Account", key: "account"});
 
         const nav = navItems
             .map(
@@ -1224,7 +1237,7 @@ export function renderShell(activePage, role, username) {
       <div class="rail-top">
         <div class="rail-id">
           <div class="brand"${brandAttrs}>${brandInner}</div>
-          <div class="role-tag">${escapeHtml(role)}</div>
+          ${isDesktop() ? "" : `<div class="role-tag">${escapeHtml(role)}</div>`}
         </div>
         <button type="button" class="rail-collapse-btn" id="rail-collapse-btn" title="${isCollapsed ? "Expand sidebar" : "Minimize sidebar"}" aria-label="Toggle sidebar">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1249,15 +1262,15 @@ export function renderShell(activePage, role, username) {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
             </button>
         </div>
-        <div class="signed-in-as">Signed in as <strong>${escapeHtml(username)}</strong></div>
-        <button id="logout-btn" title="Sign out" aria-label="Sign out">
+        ${isDesktop() ? "" /* one local account: who is signed in says nothing */ : `<div class="signed-in-as">Signed in as <strong>${escapeHtml(username)}</strong></div>`}
+        ${isDesktop() ? "" /* one local user, signed in by the launcher: signing out would only strand them */ : `<button id="logout-btn" title="Sign out" aria-label="Sign out">
           <svg class="logout-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
             <polyline points="16 17 21 12 16 7"/>
             <line x1="21" y1="12" x2="9" y2="12"/>
           </svg>
           <span class="logout-label">Sign out</span>
-        </button>
+        </button>`}
       </div>
     </div>
   `;

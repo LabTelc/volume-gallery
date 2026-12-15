@@ -57,6 +57,7 @@ Detailed documentation has been split into the following guides:
 *   **[Authentication](docs/auth.md)**: The session cookie, CSRF checks, security headers, sign-in lockout, share-link guests, and what a reverse proxy must pass through.
 *   **[Deployment Guide](docs/deployment_guide.md)**: TrueNAS SCALE deployment, HTTPS/TLS requirements, Docker Hub publishing, and backups.
 *   **[Architecture & Internals](docs/architecture_internals.md)**: Backend/frontend design, job queues (Redis), background processing, and permissions.
+*   **[Desktop Edition](docs/desktop.md)**: The portable Windows build (double-click from an external disk), building the frontend without Docker, and its release workflow.
 *   **[Kiln Volume Format](docs/kiln_volume_format.md)**: Deep dive into the sharded volume format specification.
 ## License
 

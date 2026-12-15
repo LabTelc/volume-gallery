@@ -1,0 +1,43 @@
+r"""Zips a built desktop edition for a release:
+
+    python desktop/package.py --version 2.6.0 [--source-url https://github.com/<owner>/<repo>/tree/v2.6.0]
+
+-> desktop/dist/VolumeGallery-<version>-windows-x64.zip, with one top folder VolumeGallery\ that holds
+VolumeGallery.exe, VolumeGallery_files\, README.txt and LICENSE.txt. Unzip it onto the disk; the program makes data\
+and processing\ next to itself at its first start (or copy an existing data\ folder there).
+"""
+import argparse
+import zipfile
+from pathlib import Path
+
+from _common import DESKTOP, REPO, log
+
+PLACEHOLDER = "https://github.com/<owner>/volume-gallery"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--source-url", default=PLACEHOLDER)
+    args = parser.parse_args()
+
+    built = DESKTOP / "dist" / "VolumeGallery"
+    if not (built / "VolumeGallery.exe").exists():
+        raise SystemExit(f"{built} has no VolumeGallery.exe: build it with PyInstaller first (see VolumeGallery.spec)")
+    version = args.version.removeprefix("v")
+    target = DESKTOP / "dist" / f"VolumeGallery-{version}-windows-x64.zip"
+    readme = (DESKTOP / "README-disk.txt").read_text(encoding="utf-8").replace(PLACEHOLDER, args.source_url)
+    readme = readme.replace("Volume Gallery - desktop edition", f"Volume Gallery {version} - desktop edition", 1)
+
+    top = Path("VolumeGallery")
+    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as zf:
+        for path in sorted(built.rglob("*")):
+            if path.is_file():
+                zf.write(path, top / path.relative_to(built))
+        zf.writestr(str(top / "README.txt"), readme.replace("\n", "\r\n"))
+        zf.writestr(str(top / "LICENSE.txt"), (REPO / "LICENSE").read_text(encoding="utf-8").replace("\n", "\r\n"))
+    log(f"{target} ({target.stat().st_size / 1e6:.0f} MB)")
+
+
+if __name__ == "__main__":
+    main()

@@ -196,6 +196,12 @@ class SecurityMiddleware:
                 message["headers"] = headers
             await send(message)
 
+        if settings.DESKTOP_MODE:
+            from .desktop_auth import host_allowed  # (only the desktop edition: see there, DNS rebinding)
+            if not host_allowed(_header(scope, "host")):
+                await JSONResponse({"detail": "Unknown host"}, status_code=403)(scope, receive, send_with_headers)
+                return
+
         error = csrf_error(scope)
         if error:
             await JSONResponse({"detail": error}, status_code=403)(scope, receive, send_with_headers)

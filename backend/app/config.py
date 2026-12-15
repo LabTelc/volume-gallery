@@ -18,6 +18,11 @@ class Settings:
     # Set to 0 ONLY for local development over plain http: the cookie then has no Secure flag and is called
     # "vg_session" instead of "__Host-vg_session" (the __Host- prefix requires Secure).
     COOKIE_SECURE: bool = os.environ.get("VG_COOKIE_SECURE", "1").lower() not in ("0", "false", "no", "off")
+    # --- Desktop edition (app/desktop.py sets these; never set them on a server) ---
+    # One user on one machine: the server listens on loopback only, answers only to a loopback Host name, and
+    # GET /api/auth/desktop?token=VG_DESKTOP_TOKEN signs the browser in as the local admin without a password.
+    DESKTOP_MODE: bool = os.environ.get("VG_DESKTOP", "").lower() in ("1", "true", "yes", "on")
+    DESKTOP_TOKEN: str = os.environ.get("VG_DESKTOP_TOKEN", "")
     # A session ends after this long without a request ...
     SESSION_IDLE_MINUTES: int = int(os.environ.get("VG_SESSION_IDLE_MINUTES", "480"))
     # ... and in any case this long after sign-in.
