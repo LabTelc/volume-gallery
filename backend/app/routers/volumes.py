@@ -594,6 +594,11 @@ def purge_volume(session: Session, volume: Volume) -> None:
     shutil.rmtree(_volume_dir(volume.slug), ignore_errors=True)
     workdir.discard_job("volumes", volume.slug)
     delete_volume_mesh(session, volume)
+    from .. import processing   # (a mesh being made from this volume is unfinished: it goes with its task; a finished one stays)
+    for task in session.exec(select(ProcessingTask).where(ProcessingTask.volume_id == volume.id,
+                                                          ProcessingTask.kind == processing.KIND_VOLUME_MESH,
+                                                          ProcessingTask.status.in_(processing.ACTIVE))).all():
+        processing.discard_dataset(session, task)
     for model in (VolumeAccess, AnimationPath, ViewBookmark, ProcessingTask):
         for row in session.exec(select(model).where(model.volume_id == volume.id)).all():
             session.delete(row)

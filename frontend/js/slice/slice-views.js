@@ -396,6 +396,7 @@ export class Pane {
       gamma: st.gamma,
       lut: needsLut(st.tf), // the plain opaque grey ramp skips the colour table
       ...this.views.filterDisplayOptions(), // (the Filter layout's interpolation and clipping tint; nothing elsewhere)
+      segment: st.segment, // ("Mesh from volume": the voxels in the threshold range are tinted)
     });
     this.drawOverlay(ppv);
     this.updateHeader();

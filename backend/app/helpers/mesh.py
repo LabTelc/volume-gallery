@@ -254,6 +254,15 @@ def _run_prepare(job: dict, work_dir: Path, log: Callable[[str], None]) -> dict:
     return result
 
 
+def simplify_mesh(src: Path, dst: Path, work_dir: Path, *, smooth: int = 0, target_faces: int = 0,
+                  log: Callable[[str], None] = lambda _m: None) -> dict:
+    """Smooths (Taubin, `smooth` steps) and simplifies (to `target_faces` triangles) the PLY at `src` into `dst`, with
+    MeshLab in a process of its own (see mesh_prep.simplify). Returns {faces, vertices}."""
+    work_dir.mkdir(parents=True, exist_ok=True)
+    return _run_prepare({"mode": "simplify", "input": str(src), "output": str(dst), "smooth": int(smooth),
+                         "target_faces": int(target_faces)}, work_dir, log)
+
+
 def convert_mesh_to_nxz(work_dir: Path, mesh_dir: Path, log) -> Path:
     """Reads mesh_dir/_upload.* (data folder) and the extra files in mesh_dir/_extra (textures, materials), keeps the
     intermediate .ply/.nxs in work_dir (scratch folder) and compresses the result directly to mesh_dir/mesh.nxz

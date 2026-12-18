@@ -169,6 +169,17 @@ class Settings:
     # Threads that filter slices of one copy at the same time (empty = the smaller of 4 and the CPU count).
     FILTER_THREADS: int = int(os.environ.get("VG_FILTER_THREADS") or min(4, os.cpu_count() or 2))
 
+    # --- Meshes made from a volume ("Mesh from volume" in the slice views, see helpers/volume_mesh.py) ---
+    # Who may make one, and a reader's time limit, follow the filtered copies (access.can_filter_process,
+    # VG_FILTER_MAX_MINUTES). The surface is found by marching cubes, brick layer by brick layer, and held in memory
+    # until it is cleaned up and simplified: this many triangles (before simplification) is the most a run may make,
+    # about 60 bytes each in memory (0 = no limit). A finer level or a noisy threshold makes more: choose a coarser level,
+    # smooth, or a part of the volume.
+    VOLUME_MESH_MAX_FACES: int = int(os.environ.get("VG_VOLUME_MESH_MAX_FACES") or "30000000")
+    # The largest number of triangles a person may ask the simplified mesh to keep (the viewer streams it, but a
+    # download of a huge mesh is of little use).
+    VOLUME_MESH_MAX_TARGET_FACES: int = int(os.environ.get("VG_VOLUME_MESH_MAX_TARGET_FACES") or "10000000")
+
     # --- Saved views ---
     # Bookmarks and camera paths one user may keep per volume (0 = no limit). A bookmark carries a small picture
     # (up to 60 kB), so this also bounds how much one user can put in the database.

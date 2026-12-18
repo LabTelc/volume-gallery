@@ -1,6 +1,7 @@
 """Reads an uploaded mesh with MeshLab and writes what nxsbuild wants: one PLY, and the texture images it refers to next to it.
 
-Runs in a process of its own (python -m app.helpers.mesh_prep job.json): MeshLab is native code, and a file it cannot
+Runs in a process of its own (python -m app.helpers.mesh_prep job.json; a job with "mode": "simplify" cleans up a mesh
+made from a volume instead, see simplify()): MeshLab is native code, and a file it cannot
 digest can crash it outright, which must not take the web server down with it. The job file says what to do:
 
     {"input": ".../_upload.obj", "ply": ".../temp.ply", "work": ".../scratch",
@@ -131,9 +132,34 @@ def prepare(job, log):
     return {"faces": c.face_number(), "vertices": c.vertex_number(), "textures": names, **notes}
 
 
+def simplify(job, log):
+    """The clean-up of a mesh made from a volume (helpers/volume_mesh.py), job {"mode": "simplify", "input", "output",
+    "smooth": Taubin steps (0: none), "target_faces": triangles to keep (0: all)}: smooths the surface without shrinking it
+    (Taubin) and simplifies it by quadric edge collapse, keeping its normals and topology where it can."""
+    import pymeshlab
+
+    ms = pymeshlab.MeshSet()
+    ms.load_new_mesh(job["input"])
+    ms.meshing_remove_duplicate_vertices()
+    before = ms.current_mesh().face_number()
+    steps = int(job.get("smooth") or 0)
+    if steps > 0:
+        ms.apply_coord_taubin_smoothing(lambda_=0.5, mu=-0.53, stepsmoothnum=steps)
+        log(f"Smoothed ({steps} Taubin steps)")
+    target = int(job.get("target_faces") or 0)
+    if target and before > target:
+        ms.meshing_decimation_quadric_edge_collapse(targetfacenum=target, qualitythr=0.3, preservenormal=True,
+                                                    optimalplacement=True, planarquadric=True, autoclean=True)
+        log(f"Simplified from {before:,} to {ms.current_mesh().face_number():,} triangles")
+    c = ms.current_mesh()
+    ms.save_current_mesh(job["output"], binary=True, save_vertex_normal=False, save_vertex_color=False, save_textures=False)
+    return {"faces": c.face_number(), "vertices": c.vertex_number()}
+
+
 def main(argv):
     job = json.load(open(argv[1], encoding="utf-8"))
-    _emit("result", prepare(job, lambda text: _emit("log", text)))
+    run = simplify if job.get("mode") == "simplify" else prepare
+    _emit("result", run(job, lambda text: _emit("log", text)))
 
 
 if __name__ == "__main__":

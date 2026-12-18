@@ -1,0 +1,370 @@
+// The "Mesh from volume" section of the viewer's control panel (after "Slice views"): a range of intensities, previewed as
+// a tint over the slice views (and, on request, as the 3D view's isosurface), which the server turns into a mesh dataset
+// of the project: marching cubes over one level of the volume, then clean-up and simplification
+// (backend/app/helpers/volume_mesh.py). The pure parts are in segment-mesh.js.
+//
+// The panel is rebuilt with every viewer reload: what the person set is kept on the SliceViews object (`segmentForm`) and
+// the preview in SliceState (`segment`), so a rebuilt section shows the same.
+import { api, escapeHtml } from "../api.js";
+import { formatDuration, regionFromInputs } from "./filter-dataset.js";
+import {
+  defaultMeshName, estimateSentence, fractionInRange, meshLevelText, meshRequestBody, niceValue, otsuThreshold, pickMeshLevel,
+  shortCount, upperOrNull,
+} from "./segment-mesh.js";
+
+const POLL_MS = 2000;
+const ESTIMATE_DELAY_MS = 900;
+const CONFIRM_OVER_SECONDS = 15 * 60;
+const COLOR = "#ff5a1f";
+
+const hexToRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+
+/**
+ * @param {HTMLElement} panelBody  the panel's scrolling body
+ * @param {import("./slice-views.js").SliceViews} views
+ * @param {object} o
+ * @param {{volumeId: number, title: string, role: string}} o.dataset
+ * @param {() => ({counts: number[], min: number, max: number}|null)} o.getHistogram
+ * @param {((value: number) => void)|null} [o.preview3d]  shows the 3D view as the isosurface at this value (null: not offered)
+ * @returns {() => void} unmount
+ */
+export function mountSegmentMesh(panelBody, views, { dataset, getHistogram, preview3d = null }) {
+  panelBody.querySelector('[data-role="segment-section"]')?.remove();
+  const st = views.state;
+  const section = document.createElement("div");
+  section.className = "ctl-collapsible";
+  section.dataset.role = "segment-section";
+  const after = panelBody.querySelector('[data-role="slice-section"]');
+  if (after) after.after(section); else panelBody.appendChild(section);
+  section.innerHTML = `
+    <button type="button" class="ctl-collapsible-header"><span class="ctl-eyebrow">Mesh from volume</span></button>
+    <div class="ctl-collapsible-body filter-dataset" data-role="seg-body"><div class="filter-note">Asking the server\u2026</div></div>`;
+  const header = section.querySelector(".ctl-collapsible-header");
+  const arrow = panelBody.querySelector(".ctl-collapsible-header svg");
+  if (arrow) header.prepend(arrow.cloneNode(true));
+  header.addEventListener("click", () => {
+    section.classList.toggle("open");
+    form.open = section.classList.contains("open");
+    if (form.open) scheduleEstimate();   // (asked only while the section is open: most visits never open it)
+  });
+  const body = section.querySelector('[data-role="seg-body"]');
+
+  // what the person set, kept across rebuilds of the panel
+  const form = (views.segmentForm ??= {
+    open: false, preview: false, level: null, sigma: 0, close: true, minFaces: 100, keep: 0, smooth: 5, targetFaces: 1_000_000, title: "",
+    color: COLOR, opacity: 0.45, region: {}, regionOpen: false, lo: null, hi: null,
+  });
+  if (form.open) section.classList.add("open");
+
+  let options = null;
+  let loadError = "";
+  let task = views.segmentTask ?? null;   // the last mesh asked for here
+  let message = "";
+  let busy = false;
+  let destroyed = false;
+  let timer = 0;
+  let estimate = null;
+  let estimateTimer = 0;
+  let estimateSeq = 0;
+  let lastKey = "";
+
+  /** [min, max] the sliders span: the histogram's range when there is one, else the data type's. */
+  function range() {
+    const h = getHistogram();
+    if (h && h.max > h.min) return [h.min, h.max];
+    if (options && Number.isFinite(options.data_min) && options.data_max - options.data_min < 1e9) return [options.data_min, options.data_max];
+    return [0, 1];
+  }
+  const integer = () => options && !String(options.data_type).startsWith("float");
+  const step = () => { const [a, b] = range(); return integer() ? 1 : +((b - a) / 1000).toPrecision(2); };
+
+  function ensureThreshold() {
+    if (form.lo !== null) return;
+    const [a, b] = range();
+    form.lo = otsuThreshold(getHistogram()) ?? (a + b) / 2;
+    if (integer()) form.lo = Math.round(form.lo);
+    form.hi = b;
+  }
+
+  /** The preview in the slice views follows the form (only while "Show in slices" is on). */
+  function applyPreview() {
+    if (!form.preview) { if (st.segment) st.setSegment(null); return; }
+    const [, b] = range();
+    st.setSegment({ lo: form.lo, hi: upperOrNull(form.hi, b), color: hexToRgb(form.color), opacity: form.opacity, outline: true });
+  }
+
+  const slider = (role, label, value, title) => {
+    const [a, b] = range();
+    const pct = b > a ? ((value - a) / (b - a)) * 100 : 0;
+    return `
+      <div class="ctl-slider-row" title="${title}">
+        <span class="ctl-row-label ctl-slider-label">${label}</span>
+        <div class="ctl-slider-track">
+          <div class="ctl-slider-fill" data-role="fill-${role}" style="width:${Math.max(0, Math.min(100, pct))}%"></div>
+          <input type="range" class="ctl-slider-input" data-role="slider-${role}" min="${a}" max="${b}" step="${step()}" value="${value}">
+        </div>
+        <input type="number" class="ctl-select-input slice-num" data-role="num-${role}" value="${niceValue(value, integer())}" step="${step()}" aria-label="${title}">
+      </div>`;
+  };
+
+  function histogramShare() {
+    const [, b] = range();
+    const f = fractionInRange(getHistogram(), form.lo, upperOrNull(form.hi, b));
+    return f === null ? "" : `About ${(f * 100).toFixed(f < 0.1 ? 1 : 0)} % of the voxels are in this range (histogram).`;
+  }
+
+  function estimateLine() {
+    if (!options?.can_process) return "";
+    if (estimate === null) return "Working out what the mesh would be\u2026";
+    if (estimate.error) return `<span class="filter-unavailable">${escapeHtml(estimate.error)}</span>`;
+    const text = escapeHtml(estimateSentence(estimate, options.unit, formatDuration));
+    return estimate.allowed ? text : `${text} <span class="filter-unavailable">${escapeHtml(estimate.reason || "")}</span>`;
+  }
+
+  function draw() {
+    if (destroyed) return;
+    if (loadError) { body.innerHTML = `<div class="filter-note filter-unavailable">${escapeHtml(loadError)}</div>`; return; }
+    if (!options) return;
+    ensureThreshold();
+    const [, b] = range();
+    const level = pickMeshLevel(options, form.level);
+    const running = task && (task.status === "queued" || task.status === "running");
+    const can = options.can_process;
+    const noUpper = upperOrNull(form.hi, b) === null;
+    body.innerHTML = `
+      <div class="filter-note">The voxels whose values are in the range become the inside of a mesh: its surface runs where the
+        data crosses the thresholds (the line in the slices). The tint shows what is inside.</div>
+      <label class="ctl-toggle-row" title="Tint the voxels in the range in the slice views">
+        <span class="ctl-row-label ctl-toggle-label">Show in slices</span>
+        <input type="checkbox" class="ctl-toggle-input" data-role="seg-preview" ${form.preview ? "checked" : ""}>
+        <span class="ctl-toggle-track"></span>
+      </label>
+      ${slider("lo", "From", form.lo, "Lower threshold, in the units of the data")}
+      ${slider("hi", "To", form.hi, "Upper threshold; at the top of the range there is none")}
+      <div class="filter-row" style="gap:6px;flex-wrap:wrap">
+        <button type="button" class="ctl-mini-btn" data-role="seg-otsu" title="Otsu's threshold of the histogram: the value that best splits it in two">Auto (Otsu)</button>
+        <button type="button" class="ctl-mini-btn" data-role="seg-open" title="No upper threshold: everything above the lower one" ${noUpper ? "disabled" : ""}>No upper limit</button>
+        ${preview3d ? `<button type="button" class="ctl-mini-btn" data-role="seg-3d" title="Show the 3D view as the isosurface at the lower threshold (the 3D view's ISO mode)">Show in 3D</button>` : ""}
+        <input type="color" data-role="seg-color" value="${escapeHtml(form.color)}" title="Colour of the tint" aria-label="Colour of the tint" style="width:2.2em;height:1.6em;padding:0;border:none;background:none">
+      </div>
+      <div class="filter-note" data-role="seg-share">${escapeHtml(histogramShare())}</div>
+      ${can ? `
+      <div class="ctl-eyebrow ctl-subhead">Mesh</div>
+      <label class="ctl-select-row"><span class="ctl-row-label ctl-select-label">Level</span>
+        <select class="ctl-select-input" data-role="seg-level" aria-label="Level of the volume the mesh is made from">
+          ${options.levels.map((l) => `<option value="${l.level}" ${l.level === level ? "selected" : ""}>${escapeHtml(meshLevelText(l, options.unit))}</option>`).join("")}
+        </select></label>
+      <label class="ctl-select-row" title="Gaussian smoothing of the data before the threshold, in voxels of the level (0 = none): noise makes a rough surface and many small pieces. The tint does not show it.">
+        <span class="ctl-row-label ctl-select-label">Smooth data</span>
+        <input type="number" class="ctl-select-input" data-role="seg-sigma" min="0" max="4" step="0.25" value="${form.sigma}"></label>
+      <label class="ctl-select-row" title="Pieces of the surface with fewer triangles are dropped (specks of noise)">
+        <span class="ctl-row-label ctl-select-label">Min piece</span>
+        <input type="number" class="ctl-select-input" data-role="seg-min" min="0" step="10" value="${form.minFaces}"></label>
+      <label class="ctl-select-row" title="Keep only this many of the largest pieces (0 = all)">
+        <span class="ctl-row-label ctl-select-label">Largest</span>
+        <input type="number" class="ctl-select-input" data-role="seg-keep" min="0" step="1" value="${form.keep}"></label>
+      <label class="ctl-select-row" title="Taubin smoothing of the surface (steps; 0 = none). It removes the staircase of the voxels without shrinking the mesh.">
+        <span class="ctl-row-label ctl-select-label">Smooth mesh</span>
+        <input type="number" class="ctl-select-input" data-role="seg-smooth" min="0" max="100" step="1" value="${form.smooth}"></label>
+      <label class="ctl-select-row" title="Simplify the mesh to at most this many triangles (0 = keep all)">
+        <span class="ctl-row-label ctl-select-label">Triangles</span>
+        <input type="number" class="ctl-select-input" data-role="seg-target" min="0" max="${options.max_target_faces}" step="100000" value="${form.targetFaces}"></label>
+      <label class="ctl-toggle-row" title="Close the surface where the object is cut by the edge of the volume (or of the part chosen below), so that the mesh is watertight">
+        <span class="ctl-row-label ctl-toggle-label">Closed at the edges</span>
+        <input type="checkbox" class="ctl-toggle-input" data-role="seg-close" ${form.close ? "checked" : ""}>
+        <span class="ctl-toggle-track"></span>
+      </label>
+      <details data-role="seg-region" ${form.regionOpen ? "open" : ""}>
+        <summary>Only part of the volume</summary>
+        <div class="filter-note">In voxels of the chosen level. Empty = all.</div>
+        ${[["z", "Slices"], ["y", "Rows"], ["x", "Columns"]].map(([a, label]) => `
+        <label class="ctl-select-row"><span class="ctl-row-label ctl-select-label">${label}</span>
+          <input type="number" min="0" step="1" class="ctl-select-input" data-role="seg-${a}0" value="${escapeHtml(form.region[`${a}0`] ?? "")}" placeholder="from" aria-label="${label} from">
+          <input type="number" min="0" step="1" class="ctl-select-input" data-role="seg-${a}1" value="${escapeHtml(form.region[`${a}1`] ?? "")}" placeholder="to" aria-label="${label} to"></label>`).join("")}
+      </details>
+      <label class="ctl-select-row"><span class="ctl-row-label ctl-select-label">Name</span>
+        <input type="text" class="ctl-select-input" data-role="seg-name" maxlength="120" value="${escapeHtml(form.title)}"
+          placeholder="${escapeHtml(defaultMeshName(dataset.title, form.lo, upperOrNull(form.hi, b)))}" aria-label="Name of the new mesh"></label>
+      <div class="filter-note" data-role="seg-estimate">${estimateLine()}</div>
+      <div class="filter-row">
+        <button type="button" class="ctl-mini-btn" data-role="seg-create" ${busy || running || estimate?.allowed === false ? "disabled" : ""}>Create mesh</button>
+        <span class="filter-cost" role="status" aria-live="polite">${escapeHtml(message || progressText(task))}</span>
+      </div>
+      ${task ? `<div class="filter-note">${task.status === "ready"
+        ? `<a href="/viewers/mesh.html?id=${task.params?.mesh_id}">Open the new mesh</a>`
+        : `<a href="/processing.html#task-${task.id}">Follow it on the Processing page</a>`}</div>` : ""}`
+      : `<div class="filter-note filter-unavailable">You may not create meshes in this project. Ask an editor to allow it for you.</div>`}`;
+  }
+
+  function progressText(t) {
+    if (!t) return "";
+    if (t.status === "queued") return "Waiting\u2026";
+    if (t.status === "running") return t.progress_total ? `Working\u2026 ${Math.round((100 * t.progress_done) / t.progress_total)} %` : "Working\u2026";
+    if (t.status === "ready") return "Done.";
+    if (t.status === "failed") return (t.status_log || []).slice(-1)[0]?.replace(/^\S+\s+\S+\s+/, "") ?? "Failed";
+    return t.status;
+  }
+
+  /** Moves a slider and its number field to the form's value (after Otsu, "no upper limit", typing). */
+  function paintSlider(role) {
+    const [a, b] = range();
+    const v = form[role];
+    const input = body.querySelector(`[data-role="slider-${role}"]`);
+    if (!input) return;
+    input.value = v;
+    body.querySelector(`[data-role="fill-${role}"]`).style.width = `${b > a ? Math.max(0, Math.min(100, ((v - a) / (b - a)) * 100)) : 0}%`;
+    const field = body.querySelector(`[data-role="num-${role}"]`);
+    if (document.activeElement !== field) field.value = niceValue(v, integer());
+  }
+
+  function thresholdChanged() {
+    paintSlider("lo");
+    paintSlider("hi");
+    const [, b] = range();
+    const share = body.querySelector('[data-role="seg-share"]');
+    if (share) share.textContent = histogramShare();
+    const name = body.querySelector('[data-role="seg-name"]');
+    if (name) name.placeholder = defaultMeshName(dataset.title, form.lo, upperOrNull(form.hi, b));
+    const open = body.querySelector('[data-role="seg-open"]');
+    if (open) open.disabled = upperOrNull(form.hi, b) === null;
+    applyPreview();
+    scheduleEstimate();
+  }
+
+  function setThreshold(role, value) {
+    if (!Number.isFinite(value)) return;
+    const [a, b] = range();
+    value = Math.min(b, Math.max(a, value));
+    form[role] = value;
+    if (role === "lo" && form.hi < value) form.hi = value;
+    if (role === "hi" && form.lo > value) form.lo = value;
+    if (!form.preview) { form.preview = true; const t = body.querySelector('[data-role="seg-preview"]'); if (t) t.checked = true; }
+    thresholdChanged();
+  }
+
+  function readForm() {
+    const v = (role) => body.querySelector(`[data-role="${role}"]`);
+    if (!v("seg-level")) return;
+    form.level = Number(v("seg-level").value);
+    form.sigma = Math.min(4, Math.max(0, parseFloat(v("seg-sigma").value) || 0));
+    form.minFaces = Math.max(0, parseInt(v("seg-min").value, 10) || 0);
+    form.keep = Math.max(0, parseInt(v("seg-keep").value, 10) || 0);
+    form.smooth = Math.max(0, parseInt(v("seg-smooth").value, 10) || 0);
+    form.targetFaces = Math.max(0, parseInt(v("seg-target").value, 10) || 0);
+    form.close = v("seg-close").checked;
+    form.title = v("seg-name").value;
+    form.regionOpen = v("seg-region").open;
+    for (const key of ["x0", "x1", "y0", "y1", "z0", "z1"]) form.region[key] = v(`seg-${key}`).value;
+  }
+
+  function request() {
+    const [, b] = range();
+    return meshRequestBody({ ...form, level: pickMeshLevel(options, form.level), rangeMax: b, region: regionFromInputs(form.region) });
+  }
+
+  function scheduleEstimate(force = false) {
+    if (!options?.can_process || destroyed || !form.open) return;
+    const req = request();
+    const key = JSON.stringify([req.level, req.lo, req.hi, req.sigma, req.region, req.close]);
+    if (!force && key === lastKey) return;
+    lastKey = key;
+    clearTimeout(estimateTimer);
+    estimate = null;
+    const slot = body.querySelector('[data-role="seg-estimate"]');
+    if (slot) slot.innerHTML = estimateLine();
+    const seq = ++estimateSeq;
+    estimateTimer = setTimeout(async () => {
+      try {
+        const answer = await api.estimateVolumeMesh(dataset.volumeId, req);
+        if (seq !== estimateSeq || destroyed) return;
+        estimate = answer;
+      } catch (err) {
+        if (seq !== estimateSeq || destroyed) return;
+        estimate = { error: err.message || "The server could not estimate it." };
+      }
+      const el = body.querySelector('[data-role="seg-estimate"]');
+      if (el) el.innerHTML = estimateLine();
+      const btn = body.querySelector('[data-role="seg-create"]');
+      if (btn) btn.disabled = busy || (task && (task.status === "queued" || task.status === "running")) || estimate?.allowed === false;
+    }, ESTIMATE_DELAY_MS);
+  }
+
+  async function create() {
+    readForm();
+    if (estimate?.seconds > CONFIRM_OVER_SECONDS
+        && !window.confirm(`This will take about ${formatDuration(estimate.seconds)} on the server. Continue?`)) return;
+    if (estimate && options.max_faces && estimate.faces > 0.8 * options.max_faces
+        && !window.confirm(`The surface may have about ${shortCount(estimate.faces)} triangles, near the server's limit of ${shortCount(options.max_faces)}. Continue?`)) return;
+    busy = true;
+    message = "Asking the server\u2026";
+    draw();
+    try {
+      task = views.segmentTask = await api.createVolumeMesh(dataset.volumeId, request());
+      message = "";
+      poll();
+    } catch (err) {
+      message = err.message || "The server refused.";
+    }
+    busy = false;
+    draw();
+  }
+
+  function poll() {
+    clearTimeout(timer);
+    if (destroyed || !task || task.status === "ready" || task.status === "failed") return;
+    timer = setTimeout(async () => {
+      try {
+        task = views.segmentTask = await api.getTask(task.id);
+        draw();
+      } catch (_) { /* a hiccup: ask again */ }
+      poll();
+    }, POLL_MS);
+  }
+
+  // ------------------------------------------------------------------------------------ events
+  body.addEventListener("input", (e) => {
+    const role = e.target.dataset.role;
+    if (role === "slider-lo" || role === "slider-hi") setThreshold(role.slice(7), parseFloat(e.target.value));
+  });
+  body.addEventListener("change", (e) => {
+    const role = e.target.dataset.role ?? "";
+    if (role === "num-lo" || role === "num-hi") { setThreshold(role.slice(4), parseFloat(e.target.value)); paintSlider(role.slice(4)); return; }
+    if (role === "seg-preview") { form.preview = e.target.checked; applyPreview(); return; }
+    if (role === "seg-color") { form.color = e.target.value; applyPreview(); return; }
+    if (role.startsWith("seg-")) { readForm(); scheduleEstimate(); }
+  });
+  body.addEventListener("click", (e) => {
+    const role = e.target.closest("[data-role]")?.dataset.role;
+    if (role === "seg-otsu") {
+      const t = otsuThreshold(getHistogram());
+      if (t === null) { message = "The histogram cannot be split."; draw(); return; }
+      setThreshold("lo", integer() ? Math.round(t) : t);
+      setThreshold("hi", range()[1]);
+    } else if (role === "seg-open") {
+      setThreshold("hi", range()[1]);
+    } else if (role === "seg-3d") {
+      preview3d?.(form.lo);
+    } else if (role === "seg-create") {
+      create();
+    }
+  });
+  body.addEventListener("toggle", (e) => { if (e.target.matches('[data-role="seg-region"]')) form.regionOpen = e.target.open; }, true);
+
+  (async () => {
+    try {
+      options = await api.volumeMeshOptions(dataset.volumeId);
+    } catch (err) {
+      loadError = err.message || "Could not ask the server.";
+    }
+    if (destroyed) return;
+    draw();
+    if (options) { applyPreview(); scheduleEstimate(true); poll(); }
+  })();
+
+  return () => {
+    destroyed = true;
+    clearTimeout(timer);
+    clearTimeout(estimateTimer);
+    section.remove();
+  };
+}

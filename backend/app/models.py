@@ -227,6 +227,11 @@ class Mesh(AssetBase, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     file_extension: Optional[str] = Field(default="stl")  # file extension, e.g. "stl" or "ply"
     volume_id: Optional[int] = Field(default=None, foreign_key="volume.id", index=True)
+    # A mesh made from a volume by "Mesh from volume" (helpers/volume_mesh.py): the volume it was made from and how (JSON:
+    # {level, lo, hi, sigma, region, ...}). Both are empty for an uploaded mesh. Unlike volume_id (a mesh uploaded WITH a
+    # volume, reached only through it), such a mesh is a dataset of its own in the project; the source may be deleted later.
+    derived_from_id: Optional[int] = Field(default=None, index=True)
+    derived_spec: str = Field(default="")
 
 
 class MeshAccess(AssetAccessBase, table=True):

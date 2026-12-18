@@ -17,6 +17,8 @@ struct U {
   f: vec4f,  // display effects: interpolation (0 nearest, 1 bilinear, 2 bicubic), clipping tint (0/1), contour levels (0 = off), relief strength (0 = off)
   g: vec4f,  // relief: the direction the light travels on screen (x, y; y down), voxels per texel; orientation colouring (0 = off, else its saturation)
   h: vec4f,  // tone curve (0 off, 1 sigmoid, 2 log, 3 square root), its contrast and midpoint; equalise strength (0 = off)
+  i: vec4f,  // segmentation preview: on (0/1), lower and upper threshold (data units), opacity of the tint
+  j: vec4f,  // segmentation preview: tint colour (rgb), outline (0/1): a line where the mesh's surface will be
 };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var plane: texture_2d<${sampleType}>;
@@ -155,6 +157,10 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let levels = u.f.z;
   let cx = g0 * levels;                          // iso-contours: lines where this crosses a whole number
   let fw = fwidth(cx);                           // (how fast it changes per screen pixel: the lines stay ~1 px wide)
+  // segmentation preview: the field the server's marching cubes uses, min(v - lo, hi - v): > 0 inside the range; its
+  // zero line is where the surface of the mesh will be
+  let segF = min(v - u.i.y, u.i.z - v);
+  let segW = fwidth(segF);
   if (outside) {
     return vec4f(bg, bg, bg, 1.0);
   }
@@ -201,6 +207,13 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
       rgb = mix(rgb, vec3f(1.0, 0.2, 0.15), 0.5);
     }
   }
+  if (u.i.x > 0.5) {
+    if (segF >= 0.0) { rgb = mix(rgb, u.j.rgb, u.i.w); }
+    if (u.j.w > 0.5) {
+      let a = 1.0 - clamp(abs(segF) / max(segW, 1e-6), 0.0, 1.0);
+      rgb = mix(rgb, u.j.rgb, a);
+    }
+  }
   if (levels > 0.0 && g0 > 0.0 && g0 < 1.0) { // (not in the clipped areas: g0 is constant there)
     let d = abs(fract(cx + 0.5) - 0.5);
     let a = 1.0 - clamp(d / max(fw, 1e-6), 0.0, 1.0);
@@ -222,11 +235,15 @@ export function shaderSource(sample) {
   return WGSL(s.type, s.toF32);
 }
 
-/** Size of the uniform block in bytes (8 vec4f; see the struct U in the shader). */
-export const UNIFORM_BYTES = 128;
+/** Size of the uniform block in bytes (10 vec4f; see the struct U in the shader). */
+export const UNIFORM_BYTES = 160;
+
+/** The upper threshold the shader is given when there is none (everything above the lower one is inside). */
+export const NO_UPPER = 3.0e38;
 
 /**
- * The 32 floats of the uniform block (see the struct U in the shader). The display effects (`interpolation`
+ * The 40 floats of the uniform block (see the struct U in the shader). `segment` ({lo, hi, color: [r, g, b] 0..1,
+ * opacity, outline}; hi null: no upper bound) tints the voxels a mesh made from the volume would enclose. The display effects (`interpolation`
  * 0 / 1 / 2, `clipping`, `contours`, `relief`, `reliefAngle`, `voxelsPerTexel`, `tone` 0..3, `toneContrast`,
  * `toneMidpoint`, `equalise`) default to off, so a pane that does not set them draws exactly as before (bilinear,
  * no tint, no lines, no relief, no curves).
@@ -235,6 +252,7 @@ export function buildUniforms(v, stride = 1) {
   const taps = stride > 1 ? 1 : minifyTaps(v.ppv);
   // the light comes from `reliefAngle` degrees clockwise from the top of the screen; it travels the other way
   const a = ((v.reliefAngle ?? 315) * Math.PI) / 180;
+  const seg = v.segment && Number.isFinite(v.segment.lo) ? v.segment : null;
   return new Float32Array([
     v.width, v.height, v.view.centerU, v.view.centerV,
     v.ppv.u, v.ppv.v, v.flip.u, v.flip.v,
@@ -244,6 +262,8 @@ export function buildUniforms(v, stride = 1) {
     v.interpolation ?? 1, v.clipping ? 1 : 0, v.contours ?? 0, v.relief ?? 0,
     -Math.sin(a), Math.cos(a), Math.max(v.voxelsPerTexel ?? stride, 1e-6), v.orientation ?? 0,
     v.tone ?? 0, v.toneContrast ?? 0, v.toneMidpoint ?? 0.5, v.equalise ?? 0,
+    seg ? 1 : 0, seg ? seg.lo : 0, seg ? (seg.hi ?? NO_UPPER) : 0, seg ? (seg.opacity ?? 0.45) : 0,
+    ...(seg?.color ?? [1, 0.25, 0.2]), seg && seg.outline !== false ? 1 : 0,
   ]);
 }
 

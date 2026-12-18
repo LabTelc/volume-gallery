@@ -257,6 +257,7 @@
     let currentViewer = null;
     let histogramPromise = null; // GET /api/volumes/{id}/histogram, started with the first load
     let histogramData = null; // its result; drawn behind the transfer function curve
+    let showIsoIn3d = null; // (value) => the 3D view as the isosurface there; set by the control panel ("Mesh from volume")
     let sliceInfoPromise = null; // GET .../slices/{token}/info, started with the first load: the starting isoValue and ramp
     // Extra URL parameters owned by the slice views (cursor, layout, window); set once they exist
     let sliceUrlParams = () => ({});
@@ -398,6 +399,7 @@
         seg: $("layout-seg"),
         blockedLayouts: blockedLayoutsFor(role), // the Filter layout is for everybody with an account, not for guests
         dataset: { volumeId, title: volume.title, role },
+        preview3d: (value) => showIsoIn3d?.(value),
         getAccessUrl: async () => (await api.sliceAccessUrl(volumeId)).url,
         params,
         debug: params.get("debug") === "slices",
@@ -1342,6 +1344,7 @@
           lodRow.classList.toggle("disabled", !lodAvailable);
         },
       });
+      showIsoIn3d = (value) => tfControls.showIso(value);
 
       // --- Scene section ---
       panel.querySelector('[data-role="up-axis"]').addEventListener("change", (evt) => {

@@ -23,6 +23,7 @@ _ADDED_COLUMNS["folder"] = (("owner_id", "INTEGER"),)
 _ADDED_COLUMNS["viewbookmark"] = (("is_public", "BOOLEAN NOT NULL DEFAULT 1"),)
 _ADDED_COLUMNS["animationpath"] = (("is_public", "BOOLEAN NOT NULL DEFAULT 1"),)  # (same for the saved paths)
 _ADDED_COLUMNS["volume"] += (("derived_from_id", "INTEGER"), ("derived_spec", "TEXT NOT NULL DEFAULT ''"))
+_ADDED_COLUMNS["mesh"] += (("derived_from_id", "INTEGER"), ("derived_spec", "TEXT NOT NULL DEFAULT ''"))   # (meshes made from a volume)
 _ADDED_COLUMNS["projectaccess"] = (("can_process", "BOOLEAN NOT NULL DEFAULT 0"),)
 _ADDED_COLUMNS["processingtask"] = (
     ("project_id", "INTEGER"), ("project_slug", "TEXT NOT NULL DEFAULT ''"), ("project_title", "TEXT NOT NULL DEFAULT ''"),

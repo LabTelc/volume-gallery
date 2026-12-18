@@ -667,6 +667,14 @@ export function mountTfControls(host, viewer, { getHistogram = () => null, setMo
       if (settled && rebuildColorEditor) rebuildColorEditor(); // the colour editor follows once the animation is over
     },
     get mode() { return state.mode; },
+    /** The 3D view as the isosurface at `value` (an intensity of the data): what "Mesh from volume" will make. */
+    showIso(value) {
+      const [lo, hi] = transferAxis(viewer.metadata, getHistogram()?.dtype) ?? [0, 1];
+      if (!(hi > lo) || !Number.isFinite(value)) return;
+      viewer.isoValue = Math.min(1, Math.max(0, (value - lo) / (hi - lo)));
+      modeButtons.find((b) => b.dataset.mode === "iso")?.click();   // (the mode, the buttons and the iso slider follow)
+      dirty();
+    },
     destroy() {
       tfResizeObserver?.disconnect();
       host.replaceChildren();

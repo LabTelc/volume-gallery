@@ -7,6 +7,8 @@ import { mountSliceControls, mountSlicePlaceholder } from "./slice-controls.js";
 import { mountMeasureControls } from "./measure-ui.js";
 import { mountDebugPanel } from "./debug-panel.js";
 import { mountFilterDebug } from "./filter-debug.js";
+import { mountSegmentMesh } from "./segment-mesh-ui.js";
+import { canUseFilter } from "./filter-dataset.js";
 
 /**
  * @param {object} o
@@ -17,14 +19,22 @@ import { mountFilterDebug } from "./filter-debug.js";
  * @param {(message: string) => void} o.onError
  * @param {boolean} [o.debug]
  * @param {string[]} [o.blockedLayouts]  layouts the person may not enter: their buttons are hidden and setLayout refuses them
- * @param {{volumeId: number, title: string, role: string}|null} [o.dataset]  for the Filter layout's "Create dataset"
+ * @param {{volumeId: number, title: string, role: string}|null} [o.dataset]  for the Filter layout's "Create dataset" and "Mesh from volume"
+ * @param {((value: number) => void)|null} [o.preview3d]  "Mesh from volume"'s "Show in 3D": the 3D view as the isosurface at this value
  */
-export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError, debug = false, fetchFn, blockedLayouts = [], dataset = null }) {
+export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError, debug = false, fetchFn, blockedLayouts = [], dataset = null, preview3d = null }) {
   let views = null;
   let creating = null;
   let viewer = null;
   let unmountControls = null;
   let unmountMeasure = null;
+  let unmountSegment = null;   // "Mesh from volume" (only with the slice views: its preview tints their panes)
+  const mountSegment = (host, v) => {
+    unmountSegment?.();
+    unmountSegment = v && dataset && canUseFilter(dataset.role)
+      ? mountSegmentMesh(host, v, { dataset, getHistogram: () => histogram, preview3d })
+      : null;
+  };
   const measuringListeners = new Set(); // called with the ruler's state; they survive the slice views being created later
   const layoutListeners = new Set();    // called with the layout name; the same
   let unsubMeasuring = null;
@@ -58,6 +68,7 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
           unmountControls = mountSliceControls(controlsHost, v, { getHistogram: () => histogram });
           unmountMeasure?.();
           unmountMeasure = mountMeasureControls(controlsHost, { views: v, onEnable: enableMeasure });
+          mountSegment(controlsHost, v);
         }
         if (debug) {
           const offPanel = mountDebugPanel(grid.parentElement ?? grid, v);
@@ -153,6 +164,7 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
       unmountControls = views ? mountSliceControls(panelBody, views, { getHistogram: () => histogram }) : mountSlicePlaceholder(panelBody, enableCursor);
       unmountMeasure?.();
       unmountMeasure = mountMeasureControls(panelBody, { views, onEnable: enableMeasure });
+      mountSegment(panelBody, views);
     },
     /** Extra query parameters for the page's URL sync (empty until the slice views exist). */
     toParams() { return views ? views.toParams() : {}; },
@@ -160,6 +172,7 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
     dispose() {
       unmountControls?.();
       unmountMeasure?.();
+      unmountSegment?.();
       unsubMeasuring?.();
       unmountDebug?.();
       views?.dispose();

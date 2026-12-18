@@ -118,6 +118,8 @@ services:
       VG_FILTER_MAX_MINUTES: ${VG_FILTER_MAX_MINUTES:-120}
       VG_FILTER_TTL_DAYS: ${VG_FILTER_TTL_DAYS:-0}
       VG_FILTER_THREADS: ${VG_FILTER_THREADS:-}  # empty = min(4, CPU count)
+      VG_VOLUME_MESH_MAX_FACES: ${VG_VOLUME_MESH_MAX_FACES:-30000000}
+      VG_VOLUME_MESH_MAX_TARGET_FACES: ${VG_VOLUME_MESH_MAX_TARGET_FACES:-10000000}
       VG_TASK_MAX_ACTIVE_PER_USER: ${VG_TASK_MAX_ACTIVE_PER_USER:-1}
       VG_TASK_MAX_PER_DAY: ${VG_TASK_MAX_PER_DAY:-10}
       VG_REPORT_IMAGE_MAX_MB: ${VG_REPORT_IMAGE_MAX_MB:-20}
@@ -164,6 +166,7 @@ services:
       VG_HISTOGRAM_THREADS: ${VG_HISTOGRAM_THREADS:-}  # empty = min(4, CPU count)
       VG_EXPORT_RETENTION_HOURS: ${VG_EXPORT_RETENTION_HOURS:-24}  # (the worker sets when a TIFF stack expires)
       VG_EXPORT_THREADS: ${VG_EXPORT_THREADS:-}  # empty = min(4, CPU count)
+      VG_VOLUME_MESH_MAX_FACES: ${VG_VOLUME_MESH_MAX_FACES:-30000000}  # (the worker makes the meshes of "Mesh from volume")
     volumes:
       - ${VG_HOST_DATA_DIR:-./data}:/data
       - ${VG_HOST_PROCESSING_DIR:-./processing}:/processing

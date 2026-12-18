@@ -1047,6 +1047,28 @@ export const api = {
         });
     },
 
+    // Meshes made from a volume: the surface of a threshold range, found by the server (a new mesh in the same project).
+    // volumeMeshOptions: {can_process, data_type, data_min, data_max, unit, default_level, levels: [{level, dimensions,
+    // voxel_size, voxels}], max_faces, max_target_faces, limit_seconds}; estimateVolumeMesh: {fraction, faces, pieces,
+    // seconds, inside_volume, allowed, reason}; createVolumeMesh resolves with the task (task.params.mesh_id is the new mesh).
+    volumeMeshOptions(volumeId) {
+        return request(`/api/processing/volume-mesh/${volumeId}`);
+    },
+    estimateVolumeMesh(volumeId, body) {
+        return request(`/api/processing/volume-mesh/${volumeId}/estimate`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(body),
+        });
+    },
+    createVolumeMesh(volumeId, body) {
+        return request(`/api/processing/volume-mesh/${volumeId}`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(body),
+        });
+    },
+
     // The report of a project as a PDF: resolves with the task (a PDF in the same font that is already waiting or being
     // made is returned instead of a second one). `font` is an id from reportPdfFonts() (omitted: the server's default).
     // Follow the task with getTask(id) and fetch the file with taskAccessUrl(id).

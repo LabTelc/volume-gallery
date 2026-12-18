@@ -70,6 +70,9 @@ export class SliceState {
     // how a magnified slice is drawn ("pixel" | "smooth" | "sharp") and the tint of values outside the window
     this.interpolation = "smooth";
     this.clipIndicator = false;
+    // The preview of "Mesh from volume" (segment-mesh-ui.js): {lo, hi, color, opacity, outline} tints the voxels in the
+    // threshold range in every pane except the filtered one; null: off
+    this.segment = null;
     this.linkZoom = false;
     this.showCrosshair = true;
     this.showScaleBar = true; // length reference in each slice pane
@@ -419,6 +422,11 @@ export class SliceState {
     if (!AXES.includes(axis) || axis === this.filterAxis) return;
     this.filterAxis = axis;
     this._emit("filteraxis", { axis });
+  }
+  /** The segmentation preview ({lo, hi, color, opacity, outline} or null); emits "option" like the other display options. */
+  setSegment(seg) {
+    this.segment = seg && Number.isFinite(seg.lo) ? { ...seg } : null;
+    this._emit("option", { name: "segment" });
   }
   setOption(name, value) {
     this[name] = value;

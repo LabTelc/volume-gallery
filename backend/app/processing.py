@@ -13,6 +13,9 @@ becomes "expired" (rows of expired and failed tasks are forgotten after FORGET_A
                                                  nginx from the same place as the volume's other files
     <projects>/<slug>/exports/t<task id>.pdf     the same for a task of a project (the PDF of its report)
 
+A mesh made from a volume ("volume_mesh", helpers/volume_mesh.py) is like a filtered copy: its result is a new mesh in
+the volume's project (the task's volume_id is the SOURCE volume, params["mesh_id"] the new mesh).
+
 A registration of a comparison ("register_volumes", registration.py) has no file either: the transform it found is
 kept in the task's params ("result") and the compare view offers it to the person.
 
@@ -37,15 +40,16 @@ from .database import engine
 from . import report_store
 from .helpers import report_pdf, tiff_export
 from .helpers.slices import SliceError
-from .models import AssetStatus, ProcessingTask, Project, ProjectAttachment, ProjectImage, ProjectReport, TaskStatus, User, Volume
+from .models import AssetStatus, Mesh, ProcessingTask, Project, ProjectAttachment, ProjectImage, ProjectReport, TaskStatus, User, Volume
 from .utils import _now, get_utc_now
 
 KIND_TIFF = "tiff_export"
 KIND_REPORT_PDF = "report_pdf"
 KIND_FILTER_VOLUME = "filter_volume"   # a new volume made by filtering every slice of another (helpers/filter_volume.py)
 KIND_REGISTER = "register_volumes"     # the automatic registration of a comparison (registration.py)
-#: Kinds whose result is not a file to download: the new volume stays; the task row only records how it was made.
-DATASET_KINDS = (KIND_FILTER_VOLUME,)
+KIND_VOLUME_MESH = "volume_mesh"       # a new mesh made from the surface of a threshold of a volume (helpers/volume_mesh.py)
+#: Kinds whose result is not a file to download: the new dataset stays; the task row only records how it was made.
+DATASET_KINDS = (KIND_FILTER_VOLUME, KIND_VOLUME_MESH)
 #: Kinds with no file at all: what they found is kept in the task's params ("result") and does not expire.
 NO_FILE_KINDS = DATASET_KINDS + (KIND_REGISTER,)
 EXPORTS_DIR = "exports"
@@ -261,6 +265,78 @@ def _run_filter_volume(session: Session, task: ProcessingTask, progress: Callabl
     _invalidate_volume_cache(target.id)
 
 
+def _run_volume_mesh(session: Session, task: ProcessingTask, progress: Callable[[int, int], None]) -> None:
+    """Finds the surface of the threshold range of the source volume (task.volume_id) and makes it the mesh the task's
+    params name (mesh_id): marching cubes to a PLY on the processing disk, then MeshLab's smoothing and simplification
+    into the mesh's _upload.ply (what a download gives), then the usual conversion to the viewer's Nexus file."""
+    from . import workdir
+    from .helpers import mesh as mesh_helpers, volume_mesh
+
+    params = params_of(task)
+    mesh = session.get(Mesh, int(params.get("mesh_id") or 0))
+    if mesh is None:
+        raise TaskCancelled()
+    source = session.get(Volume, task.volume_id)
+    if source is None or source.status != AssetStatus.ready:
+        raise TaskError("The volume this mesh is made from is gone or no longer ready")
+    level = int(params.get("level", 0))
+    mesh_dir = settings.MESHES_DIR / mesh.slug
+    mesh_dir.mkdir(parents=True, exist_ok=True)
+    scratch = workdir.work_dir_for("meshes", mesh.slug, mesh_dir)
+    scratch.mkdir(parents=True, exist_ok=True)
+    steps = [0]
+
+    def log(message: str) -> None:
+        print(f"[Task {task.id}] {message}")
+        add_log(task, message)
+        mesh.status_log = (mesh.status_log or "") + f"{_now()}  {message}\n"
+        session.add(task)
+        session.add(mesh)
+        session.commit()
+
+    def layer_progress(done: int, total: int) -> None:
+        steps[0] = total
+        progress(done, total + 2)   # (+ the clean-up and the conversion)
+
+    hi = params.get("hi")
+    log(f"Surface of level {level} of '{source.title}' where the data is "
+        + (f"between {params['lo']:g} and {hi:g}" if hi is not None else f"above {params['lo']:g}")
+        + (f", smoothed by {params.get('sigma', 0):g} voxels" if params.get("sigma") else ""))
+    raw = scratch / "surface.ply"
+    try:
+        result = volume_mesh.run_surface(
+            settings.VOLUMES_DIR / source.slug, level, float(params["lo"]), None if hi is None else float(hi), raw, scratch,
+            sigma=float(params.get("sigma") or 0), region=tuple(params["region"]) if params.get("region") else None,
+            close=bool(params.get("close", True)), min_faces=int(params.get("min_faces") or 0), keep=int(params.get("keep") or 0),
+            max_faces=settings.VOLUME_MESH_MAX_FACES, threads=settings.FILTER_THREADS, progress=layer_progress, log=log,
+        )
+    except volume_mesh.SurfaceAborted as exc:
+        raise TaskError(str(exc)) from exc
+    except SliceError as exc:
+        raise TaskError(str(exc)) from exc
+    upload = mesh_dir / "_upload.ply"
+    smooth, target = int(params.get("smooth") or 0), int(params.get("target_faces") or 0)
+    try:
+        if smooth or (target and result["faces"] > target):
+            mesh_helpers.simplify_mesh(raw, upload, scratch, smooth=smooth, target_faces=target, log=log)
+            raw.unlink(missing_ok=True)
+        else:
+            shutil.move(str(raw), str(upload))
+        progress(steps[0] + 1, steps[0] + 2)
+        log("Converting to the viewer's multi-resolution format")
+        mesh_helpers.convert_mesh_to_nxz(scratch, mesh_dir, log)
+    except ValueError as exc:
+        raise TaskError(str(exc)) from exc
+    finally:
+        workdir.discard_job("meshes", mesh.slug)
+    session.refresh(mesh)
+    mesh.status = AssetStatus.ready
+    mesh.finished_at = get_utc_now()
+    mesh.status_log = (mesh.status_log or "") + f"{_now()}  Ready\n"
+    session.add(mesh)
+    task.result_bytes = sum(f.stat().st_size for f in (upload, mesh_dir / mesh_helpers.OUTPUT_FILE) if f.exists())
+
+
 def _run_register(session: Session, task: ProcessingTask, progress: Callable[[int, int], None]) -> None:
     """Registers volume B of a comparison to its volume A, starting from the alignment the person made (params
     "start"); the refined transform goes in params["result"] for the compare view to offer (nothing else changes)."""
@@ -315,6 +391,9 @@ def discard_dataset(session: Session, task: ProcessingTask, reason: Optional[str
     list as failed, its files removed; without (it was stopped) the volume is deleted as if it had never been made."""
     from . import workdir
 
+    if task.kind == KIND_VOLUME_MESH:
+        _discard_mesh(session, task, reason)
+        return
     if task.kind != KIND_FILTER_VOLUME:
         return
     volume = session.get(Volume, task.volume_id)
@@ -334,11 +413,36 @@ def discard_dataset(session: Session, task: ProcessingTask, reason: Optional[str
     session.add(volume)
 
 
+def _discard_mesh(session: Session, task: ProcessingTask, reason: Optional[str]) -> None:
+    """discard_dataset for a mesh made from a volume: its files go; without a reason (stopped) the mesh row too, with one
+    (failed) the row stays, failed, with the reason in its log."""
+    from . import workdir
+
+    mesh = session.get(Mesh, int(params_of(task).get("mesh_id") or 0))
+    slug = mesh.slug if mesh is not None else str(params_of(task).get("mesh_slug") or "")
+    if not slug:
+        return
+    workdir.discard_job("meshes", slug)
+    folder = settings.MESHES_DIR / slug
+    shutil.rmtree(folder, ignore_errors=True)
+    if mesh is None:
+        return
+    if reason is None:
+        session.delete(mesh)
+        return
+    folder.mkdir(parents=True, exist_ok=True)   # (the folder keeps the slug for the failed row)
+    mesh.status = AssetStatus.failed
+    mesh.finished_at = get_utc_now()
+    mesh.status_log = (mesh.status_log or "") + f"{_now()}  Failed: {reason}\n"
+    session.add(mesh)
+
+
 RUNNERS: Dict[str, Callable[[Session, ProcessingTask, Callable[[int, int], None]], None]] = {
     KIND_TIFF: _run_tiff_export,
     KIND_REPORT_PDF: _run_report_pdf,
     KIND_FILTER_VOLUME: _run_filter_volume,
     KIND_REGISTER: _run_register,
+    KIND_VOLUME_MESH: _run_volume_mesh,
 }
 
 

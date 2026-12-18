@@ -70,3 +70,11 @@ test("a registration is named after its comparison and summed up in a sentence",
   assert.match(registrationSummary({ improved: false, metric: "ncc", before: 0.3 }), /could not be improved \(similarity 0\.300, correlation\)/);
   assert.equal(registrationSummary(null), "");
 });
+
+test("a mesh made from a volume is a dataset task with its own title", async () => {
+  const { taskTitle, isDatasetTask, isMeshTask } = await import("../js/task-format.js");
+  const t = { kind: "volume_mesh", params: { mesh_title: "Bone", level: 1 } };
+  assert.equal(taskTitle(t), "Mesh from volume \u00b7 Bone \u00b7 1/2 resolution");
+  assert.ok(isDatasetTask(t) && isMeshTask(t));
+  assert.ok(!isMeshTask({ kind: "filter_volume" }));
+});

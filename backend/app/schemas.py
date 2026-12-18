@@ -887,6 +887,61 @@ class FilterEstimate(BaseModel):
     reason: Optional[str] = None
 
 
+class VolumeMeshLevel(BaseModel):
+    level: int
+    dimensions: List[int]
+    voxel_size: List[float]
+    voxels: int
+
+
+class VolumeMeshOptions(BaseModel):
+    """What "Mesh from volume" offers for one volume (GET /api/processing/volume-mesh/{id})."""
+    volume_id: int
+    title: str
+    data_type: str
+    data_min: float                  # the values the data type can hold (the threshold is clamped to them)
+    data_max: float
+    unit: Optional[str] = None
+    can_process: bool                # this person may make meshes of this volume (as for filtered copies)
+    default_level: int
+    levels: List[VolumeMeshLevel]
+    max_faces: int                   # the most triangles a run may find before it is simplified (0: no limit)
+    max_target_faces: int            # the most triangles the simplified mesh may keep
+    limit_seconds: Optional[float] = None   # how long one run of this person may take (readers), None: no limit
+
+
+class VolumeMeshParams(BaseModel):
+    """What decides the surface: a level, the threshold range [lo, hi] in the data's own values (hi empty: everything above
+    lo), the smoothing before the threshold (Gaussian, in voxels of the level), a part of the volume, and whether the
+    surface is closed where the object meets the edge of that part."""
+    level: int = Field(ge=0, le=64)
+    lo: float
+    hi: Optional[float] = None
+    sigma: float = Field(default=0.0, ge=0.0, le=4.0)
+    region: Optional[FilterRegion] = None
+    close: bool = True
+
+
+class VolumeMeshEstimate(BaseModel):
+    sample_level: int                # the level the estimate was run on
+    fraction: float                  # share of the voxels (of the region) in the threshold range
+    inside_volume: float             # their volume, in the volume's unit cubed
+    faces: int                       # triangles the surface is expected to have, before it is simplified
+    pieces: int                      # separate pieces in the sample (noise makes many)
+    seconds: float
+    limit_seconds: Optional[float] = None
+    allowed: bool = True
+    reason: Optional[str] = None
+
+
+class VolumeMeshRequest(VolumeMeshParams):
+    title: Optional[str] = Field(default=None, max_length=120)   # empty: "<volume> mesh <lo>-<hi>"
+    min_faces: int = Field(default=0, ge=0, le=100_000_000)     # drop pieces with fewer triangles
+    keep: int = Field(default=0, ge=0, le=1_000_000)            # keep only the largest pieces (0: all)
+    smooth: int = Field(default=0, ge=0, le=100)                 # Taubin steps after marching cubes
+    target_faces: int = Field(default=0, ge=0)                   # simplify to this many triangles (0: keep all)
+
+
 class FilterVolumeRequest(BaseModel):
     chain: dict                      # serializeChain() of the Filter layout: {v, items, source}
     level: int = Field(ge=0, le=64)

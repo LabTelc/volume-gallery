@@ -53,7 +53,7 @@ export function taskPercent(task) {
   return Math.max(0, Math.min(100, Math.floor((100 * task.progress_done) / task.progress_total)));
 }
 
-const KINDS = { tiff_export: "TIFF stack", filter_volume: "Filtered dataset", register_volumes: "Registration" };
+const KINDS = { tiff_export: "TIFF stack", filter_volume: "Filtered dataset", register_volumes: "Registration", volume_mesh: "Mesh from volume" };
 
 /** What a task is, for a list: "TIFF stack \u00b7 full resolution". */
 export function taskTitle(task) {
@@ -62,6 +62,9 @@ export function taskTitle(task) {
   if (task.kind === "filter_volume") {
     const filters = (task.params && task.params.filters) || [];
     return `${kind} \u00b7 ${filters.join(", ") || "copy"} \u00b7 ${levelLabel(Number(task.params && task.params.level) || 0).toLowerCase()}`;
+  }
+  if (task.kind === "volume_mesh") {
+    return `${kind} \u00b7 ${(task.params && task.params.mesh_title) || "mesh"} \u00b7 ${levelLabel(Number(task.params && task.params.level) || 0).toLowerCase()}`;
   }
   if (task.kind === "register_volumes") return `${kind} \u00b7 ${(task.params && task.params.comparison_title) || "comparison"}`;
   return kind;
@@ -89,7 +92,12 @@ export function registrationSummary(result) {
 
 /** Tasks whose result is a new dataset, not a file to download. */
 export function isDatasetTask(task) {
-  return !!task && task.kind === "filter_volume";
+  return !!task && (task.kind === "filter_volume" || task.kind === "volume_mesh");
+}
+
+/** A mesh made from a volume (its task's volume is the SOURCE; params.mesh_id is the new mesh). */
+export function isMeshTask(task) {
+  return !!task && task.kind === "volume_mesh";
 }
 
 /** The last line of a task's log without its time ("Failed: ..."), for the reason a task failed. */

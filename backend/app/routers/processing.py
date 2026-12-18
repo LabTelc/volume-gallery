@@ -6,12 +6,16 @@
 /api/processing/tasks/{id}/download-url        a short-lived link to the result
 /api/processing/tiff-export/{volume_id}        GET: the levels to choose from; POST: ask for a TIFF stack of one
 /api/processing/filter-volume/{volume_id}      GET: the levels, their cost and the person's budget; POST: make a filtered copy
+/api/processing/volume-mesh/{volume_id}        GET: the levels and limits; POST: make a mesh of a threshold of the volume
+/api/processing/volume-mesh/{volume_id}/estimate  POST: what that mesh would be (triangles, time), from a coarse level
 /api/processing/report-pdf/{project_id}        POST: ask for the report of a project as a PDF (body {font} optional)
 /api/processing/report-pdf-fonts               GET: the fonts a PDF can be made in
 
 Who may do what: a filtered copy of a volume (the Filter layout's chain applied to every slice, saved as a new volume
 in the same project) is made by editors and administrators and by the readers an editor allowed it for the project
 (access.can_filter_process); helpers/filter_volume.py does it and filter_budget.py keeps it from filling the disk.
+A mesh made from a volume ("Mesh from volume" of the slice views; helpers/volume_mesh.py) is allowed to the same people as
+a filtered copy and becomes a mesh dataset in the volume's project.
 Anybody signed in who can see the volume may ask for a TIFF stack, anybody who can see the project may
 ask for the PDF of its report; they see the tasks of the volumes and projects they can see and download the results; editors and administrators see every task and may delete (stop) any. A guest of a share
 link has no Processing page and cannot ask for tasks.
@@ -32,10 +36,11 @@ from .. import access, audit, filter_budget, jobs, processing
 from ..config import settings
 from ..database import get_session
 from ..deps import require_roles
-from ..helpers import filter_volume, report_pdf, slice_filters, tiff_export
+from ..helpers import filter_volume, report_pdf, slice_filters, tiff_export, volume_mesh
 from ..helpers.slices import SliceError
 from ..models import AssetStatus, Mesh, PointCloud, ProcessingTask, Project, Role, TaskStatus, User, Volume
 from ..schemas import (
+    VolumeMeshEstimate, VolumeMeshLevel, VolumeMeshOptions, VolumeMeshParams, VolumeMeshRequest,
     FilterCopyRead, FilterEstimate, ImportRead, FilterEstimateRequest, FilterQuota, FilterUsage, FilterVolumeLevel, PinCopy, FilterVolumeOptions, FilterVolumeRequest, FileAccessUrl, ReportPdfFont, ReportPdfFonts, ReportPdfRequest, TaskRead, TiffExportOptions, TiffExportRequest,
     TiffLevelOption,
 )
@@ -179,6 +184,8 @@ def list_imports(session: Session = Depends(get_session), user: User = Depends(a
             query = query.where(model.created_by == user.id)
         if model is Volume:
             query = query.where(Volume.derived_from_id.is_(None))   # filtered copies are listed as tasks
+        if model is Mesh:
+            query = query.where(Mesh.derived_from_id.is_(None))     # (and so are meshes made from a volume)
         found.extend((kind, a) for a in session.exec(query).all() if _listed_import(a, now))
     if not found:
         return []
@@ -665,3 +672,173 @@ def pin_filter_copy(volume_id: int, body: PinCopy, request: Request, session: Se
         audit.record(session, request, editor, "volume.pin", "volume", volume.id, volume.slug, pinned=body.pinned)
         session.commit()
     return {"ok": True, "pinned": body.pinned}
+
+
+# --------------------------------------------------------------------------------- meshes made from a volume
+
+_DEFAULT_MESH_VOXELS = 256 * 1024 ** 2   # the finest level with at most this many voxels is offered first
+
+
+def _mesh_levels(volume: Volume) -> List[dict]:
+    try:
+        return volume_mesh.plan_levels(_volume_dir(volume.slug))
+    except SliceError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+def _mesh_inputs(volume: Volume, body: VolumeMeshParams, meta: dict):
+    """(plan of the level, lo, hi, region or None) of a request; 400 / 422 with a message for what is wrong."""
+    plan = next((lv for lv in _mesh_levels(volume) if lv["level"] == body.level), None)
+    if plan is None:
+        raise HTTPException(status_code=400, detail=f"This volume has no level {body.level}")
+    try:
+        lo, hi = volume_mesh.clean_threshold(body.lo, body.hi, meta.get("format", "uint8"))
+        region = filter_volume.clean_region(body.region.model_dump() if body.region else None, plan["dimensions"])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    whole = region == (0, plan["dimensions"][0], 0, plan["dimensions"][1], 0, plan["dimensions"][2])
+    return plan, lo, hi, None if whole else region
+
+
+def _mesh_estimate(volume: Volume, body: VolumeMeshParams, lo: float, hi: Optional[float], region) -> dict:
+    try:
+        return volume_mesh.estimate(_volume_dir(volume.slug), body.level, lo, hi, sigma=body.sigma, region=region,
+                                    close=body.close, threads=settings.FILTER_THREADS)
+    except SliceError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+def _mesh_refusal(estimate: dict, limit_seconds: Optional[float]) -> Optional[str]:
+    if settings.VOLUME_MESH_MAX_FACES and estimate["faces"] > settings.VOLUME_MESH_MAX_FACES:
+        return (f"The surface would have about {estimate['faces']:,} triangles, more than the {settings.VOLUME_MESH_MAX_FACES:,} "
+                "this server makes at once. Choose a coarser level, smooth, or make the mesh of a part of the volume.")
+    if limit_seconds is not None and estimate["seconds"] > limit_seconds:
+        return f"It would take about {_minutes(estimate['seconds'])}; one mesh may take at most {_minutes(limit_seconds)}."
+    return None
+
+
+@router.get("/volume-mesh/{volume_id}", response_model=VolumeMeshOptions)
+def volume_mesh_options(volume_id: int, session: Session = Depends(get_session), user: User = Depends(account)):
+    """The levels a mesh can be made of and the limits. Anybody who can see the volume gets the answer; `can_process`
+    says whether they may make one (the slice views show the button only then)."""
+    volume = _ready_volume(session, user, volume_id)
+    meta = _volume_meta(volume)
+    levels = _mesh_levels(volume)
+    dtype = str(meta.get("format", "uint8"))
+    dmin, dmax = volume_mesh.dtype_range(dtype)
+    default = next((lv["level"] for lv in levels if lv["voxels"] <= _DEFAULT_MESH_VOXELS), levels[-1]["level"])
+    quota = filter_budget.quota_for(session, user, volume.project_id, _pending_export_bytes(session))
+    return VolumeMeshOptions(
+        volume_id=volume.id, title=volume.title, data_type=dtype, data_min=dmin, data_max=dmax,
+        unit=(str(meta["unit"]) if meta.get("unit") else None),
+        can_process=_can_filter(session, user, volume) and not settings.READ_ONLY,
+        default_level=default, levels=[VolumeMeshLevel(**lv) for lv in levels],
+        max_faces=settings.VOLUME_MESH_MAX_FACES, max_target_faces=settings.VOLUME_MESH_MAX_TARGET_FACES,
+        limit_seconds=quota.max_seconds,
+    )
+
+
+@router.post("/volume-mesh/{volume_id}/estimate", response_model=VolumeMeshEstimate)
+def estimate_volume_mesh(volume_id: int, body: VolumeMeshParams, session: Session = Depends(get_session), user: User = Depends(account)):
+    """What the mesh would be: the surface is found on a coarse level of the volume (a second or two on the server) and
+    the number of triangles and the time scaled to the chosen level. Shown before the button is pressed."""
+    volume = _ready_volume(session, user, volume_id)
+    if not _can_filter(session, user, volume):
+        raise HTTPException(status_code=403, detail="You may not make meshes in this project. Ask an editor to allow it.")
+    _plan, lo, hi, region = _mesh_inputs(volume, body, _volume_meta(volume))
+    found = _mesh_estimate(volume, body, lo, hi, region)
+    limit = filter_budget.quota_for(session, user, volume.project_id, _pending_export_bytes(session)).max_seconds
+    why = _mesh_refusal(found, limit)
+    return VolumeMeshEstimate(**found, limit_seconds=limit, allowed=why is None, reason=why)
+
+
+def _free_mesh_slug(session: Session, wanted: str) -> str:
+    candidate, n = wanted, 2
+    while (session.exec(select(Mesh.id).where(Mesh.slug == candidate)).first() is not None
+           or (settings.MESHES_DIR / candidate).exists()):
+        suffix = f"-{n}"
+        candidate = wanted[: 63 - len(suffix)] + suffix
+        n += 1
+    return candidate
+
+
+def _threshold_text(lo: float, hi: Optional[float]) -> str:
+    return f"{lo:g}\u2013{hi:g}" if hi is not None else f"\u2265 {lo:g}"
+
+
+@router.post("/volume-mesh/{volume_id}", response_model=TaskRead)
+def request_volume_mesh(
+    volume_id: int, body: VolumeMeshRequest, request: Request, background_tasks: BackgroundTasks,
+    session: Session = Depends(get_session), user: User = Depends(account),
+):
+    """Makes a new mesh in the volume's project from the surface of the voxels whose values are in [lo, hi] (hi empty:
+    above lo) at one level of the volume. The mesh appears at once, "processing", and the returned task reports the
+    progress; when it is done the mesh is ready like an uploaded one (its download is the simplified PLY)."""
+    volume = _ready_volume(session, user, volume_id)
+    if not _can_filter(session, user, volume):
+        raise HTTPException(status_code=403, detail="You may not make meshes in this project. Ask an editor to allow it.")
+    if settings.READ_ONLY:
+        raise HTTPException(status_code=403, detail="This server is read-only")
+    if body.target_faces > settings.VOLUME_MESH_MAX_TARGET_FACES:
+        raise HTTPException(status_code=422, detail=f"The simplified mesh may keep at most {settings.VOLUME_MESH_MAX_TARGET_FACES:,} triangles")
+    meta = _volume_meta(volume)
+    plan, lo, hi, region = _mesh_inputs(volume, body, meta)
+    _check_active_limit(session, user)
+    if shutil.disk_usage(settings.MESHES_DIR if settings.MESHES_DIR.exists() else settings.DATA_DIR).free < 2 * 1024 ** 3:
+        raise HTTPException(status_code=507, detail="There is not enough free disk space for a new mesh. Ask an administrator.")
+    limit = filter_budget.quota_for(session, user, volume.project_id, _pending_export_bytes(session)).max_seconds
+    if limit is not None or plan["voxels"] > volume_mesh.SAMPLE_VOXELS:   # (refuse what cannot work before it is queued)
+        why = _mesh_refusal(_mesh_estimate(volume, body, lo, hi, region), limit)
+        if why:
+            raise HTTPException(status_code=413, detail=why)
+
+    title = (body.title or "").strip() or f"{volume.title} mesh {_threshold_text(lo, hi)}"[:120]
+    slug = _free_mesh_slug(session, slugify(title, fallback=f"{volume.slug}-mesh")[:60])
+    mesh_dir = settings.MESHES_DIR / slug
+    try:
+        mesh_dir.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        raise HTTPException(status_code=409, detail="Try again: that name was just taken")
+    from .. import workdir
+    workdir.prepare_work_dir("meshes", slug, mesh_dir)
+    w, h, d = plan["dimensions"]
+    spec = {"level": body.level, "lo": lo, "hi": hi, "sigma": body.sigma, "region": list(region) if region else None,
+            "close": body.close, "min_faces": body.min_faces, "keep": body.keep, "smooth": body.smooth, "target_faces": body.target_faces}
+    how = [f"threshold {_threshold_text(lo, hi)}"]
+    if body.sigma:
+        how.append(f"smoothed by {body.sigma:g} voxels")
+    if region:
+        how.append(f"region x {region[0]}-{region[1]}, y {region[2]}-{region[3]}, slices {region[4]}-{region[5]}")
+    if body.keep:
+        how.append(f"the {body.keep} largest piece{'s' if body.keep != 1 else ''}")
+    elif body.min_faces:
+        how.append(f"pieces of at least {body.min_faces} triangles")
+    if body.target_faces:
+        how.append(f"at most {body.target_faces:,} triangles")
+    mesh = Mesh(
+        slug=slug, title=title, project_id=volume.project_id, tags=volume.tags, created_by=user.id, status=AssetStatus.processing,
+        file_extension="ply", derived_from_id=volume.id, derived_spec=json.dumps(spec),
+        description=f"Surface of “{volume.title}” (level {body.level}, {w} x {h} x {d} voxels): {', '.join(how)}.",
+        status_log=f"{processing._now()}  Queued: mesh of “{volume.title}”\n",
+    )
+    session.add(mesh)
+    session.flush()
+    task = ProcessingTask(
+        kind=processing.KIND_VOLUME_MESH, volume_id=volume.id, volume_slug=volume.slug, volume_title=volume.title,
+        created_by=user.id, progress_total=max(1, -(-(d - 1) // 64)) + 2,
+        params=json.dumps({**spec, "mesh_id": mesh.id, "mesh_slug": slug, "mesh_title": title}),
+    )
+    processing.add_log(task, f"Queued: mesh “{title}” from level {body.level} ({w} x {h} x {d} voxels)")
+    session.add(task)
+    session.flush()
+    audit.record(session, request, user, "mesh.create", "mesh", mesh.id, mesh.slug, title=title, derived_from=volume.id, level=body.level)
+    audit.record(session, request, user, "task.create", "volume", volume.id, volume.slug, kind=task.kind, level=body.level, task_id=task.id)
+    session.commit()
+    session.refresh(task)
+    try:
+        jobs.dispatch(background_tasks, session, "task", task, processing.run_task, task.id)
+    except HTTPException:   # no job queue: the new mesh must not stay "processing" for ever
+        processing.discard_dataset(session, task, "the job could not be queued")
+        session.commit()
+        raise
+    return _read(task, user, _names(session, [task]))
