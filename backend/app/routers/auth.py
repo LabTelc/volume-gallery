@@ -157,6 +157,13 @@ def desktop_sign_in(request: Request, token: str = "", session: Session = Depend
     return response
 
 
+@router.get("/mode", include_in_schema=False)
+def auth_mode():
+    """What the sign-in page needs to know before anyone is signed in: in the desktop edition there is no password to
+    type (the launcher signs the browser in), so the page tells the user to reopen the app instead of showing a form."""
+    return {"desktop": settings.DESKTOP_MODE}
+
+
 @router.post("/logout")
 def logout(request: Request, response: Response, session: Session = Depends(get_session)):
     """Ends the browser session on the server and expires the cookie. Needs no valid session: whoever holds a stale

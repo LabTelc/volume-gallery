@@ -1,8 +1,7 @@
 # Desktop edition (portable Windows build)
 
 A folder with `VolumeGallery.exe` that runs from an external disk: double-click, and the gallery opens in its own Edge
-or Chrome window. There's no Docker, no install and no password. Background and design choices are in
-[desktop_packaging_research.md](desktop_packaging_research.md); the launcher is `backend/app/desktop.py`.
+or Chrome window. There's no Docker, no install and no password. The launcher is `backend/app/desktop.py`.
 
 ## Releases (GitHub Actions)
 

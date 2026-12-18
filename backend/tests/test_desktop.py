@@ -49,6 +49,14 @@ def test_me_has_no_desktop_flag_on_a_server(client, admin, auth):
     assert "desktop" not in client.get("/api/auth/me", headers=auth(admin)).json()
 
 
+def test_mode_tells_the_sign_in_page_without_a_session(desktop_mode):
+    assert _local_client().get("/api/auth/mode").json() == {"desktop": True}
+
+
+def test_mode_on_a_server(client):
+    assert client.get("/api/auth/mode").json() == {"desktop": False}
+
+
 def test_existing_admin_is_reused(desktop_mode, make_user):
     make_user("reader1", Role.reader)
     make_user("boss", Role.admin)

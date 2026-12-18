@@ -30,7 +30,7 @@ export function openBookmarksPanel({ anchor, store, capture, restore, onChange, 
     <div id="bm-list" class="bm-list"></div>
     <div class="field" id="bm-new" style="margin-top:0.8em"><label for="bm-name">Save the view you have now</label>
       <input id="bm-name" maxlength="80" placeholder="Name" />
-      <label class="bm-check"><input type="checkbox" id="bm-public" /> Public: everybody who can see this volume can open it</label>
+      ${store.local ? "" : `<label class="bm-check"><input type="checkbox" id="bm-public" /> Public: everybody who can see this volume can open it</label>`}
       <div class="actions" style="margin-top:0.4em;flex-wrap:wrap"><button type="button" class="primary" id="bm-save">Save view</button></div>
       <p class="hint" id="bm-hint"></p></div>
     <div class="actions"><span class="status" id="bm-status" role="status"></span></div>`;
@@ -40,7 +40,9 @@ export function openBookmarksPanel({ anchor, store, capture, restore, onChange, 
   let dialog = null; // the short-link dialog, while it is open
 
   $("bm-new").hidden = !store.canSave;
-  $("bm-hint").textContent = store.canShortLink
+  $("bm-hint").textContent = store.local
+    ? "Saved views are kept on the disk with the volume. Click one to go back to it."
+    : store.canShortLink
     ? "A saved view is private to you until you make it public. Its link opens it for anybody who can see this volume (a private one only for you); a short link also works without an account."
     : "A saved view is private to you until you make it public. Its link opens it for anybody who can see this volume (a private one only for you).";
 
@@ -64,12 +66,12 @@ export function openBookmarksPanel({ anchor, store, capture, restore, onChange, 
         <div class="bm-meta">
           <div class="bm-top">
             <span class="bm-name" title="${esc(e.name)}">${esc(e.name)}</span>
-            <span class="bm-vis${e.isPublic ? " public" : ""}" title="${e.isPublic ? "Everybody who can see this volume can open it" : "Only you can open it"}${e.mine ? "" : (e.author ? ` (by ${esc(e.author)})` : "")}">${e.isPublic ? "Public" : "Private"}${who}</span>
+            ${store.local ? "" : `<span class="bm-vis${e.isPublic ? " public" : ""}" title="${e.isPublic ? "Everybody who can see this volume can open it" : "Only you can open it"}${e.mine ? "" : (e.author ? ` (by ${esc(e.author)})` : "")}">${e.isPublic ? "Public" : "Private"}${who}</span>`}
           </div>
           <div class="bm-actions">
-            <button type="button" data-act="link" title="${e.isPublic ? "Copy a link that opens this view" : "Copy a link; while the view is private it opens only for you"}">Link</button>
+            ${store.local ? "" : `<button type="button" data-act="link" title="${e.isPublic ? "Copy a link that opens this view" : "Copy a link; while the view is private it opens only for you"}">Link</button>`}
             ${store.canShortLinkTo(e) ? short : ""}
-            ${e.canEdit ? `<button type="button" data-act="visibility" title="${e.isPublic ? "Make it private again" : "Let everybody who can see this volume open it"}">${e.isPublic ? "Make private" : "Make public"}</button>` : ""}
+            ${e.canEdit && !store.local ? `<button type="button" data-act="visibility" title="${e.isPublic ? "Make it private again" : "Let everybody who can see this volume open it"}">${e.isPublic ? "Make private" : "Make public"}</button>` : ""}
             ${e.canEdit ? `<button type="button" data-act="delete" class="bm-del" title="Delete" aria-label="Delete">\u00d7</button>` : ""}
           </div>
         </div>
@@ -138,10 +140,10 @@ export function openBookmarksPanel({ anchor, store, capture, restore, onChange, 
     ev.target.disabled = true;
     try {
       const name = $("bm-name").value.trim() || `View ${entries.filter((e) => e.mine).length + 1}`;
-      const entry = await store.save(name, await capture(), { isPublic: $("bm-public").checked });
+      const entry = await store.save(name, await capture(), { isPublic: $("bm-public")?.checked || false });
       $("bm-name").value = "";
       await changed();
-      setStatus(`Saved \u201c${entry.name}\u201d${entry.isPublic ? " (public)" : " (private)"}.`);
+      setStatus(`Saved \u201c${entry.name}\u201d${store.local ? "" : entry.isPublic ? " (public)" : " (private)"}.`);
     } catch (err) {
       console.error("[bookmarks]", err);
       setStatus(err.message || String(err), true);

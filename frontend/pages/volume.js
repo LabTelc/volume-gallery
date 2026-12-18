@@ -542,7 +542,7 @@
       // every bookmark is in the database: accounts make them (guests of a share link only open them), editors can also
       // make short /s/ links to them
       const bookmarkStore = createBookmarkStore({
-        api, volumeId, canSave: role !== "guest", canShortLink: (role === "admin" || role === "editor") && !isDesktop(),
+        api, volumeId, canSave: role !== "guest", canShortLink: (role === "admin" || role === "editor") && !isDesktop(), local: isDesktop(),
       });
 
       // A small JPEG of the current 3D view, for the list. Best effort: a bookmark is fine without it.
@@ -642,7 +642,7 @@
       // saved paths are in the database like the bookmarks: accounts save them, guests of a share link only play them,
       // editors can also make short /s/ links to them
       const pathStore = createPathStore({
-        api, volumeId, canSave: role !== "guest", canShortLink: (role === "admin" || role === "editor") && !isDesktop(),
+        api, volumeId, canSave: role !== "guest", canShortLink: (role === "admin" || role === "editor") && !isDesktop(), local: isDesktop(),
       });
       let autoplayStarted = false;
       let bookmarkLinkOpened = false;
@@ -691,7 +691,7 @@
       // Help: a floating panel, not a dialog, so the view stays usable while it is open.
       const helpBtn = document.getElementById("help-btn");
       helpBtn.addEventListener("click", () => {
-        const open = toggleHelpPanel({ topic: "volume", role: getRole(), onClose: () => helpBtn.setAttribute("aria-pressed", "false") });
+        const open = toggleHelpPanel({ topic: "volume", role: getRole(), desktop: isDesktop(), onClose: () => helpBtn.setAttribute("aria-pressed", "false") });
         helpBtn.setAttribute("aria-pressed", String(open));
       });
 

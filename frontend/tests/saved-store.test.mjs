@@ -220,3 +220,10 @@ test("the expiry of a short link reads as text", () => {
   assert.match(expiryText({ never_expires: false, expires_at: "2027-01-01T10:00:00+00:00" }, "en-GB"), /^Expires .*2027/);
   assert.equal(expiryText(null), "");
 });
+
+test("the desktop edition's stores say so (the panels then leave out links and public/private)", () => {
+  const api = fakeApi();
+  assert.equal(createBookmarkStore({ api, volumeId: 1, canSave: true, canShortLink: false, local: true }).local, true);
+  assert.equal(createPathStore({ api, volumeId: 1, canSave: true, canShortLink: false, local: true }).local, true);
+  assert.equal(createBookmarkStore({ api, volumeId: 1, canSave: true, canShortLink: true }).local, false);
+});

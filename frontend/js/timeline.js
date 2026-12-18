@@ -204,7 +204,7 @@ export function createTimeline({
           <label id="tl-q-wrap"><span>Video quality</span><select id="tl-quality"><option value="medium">Medium</option><option value="high" selected>High</option><option value="max">Very high</option></select></label>
           <label id="tl-fmt-wrap" hidden><span>Image format</span><select id="tl-fmt"><option value="png">PNG</option><option value="tiff">TIFF</option><option value="jpeg">JPEG</option></select></label>
         </div>
-        <div class="tl-line"><button type="button" class="primary" id="tl-go">Render animation</button><button type="button" id="tl-copylink" title="A link that plays this animation, without saving it">Copy link to this animation</button></div>
+        <div class="tl-line"><button type="button" class="primary" id="tl-go">Render animation</button><button type="button" id="tl-copylink" title="A link that plays this animation, without saving it"${store?.local ? ' style="display:none"' : ""}>Copy link to this animation</button></div>
         <p class="tl-sub" id="tl-info"></p>
       </div>
 
@@ -214,11 +214,11 @@ export function createTimeline({
         </div>
         <div class="tl-line first">
           <select id="tl-saved" aria-label="Saved paths"></select>
-          <button type="button" id="tl-load">Load</button><button type="button" id="tl-playsaved">Play</button><button type="button" id="tl-link">Copy link</button><button type="button" id="tl-short" title="Make a short /s/ link that plays this path without signing in">/s/ link</button><button type="button" id="tl-visibility">Make public</button><button type="button" id="tl-delete">Delete</button>
+          <button type="button" id="tl-load">Load</button><button type="button" id="tl-playsaved">Play</button><button type="button" id="tl-link"${store?.local ? ' style="display:none"' : ""}>Copy link</button><button type="button" id="tl-short" title="Make a short /s/ link that plays this path without signing in">/s/ link</button><button type="button" id="tl-visibility">Make public</button><button type="button" id="tl-delete">Delete</button>
         </div>
         <div class="tl-line" id="tl-save-row">
           <input id="tl-name" maxlength="80" placeholder="Name" aria-label="Name for saving" />
-          <label style="display:flex;gap:0.3em;align-items:center" title="Everybody who can see this volume can play it"><input type="checkbox" id="tl-public" /> Public</label>
+          <label style="display:${store?.local ? "none" : "flex"};gap:0.3em;align-items:center" title="Everybody who can see this volume can play it"><input type="checkbox" id="tl-public" /> Public</label>
           <button type="button" class="primary" id="tl-save">Save path</button>
         </div>
         <p class="tl-sub tl-saved-hint" id="tl-save-hint"></p>
@@ -650,7 +650,7 @@ export function createTimeline({
   const selected = () => saved.find((e) => skey(e) === $("tl-saved").value);
   async function refreshSaved(select) {
     saved = store ? await store.list() : [];
-    const opt = (e) => `<option value="${skey(e)}">${esc(e.name)}${e.isPublic ? "" : " (private)"}${!e.mine && e.author ? ` \u00b7 ${esc(e.author)}` : ""}</option>`;
+    const opt = (e) => `<option value="${skey(e)}">${esc(e.name)}${e.isPublic || store?.local ? "" : " (private)"}${!e.mine && e.author ? ` \u00b7 ${esc(e.author)}` : ""}</option>`;
     const group = (label, list) => list.length ? `<optgroup label="${label}">${list.map(opt).join("")}</optgroup>` : "";
     $("tl-saved").innerHTML = saved.length ? group("Yours", saved.filter((e) => e.mine)) + group("Public, by others", saved.filter((e) => !e.mine)) : `<option value="">No saved paths yet</option>`;
     if (select && saved.some((e) => skey(e) === select)) $("tl-saved").value = select;
@@ -665,7 +665,7 @@ export function createTimeline({
     $("tl-delete").disabled = !e || !e.canEdit;
     $("tl-visibility").disabled = !e || !e.canEdit;
     $("tl-visibility").textContent = e?.isPublic ? "Make private" : "Make public";
-    $("tl-visibility").hidden = !store?.canSave;
+    $("tl-visibility").hidden = !store?.canSave || !!store?.local;
     $("tl-short").hidden = !store?.canShortLink;
     $("tl-short").disabled = !e || !store?.canShortLinkTo(e);
     $("tl-short").classList.toggle("on", !!e?.shortLink);
@@ -813,6 +813,7 @@ export function createTimeline({
     $("tl-save-row").hidden = !store.canSave;
     $("tl-save-hint").textContent = !store.canSave
       ? "Sign in to save paths. You can play the public ones."
+      : store.local ? "Saved paths are kept on the disk with the volume. Saving under the name of one you have replaces it."
       : "A saved path is private to you until you make it public: then everybody who can see this volume can play it. Saving under the name of one of yours replaces it."
         + (store.canShortLink ? " Copy link opens it for anybody who may play it (a private one only for you); /s/ link also works without an account." : " Copy link opens it for anybody who may play it (a private one only for you).");
     $("tl-saved").addEventListener("change", updateSavedButtons);
@@ -856,7 +857,7 @@ export function createTimeline({
       try {
         const entry = await store.save($("tl-name").value, built.spec, { isPublic: $("tl-public").checked });
         await refreshSaved(skey(entry));
-        setStatus(`Saved \u201c${entry.name}\u201d (${entry.isPublic ? "public" : "private"}).`);
+        setStatus(store.local ? `Saved \u201c${entry.name}\u201d.` : `Saved \u201c${entry.name}\u201d (${entry.isPublic ? "public" : "private"}).`);
       } catch (err) { setStatus(err.message || String(err), true); }
     });
     $("tl-import-btn").addEventListener("click", async (ev) => {

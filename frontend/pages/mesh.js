@@ -664,7 +664,7 @@ async function init() {
     // ---------------------------------------------------------------- help + keys
     // Help: a floating panel, not a dialog, so the model stays usable while it is open.
     $("help-btn").addEventListener("click", () => {
-      const open = toggleHelpPanel({ topic: "mesh", role, onClose: () => setActive("help-btn", false) });
+      const open = toggleHelpPanel({ topic: "mesh", role, desktop: isDesktop(), onClose: () => setActive("help-btn", false) });
       setActive("help-btn", open);
     });
 

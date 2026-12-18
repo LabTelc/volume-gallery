@@ -16,7 +16,11 @@
         <h1 id="app-name">Volume Gallery</h1>
         <p class="tagline" id="tagline"></p>
       </div>
-      <p class="subtitle">Sign in to view or manage assets.</p>
+      <p class="subtitle" id="login-subtitle">Sign in to view or manage assets.</p>
+      <div id="desktop-note" hidden>
+        <p class="subtitle"><strong>You are no longer signed in.</strong></p>
+        <p>Close this window and open <span class="desktop-app-name">Volume Gallery</span> again (<code>VolumeGallery.exe</code> on the disk). It signs you in by itself. Nothing on the disk is lost.</p>
+      </div>
       <div id="error" style="display:none" class="error-box"></div>
       <form id="login-form">
         <div class="field">

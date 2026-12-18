@@ -1,5 +1,5 @@
 // The page script of index.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
-import { api, requireLogin, getRole, getUsername, renderShell, wireLogout } from "../js/api.js";
+import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, isDesktop } from "../js/api.js";
 import { pageHint } from "../js/help.js";
 import { makeDescriptionExpandable } from "../js/description.js";
 import {
@@ -83,7 +83,7 @@ document.getElementById("shell").innerHTML = `
       </div>
       <button type="button" id="new-folder-btn" title="Folders are only yours: nobody else sees them">New folder</button>
     </div>
-    ${pageHint("gallery", role)}
+    ${pageHint("gallery", role, { desktop: isDesktop() })}
     <div class="gallery-controls" id="controls" hidden>
       <div class="ctl grow">
         <label for="search">Search</label>

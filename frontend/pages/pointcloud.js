@@ -79,7 +79,7 @@ async function init() {
   // Help: a floating panel, not a dialog, so the view stays usable while it is open.
   const helpBtn = document.getElementById("help-btn");
   helpBtn.addEventListener("click", () => {
-    const open = toggleHelpPanel({ topic: "pointcloud", role: getRole(), onClose: () => helpBtn.setAttribute("aria-pressed", "false") });
+    const open = toggleHelpPanel({ topic: "pointcloud", role: getRole(), desktop: isDesktop(), onClose: () => helpBtn.setAttribute("aria-pressed", "false") });
     helpBtn.setAttribute("aria-pressed", String(open));
   });
 

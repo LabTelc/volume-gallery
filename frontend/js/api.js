@@ -483,6 +483,12 @@ export const api = {
         return res.json();
     },
 
+    // Before signing in: {desktop: true} in the desktop edition, where the launcher signs the browser in (no password).
+    async authMode() {
+        const res = await fetch("/api/auth/mode", {credentials: "same-origin"});
+        return res.ok ? res.json() : {desktop: false};
+    },
+
     me() {
         return request("/api/users/me");
     },

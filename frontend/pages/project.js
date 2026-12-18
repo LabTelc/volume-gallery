@@ -3,7 +3,7 @@
 // Everybody who can see the PROJECT reads it (somebody who was given just one dataset never gets here); editors and
 // administrators edit the text, manage the attachments and add datasets.
 import {
-  api, requireLogin, getRole, getUsername, renderShell, wireLogout, escapeHtml, formatBytes, startDownload, safeUrl,
+  api, requireLogin, getRole, getUsername, renderShell, wireLogout, escapeHtml, formatBytes, startDownload, safeUrl, isDesktop,
 } from "../js/api.js";
 import { pageHint } from "../js/help.js";
 import { renderMarkdown } from "../js/report-markdown.js";
@@ -33,7 +33,7 @@ document.getElementById("shell").innerHTML = `
           </div>
           <div class="report-actions" id="top-actions"></div>
         </div>
-        ${pageHint("report", role)}
+        ${pageHint("report", role, { desktop: isDesktop() })}
         <div id="error" style="display:none" class="error-box"></div>
         <section id="datasets-section" class="report-section project-datasets"></section>
         <section id="comparisons-section" class="report-section project-comparisons" hidden></section>
@@ -94,7 +94,7 @@ function renderTop() {
   const buttons = [];
   if (isEditor && !isGuest) buttons.push(`<a href="/upload.html?project=${p.id}"><button type="button">Add dataset</button></a>`);
   if (isEditor && !state.editing) {
-    buttons.push(`<a href="/manage.html?id=${p.id}&kind=project"><button type="button" title="Thumbnail, access and share links of this project">Manage</button></a>`);
+    buttons.push(`<a href="/manage.html?id=${p.id}&kind=project"><button type="button" title="${isDesktop() ? "Details, thumbnail and deletion of this project" : "Thumbnail, access and share links of this project"}">Manage</button></a>`);
     buttons.push(`<button type="button" class="primary" id="edit-btn">Edit report</button>`);
   }
   $("top-actions").innerHTML = buttons.join("");
