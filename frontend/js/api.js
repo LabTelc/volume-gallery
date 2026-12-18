@@ -950,6 +950,10 @@ export const api = {
     listTasks() {
         return request("/api/processing/tasks");
     },
+    // Uploaded datasets converting now or finished recently (the uploader's own; editors see all)
+    listImports() {
+        return request("/api/processing/imports");
+    },
     // Dual dataset comparison (routers/comparisons.py): two volumes of a project and how B is aligned to A
     listComparisons({projectId = null, volumeId = null} = {}) {
         const q = new URLSearchParams();
@@ -1317,18 +1321,19 @@ export function renderShell(activePage, role, username) {
     }
 }
 
-// Shows how many processing tasks are waiting or running as a badge on the Queue entry of the rail.
-// Best effort: a failed request just leaves the badge hidden.
+// Shows how many processing tasks and imports are waiting, running or converting as a badge on the Queue entry of the
+// rail. Best effort: a failed request just leaves the badge hidden (or counts only what did answer).
 async function updateQueueBadge() {
   const badge = document.querySelector("[data-nav-badge='processing']");
   if (!badge) return;
-  try {
-    const tasks = await api.listTasks();
-    const active = (Array.isArray(tasks) ? tasks : tasks?.tasks || []).filter((t) => t.status === "queued" || t.status === "running").length;
-    badge.textContent = String(active);
-    badge.hidden = active === 0;
-    badge.title = `${active} ${active === 1 ? "task" : "tasks"} waiting or running`;
-  } catch (_) { /* leave it hidden */ }
+  const [tasks, imports] = await Promise.all([
+    api.listTasks().catch(() => []), api.listImports().catch(() => []),
+  ]);
+  const active = (Array.isArray(tasks) ? tasks : tasks?.tasks || []).filter((t) => t.status === "queued" || t.status === "running").length
+    + (Array.isArray(imports) ? imports : []).filter((i) => i.status === "uploaded" || i.status === "processing").length;
+  badge.textContent = String(active);
+  badge.hidden = active === 0;
+  badge.title = `${active} ${active === 1 ? "item" : "items"} waiting, running or converting`;
 }
 
 export function wireLogout() {

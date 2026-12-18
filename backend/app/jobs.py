@@ -13,7 +13,7 @@ from sqlmodel import Session
 
 from .config import settings
 from .models import AssetStatus
-from .utils import _now
+from .utils import _now, get_utc_now
 
 _queue = None
 
@@ -57,6 +57,7 @@ def dispatch(background_tasks, session: Session, kind: str, asset, func, *args) 
             asset.queue_failed(message)
         else:
             asset.status = AssetStatus.failed
+            asset.finished_at = get_utc_now()
             asset.status_log = (asset.status_log or "") + message + "\n"
         session.add(asset)
         session.commit()

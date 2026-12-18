@@ -755,6 +755,25 @@ class TaskRead(BaseModel):
     expires_at: Optional[str] = None
 
 
+class ImportRead(BaseModel):
+    """An uploaded dataset as the Queue page lists it (GET /api/processing/imports): while it waits or converts, and
+    for a while after it is ready or has failed."""
+    kind: str                        # "volume" | "mesh" | "pointcloud"
+    id: int
+    slug: str
+    title: str
+    project_id: Optional[int] = None
+    project_title: str = ""
+    volume_id: Optional[int] = None  # a mesh uploaded with a volume: that volume
+    volume_title: str = ""
+    status: AssetStatus
+    status_log: List[str] = []       # its last few lines
+    mine: bool = False
+    created_by_name: Optional[str] = None   # only editors and administrators are told
+    created_at: Optional[str] = None
+    finished_at: Optional[str] = None
+
+
 class TiffLevelOption(BaseModel):
     level: int
     dimensions: List[int]            # x, y, z in voxels

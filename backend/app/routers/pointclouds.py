@@ -17,6 +17,7 @@ from .. import access, audit, workdir, jobs
 from ..organize import apply_asset_update, forget_item, split_tags
 from ..helpers import convert_pointcloud, read_thumbnail, write_thumbnail, store_thumbnail, remove_thumbnail, thumbnail_response
 from .volumes import SLUG_RE, _now
+from ..utils import get_utc_now
 
 router = APIRouter(prefix="/api/pointclouds", tags=["pointclouds"])
 
@@ -165,9 +166,11 @@ def _process_pointcloud_upload(pc_id: int, pc_dir_str: str, upload_path_str: str
             workdir.save_detached(upload_fd, upload_path)
             convert_pointcloud(upload_path, output_dir, log=log)
             pc.status = AssetStatus.ready
+            pc.finished_at = get_utc_now()
             log("Ready")
         except Exception as exc:  # noqa: BLE001 - the failure message IS the point, shown to the user
             pc.status = AssetStatus.failed
+            pc.finished_at = get_utc_now()
             log(f"Failed: {exc}")
         finally:
             # Only the converted octree is kept — the original point cloud
@@ -404,4 +407,4 @@ def serve_pointcloud_download(pc_id: int, token: str, session: Session = Depends
         zip_path,
         filename=f"{pc.slug}.zip",
         headers={"Cache-Control": f"public, max-age={settings.FILE_TOKEN_EXPIRE_MINUTES * 60}, immutable"},
-    )
+    )

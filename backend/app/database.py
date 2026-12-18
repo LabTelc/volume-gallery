@@ -15,12 +15,14 @@ _ADDED_COLUMNS = {
     table: (("project_id", "INTEGER"), ("tags", "TEXT NOT NULL DEFAULT ''"))
     for table in ("volume", "mesh", "pointcloud")
 }
+for _table in ("volume", "mesh", "pointcloud"):  # when processing ended (the Queue lists recent imports)
+    _ADDED_COLUMNS[_table] = _ADDED_COLUMNS[_table] + (("finished_at", "DATETIME"),)
 _ADDED_COLUMNS["folder"] = (("owner_id", "INTEGER"),)
 # Bookmarks used to be visible to everybody who sees the volume; they are private by default now, so the rows that
 # exist when the column is added become public (DEFAULT 1) and keep working as before. (New rows always carry a value.)
 _ADDED_COLUMNS["viewbookmark"] = (("is_public", "BOOLEAN NOT NULL DEFAULT 1"),)
 _ADDED_COLUMNS["animationpath"] = (("is_public", "BOOLEAN NOT NULL DEFAULT 1"),)  # (same for the saved paths)
-_ADDED_COLUMNS["volume"] = _ADDED_COLUMNS["volume"] + (("derived_from_id", "INTEGER"), ("derived_spec", "TEXT NOT NULL DEFAULT ''"))
+_ADDED_COLUMNS["volume"] += (("derived_from_id", "INTEGER"), ("derived_spec", "TEXT NOT NULL DEFAULT ''"))
 _ADDED_COLUMNS["projectaccess"] = (("can_process", "BOOLEAN NOT NULL DEFAULT 0"),)
 _ADDED_COLUMNS["processingtask"] = (
     ("project_id", "INTEGER"), ("project_slug", "TEXT NOT NULL DEFAULT ''"), ("project_title", "TEXT NOT NULL DEFAULT ''"),
@@ -101,4 +103,4 @@ def init_db():
 
 def get_session():
     with Session(engine) as session:
-        yield session
+        yield session

@@ -220,12 +220,16 @@ function reports(role, desktop) {
       ${edit}
     </ul>`;
 }
-function processingHelp(role) {
-  const edit = (role === "editor" || role === "admin")
+function processingHelp(role, desktop) {
+  const editor = role === "editor" || role === "admin";
+  const edit = editor
     ? " Editors and administrators see every task, and can delete a result early or stop a task that is running."
     : " You see the tasks of the volumes you can see.";
-  return `<p><strong>Queue</strong> in the side menu lists work the server does on volumes in the background. For now that is making a <strong>TIFF stack</strong>.</p>
-    <ul>
+  const imports = !editor ? "" : `
+      <li><strong>Imports</strong>, at the top, are the volumes, meshes and point clouds being uploaded and converted${desktop ? "" : " (editors and administrators see everybody\u2019s; the line says who uploaded it)"}. A file still being sent shows as <em>uploading</em> with how much has gone, in the browser that sends it only: keep the Upload page open until it is done, or the import shows as <em>interrupted</em>. Then the server takes over: <em>waiting</em>, <em>converting</em> (with the converter\u2019s latest step, and a progress bar when it counts bricks), and finally <em>ready</em> or <em>failed</em> with the reason. A ready import stays listed for a day with an <strong>Open</strong> link, a failed one for a week; the dataset itself stays in its project either way.</li>
+      <li><strong>Tasks</strong> are listed below the imports.</li>`;
+  return `<p><strong>Queue</strong> in the side menu lists work the server does in the background${editor ? ": <strong>imports</strong> of uploaded datasets, and tasks such as making a <strong>TIFF stack</strong>. The number next to it counts what is waiting, running or converting" : ", such as making a <strong>TIFF stack</strong>"}.</p>
+    <ul>${imports}
       <li>Press <strong>Download TIFF stack</strong> next to the volume in its project\u2019s list of datasets (or, for a volume shared with you on its own, in the \u22ef menu of its row or card in the gallery) and pick the quality. Level 0 is the full resolution; each level after it halves every side of the volume, so the stack is about eight times smaller. The sizes are shown before you ask.</li>
       <li>The server decodes the volume into one TIFF file per slice, packs them into a ZIP and keeps it for a limited time (set by the administrator, a day unless changed). A big volume takes a while: leave the page, the task goes on, and the Queue page shows its progress.</li>
       <li>When the task is <strong>ready</strong>, press <strong>Download</strong>. After the retention time the result is deleted and the task shows as expired; ask for it again if you still need it. Asking for a stack that is already made or being made gives you that one.</li>
@@ -288,7 +292,7 @@ const TOPICS = [
   { id: "mesh", title: "Viewing a mesh", body: (c) => meshViewer(c.role) },
   { id: "pointcloud", title: "Viewing a point cloud", body: () => pointcloudViewer() },
   { id: "reports", title: "Reports and attachments", body: (c) => reports(c.role, c.desktop) },
-  { id: "processing", title: "Queue: TIFF stacks", body: (c) => processingHelp(c.role) },
+  { id: "processing", title: "Queue: background work", body: (c) => processingHelp(c.role, c.desktop) },
   { id: "uploading", title: "Uploading items", when: isEditor, body: () => uploading() },
   { id: "organising", title: "Organising the gallery", when: isEditor, body: (c) => organising(c.desktop) },
   { id: "managing", title: "Managing items and access", when: (role, c) => isEditor(role) && !c.desktop, body: (c) => managing(c.role) },
@@ -377,7 +381,7 @@ const PAGE_HINTS = {
   },
   processing: {
     topic: "processing",
-    text: () => "Work the server does on volumes in the background, such as making a TIFF stack. A finished result can be downloaded until its retention time is over.",
+    text: () => "Uploads being sent and converted, and work the server does on volumes in the background, such as making a TIFF stack. A finished result can be downloaded until its retention time is over.",
   },
   report: {
     topic: "reports",

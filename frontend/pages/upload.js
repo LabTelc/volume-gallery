@@ -1,6 +1,9 @@
 // The page script of upload.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
 import {api, requireLogin, getRole, getUsername, renderShell, wireLogout} from "../js/api.js";
 import { pageHint } from "../js/help.js";
+import { startSending, updateSending, finishSending, failSending, forgetSending } from "../js/import-format.js";
+
+let failedSendId = null;  // the Queue's record of a send that failed here: replaced when the form is sent again
 
 await requireLogin();
 const role = getRole();
@@ -536,6 +539,24 @@ form.addEventListener("submit", async (e) => {
     initFileProgressList(filesToTrack);
     setProgress(0);
 
+    // The Queue page shows this upload while it is being sent (js/import-format.js): a record in this browser,
+    // touched as bytes go out and every few seconds, removed once the server has the dataset
+    const sendTotal = filesToTrack.reduce((sum, f) => sum + (f.size || 0), 0);
+    const sendKind = source === "tiff" ? "volume" : source;
+    if (failedSendId) forgetSending(localStorage, failedSendId);
+    const sendId = startSending(localStorage, { kind: sendKind, title: document.getElementById("title").value.trim() || sourceFile.name, total: sendTotal, user: getUsername() });
+    let sentFraction = 0;
+    let sentAt = 0;
+    const heartbeat = setInterval(() => updateSending(localStorage, sendId, sentFraction * sendTotal), 5000);
+    const trackProgress = (fraction) => {
+        setProgress(fraction);
+        sentFraction = fraction;
+        if (Date.now() - sentAt > 500 || fraction >= 1) {
+            sentAt = Date.now();
+            updateSending(localStorage, sendId, fraction * sendTotal);
+        }
+    };
+
     try {
         let projectId = createdProjectId;
         if (projectId == null) {
@@ -550,12 +571,14 @@ form.addEventListener("submit", async (e) => {
         fd.set("project_id", String(projectId));
         let asset;
         if (source === "tiff") {
-            asset = await api.createVolumeWithProgress(fd, setProgress);
+            asset = await api.createVolumeWithProgress(fd, trackProgress);
         } else if (source === "mesh") {
-            asset = await api.createMeshWithProgress(fd, setProgress);
+            asset = await api.createMeshWithProgress(fd, trackProgress);
         } else if (source === "pointcloud") {
-            asset = await api.createPointCloudWithProgress(fd, setProgress);
+            asset = await api.createPointCloudWithProgress(fd, trackProgress);
         }
+        clearInterval(heartbeat);
+        finishSending(localStorage, sendId);
         updateFileProgressList(1);
         progressSpinner.style.display = "none";
         progressCheck.style.display = "block";
@@ -569,6 +592,9 @@ form.addEventListener("submit", async (e) => {
             window.location.href = `/project.html?id=${projectId}`;
         }, 500);
     } catch (err) {
+        clearInterval(heartbeat);
+        failSending(localStorage, sendId, err.message);
+        failedSendId = sendId;
         form.style.display = "";
         progressBox.style.display = "none";
         errorBox.textContent = err.message;

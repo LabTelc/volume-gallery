@@ -1,10 +1,13 @@
-// The Processing page: work the server does on volumes in the background, and its results. Today that is making
-// TIFF stacks (asked for from a volume's report page or its viewer); other kinds of task will show up here too.
-// A task is queued, running, ready (its file can be downloaded until it expires), failed or expired.
+// The Processing page ("Queue"): work the server does in the background, and its results.
+// Imports first: volumes, meshes and point clouds being sent from this browser (js/import-format.js keeps that record),
+// waiting or converting on the server, and for a while after they are ready or failed (GET /api/processing/imports).
+// Then the tasks: TIFF stacks, filtered datasets, registrations, report PDFs. A task is queued, running, ready (its file
+// can be downloaded until it expires), failed or expired.
 import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, escapeHtml, formatBytes, startDownload } from "../js/api.js";
 import { pageHint } from "../js/help.js";
 import { taskTitle, taskPercent, timeLeft, lastLogMessage, isDatasetTask, isRegistrationTask, registrationSummary } from "../js/task-format.js";
 import { comparisonRows, wireComparisonRows } from "../js/compare/compare-ui.js";
+import { SENDING_KEY, readSending, forgetSending, sendingPercent, kindLabel, lastLogLine, importPercent, importLink, importState, isActiveImport } from "../js/import-format.js";
 
 await requireLogin();
 const role = getRole();
@@ -17,11 +20,17 @@ document.getElementById("shell").innerHTML = `
     <div class="toolbar">
       <div>
         <h1>Queue</h1>
-        <p class="subtitle">Work the server does on volumes, and what it has made.</p>
+        <p class="subtitle">Uploads being converted, work the server does on volumes, and what it has made.</p>
       </div>
     </div>
     ${pageHint("processing", role)}
     <div id="error" style="display:none" class="error-box"></div>
+    <section id="imports-section" hidden>
+      <h2>Imports</h2>
+      <p class="dim">Volumes, meshes and point clouds being uploaded and converted${isEditor ? "" : " (yours)"}. A ready one stays listed for a day, a failed one for a week.</p>
+      <div id="imports-list"></div>
+      <h2 id="tasks-heading" style="margin-top:1.6rem" hidden>Tasks</h2>
+    </section>
     <div id="list"></div>
     ${isEditor ? `<p class="dim" style="margin-top:1.2rem">What filtered datasets take of the disk, with Pin and Delete: <a href="/storage.html">Storage</a>.</p>` : ""}
     <p id="empty" class="dim" hidden>Nothing here yet. To make a TIFF stack, open a volume\u2019s report page from the gallery and choose <strong>Download as TIFF stack</strong>.</p>
@@ -42,6 +51,10 @@ const showError = (message) => { errorEl.textContent = message; errorEl.style.di
 
 const STATUS = { queued: "waiting", running: "running", ready: "ready", failed: "failed", expired: "expired" };
 let tasks = [];
+let imports = [];
+let sending = [];
+const importsSection = document.getElementById("imports-section");
+const importsList = document.getElementById("imports-list");
 let timer = null;
 const highlight = /^#task-(\d+)$/.exec(window.location.hash)?.[1];
 
@@ -88,15 +101,83 @@ function renderTask(t) {
     </div>`;
 }
 
+const progressBar = (pct) => `<div class="task-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" ${pct != null ? `aria-valuenow="${pct}"` : ""}>
+    <div class="task-progress-bar${pct == null ? " indeterminate" : ""}" ${pct != null ? `style="width:${pct}%"` : ""}></div>
+  </div>`;
+const badge = (label, kind) => `<span class="status-badge ${kind}">${kind === "processing" ? `<span class="mini-spinner"></span>` : ""}${label}</span>`;
+
+// A file still being sent from this browser (the server does not know about it yet)
+function renderSending(r) {
+  const pct = sendingPercent(r);
+  let state;
+  if (r.state === "sending") {
+    state = `${progressBar(pct)}<div class="dim">${pct != null ? `${pct}% (${formatBytes(r.loaded || 0)} of ${formatBytes(r.total)})` : "Sending\u2026"}</div>`;
+  } else if (r.state === "interrupted") {
+    state = `<div class="log-line failed">Sending stopped before the files were all sent: the Upload page was closed or reloaded. Upload it again.</div>`;
+  } else {
+    state = `<div class="log-line failed">${escapeHtml(r.message || "Upload failed")}</div>`;
+  }
+  const active = r.state === "sending";
+  return `
+    <div class="asset-row task-row import-row" data-sending="${escapeHtml(r.id)}">
+      <div class="meta">
+        <div class="title">${escapeHtml(r.title || "Upload")} ${badge(active ? "uploading" : r.state === "interrupted" ? "interrupted" : "failed", active ? "processing" : "failed")}</div>
+        <div class="slug">${escapeHtml(kindLabel(r.kind))} \u00b7 from this browser \u00b7 ${escapeHtml(new Date(r.startedAt).toLocaleString())}</div>
+        ${state}
+      </div>
+      <div class="actions">
+        ${active ? `<a href="/upload.html" title="The Upload page sending it is open in another tab">Uploading\u2026</a>` : `<button type="button" data-forget-sending="${escapeHtml(r.id)}">Remove from list</button>`}
+      </div>
+    </div>`;
+}
+
+// A dataset the server has: waiting, converting, ready or failed
+function renderImport(i) {
+  const active = isActiveImport(i);
+  const pct = importPercent(i);
+  const line = lastLogLine(i);
+  let state;
+  if (i.status === "processing") {
+    state = `${progressBar(pct)}${line ? `<div class="log-line">${escapeHtml(line)}</div>` : ""}`;
+  } else if (i.status === "uploaded") {
+    state = `<div class="dim">Waiting for its turn${line ? ` \u00b7 ${escapeHtml(line)}` : ""}</div>`;
+  } else if (i.status === "failed") {
+    state = `<div class="log-line failed">${escapeHtml(line || "Failed")}</div>`;
+  } else {
+    state = `<div class="dim">Ready${i.finished_at ? ` \u00b7 ${escapeHtml(new Date(i.finished_at).toLocaleString())}` : ""}</div>`;
+  }
+  const where = i.kind === "mesh" && i.volume_title ? `mesh of \u201c${escapeHtml(i.volume_title)}\u201d` : escapeHtml(kindLabel(i.kind));
+  return `
+    <div class="asset-row task-row import-row" data-import="${i.kind}-${i.id}" id="import-${i.kind}-${i.id}">
+      <div class="meta">
+        <div class="title"><a href="${importLink(i)}">${escapeHtml(i.title || i.slug)}</a> ${badge(importState(i), i.status === "failed" ? "failed" : active ? "processing" : "")}</div>
+        <div class="slug">${where}${i.project_id ? ` \u00b7 <a href="/project.html?id=${i.project_id}">${escapeHtml(i.project_title || "project")}</a>` : ""}${i.created_by_name && !i.mine ? ` \u00b7 uploaded by ${escapeHtml(i.created_by_name)}` : ""}${i.created_at ? ` \u00b7 ${escapeHtml(new Date(i.created_at).toLocaleString())}` : ""}</div>
+        ${state}
+      </div>
+      <div class="actions">
+        ${i.status === "ready" ? `<a class="primary" href="${importLink(i)}">Open</a>` : i.project_id ? `<a href="/project.html?id=${i.project_id}">Project</a>` : ""}
+      </div>
+    </div>`;
+}
+
+function renderImports() {
+  sending = readSending(localStorage, getUsername());
+  const any = sending.length + imports.length > 0;
+  importsSection.hidden = !any;
+  document.getElementById("tasks-heading").hidden = !(any && tasks.length);
+  importsList.innerHTML = sending.map(renderSending).join("") + imports.map(renderImport).join("");
+}
+
 function render() {
-  emptyEl.hidden = tasks.length > 0;
+  renderImports();
+  emptyEl.hidden = tasks.length + imports.length + sending.length > 0;
   listEl.innerHTML = tasks.map(renderTask).join("");
   if (highlight) document.getElementById(`task-${highlight}`)?.scrollIntoView({ block: "nearest" });
 }
 
 async function load() {
   try {
-    tasks = await api.listTasks();
+    [tasks, imports] = await Promise.all([api.listTasks(), api.listImports().catch(() => [])]);
     showError("");
     render();
   } catch (err) {
@@ -104,9 +185,24 @@ async function load() {
   }
   // while something is being made the page follows it; otherwise it only refreshes now and then (expiry times)
   clearTimeout(timer);
-  const busy = tasks.some((t) => t.status === "queued" || t.status === "running");
+  const busy = tasks.some((t) => t.status === "queued" || t.status === "running")
+    || imports.some(isActiveImport) || sending.some((r) => r.state === "sending");
   timer = setTimeout(load, busy ? 2000 : 30000);
 }
+
+importsList.addEventListener("click", (e) => {
+  const forget = e.target.closest("[data-forget-sending]");
+  if (!forget) return;
+  forgetSending(localStorage, forget.dataset.forgetSending);
+  render();
+});
+// The Upload page in another tab writes its progress: follow it at once, and ask the server again when it is done
+window.addEventListener("storage", (e) => {
+  if (e.key !== null && e.key !== SENDING_KEY) return;
+  const before = sending.filter((r) => r.state === "sending").length;
+  render();
+  if (sending.filter((r) => r.state === "sending").length < before) load();
+});
 
 listEl.addEventListener("click", async (e) => {
   const download = e.target.closest("[data-download]");

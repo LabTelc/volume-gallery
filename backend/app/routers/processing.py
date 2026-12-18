@@ -1,6 +1,7 @@
 """Processing tasks (see processing.py): asking for one, watching it, downloading its result.
 
 /api/processing/tasks                          the tasks the signed-in user may see
+/api/processing/imports                        uploaded datasets that are converting or finished recently
 /api/processing/tasks/{id}                     one task (the Processing page polls it while it runs)
 /api/processing/tasks/{id}/download-url        a short-lived link to the result
 /api/processing/tiff-export/{volume_id}        GET: the levels to choose from; POST: ask for a TIFF stack of one
@@ -14,6 +15,10 @@ in the same project) is made by editors and administrators and by the readers an
 Anybody signed in who can see the volume may ask for a TIFF stack, anybody who can see the project may
 ask for the PDF of its report; they see the tasks of the volumes and projects they can see and download the results; editors and administrators see every task and may delete (stop) any. A guest of a share
 link has no Processing page and cannot ask for tasks.
+
+Imports (uploaded volumes, meshes and point clouds) are listed to whoever uploaded them and to editors and
+administrators: while they wait and convert, for IMPORT_READY_HOURS after they are ready and IMPORT_FAILED_DAYS after
+they have failed (or until the dataset is deleted). A filtered copy is not an import: its task is listed instead.
 """
 import json
 from datetime import timedelta
@@ -29,9 +34,9 @@ from ..database import get_session
 from ..deps import require_roles
 from ..helpers import filter_volume, report_pdf, slice_filters, tiff_export
 from ..helpers.slices import SliceError
-from ..models import AssetStatus, ProcessingTask, Project, Role, TaskStatus, User, Volume
+from ..models import AssetStatus, Mesh, PointCloud, ProcessingTask, Project, Role, TaskStatus, User, Volume
 from ..schemas import (
-    FilterCopyRead, FilterEstimate, FilterEstimateRequest, FilterQuota, FilterUsage, FilterVolumeLevel, PinCopy, FilterVolumeOptions, FilterVolumeRequest, FileAccessUrl, ReportPdfFont, ReportPdfFonts, ReportPdfRequest, TaskRead, TiffExportOptions, TiffExportRequest,
+    FilterCopyRead, FilterEstimate, ImportRead, FilterEstimateRequest, FilterQuota, FilterUsage, FilterVolumeLevel, PinCopy, FilterVolumeOptions, FilterVolumeRequest, FileAccessUrl, ReportPdfFont, ReportPdfFonts, ReportPdfRequest, TaskRead, TiffExportOptions, TiffExportRequest,
     TiffLevelOption,
 )
 from ..security import create_file_token
@@ -141,6 +146,59 @@ def list_tasks(session: Session = Depends(get_session), user: User = Depends(acc
         tasks = [t for t in tasks if _visible(session, user, t)]  # (the volume's own grant or its project's)
     names = _names(session, tasks)
     return [_read(t, user, names) for t in tasks]
+
+
+IMPORT_READY_HOURS = 24
+IMPORT_FAILED_DAYS = 7
+_IMPORT_KINDS = ((Volume, "volume"), (Mesh, "mesh"), (PointCloud, "pointcloud"))
+
+
+def _listed_import(asset, now) -> bool:
+    """Whether the Queue still lists this dataset: always while it waits or converts, for a day after it is ready
+    and for a week after it failed. Without a finish time (finished before the column existed) it is not listed."""
+    if asset.status in (AssetStatus.uploaded, AssetStatus.processing):
+        return True
+    finished = processing.aware(asset.finished_at)
+    if finished is None:
+        return False
+    keep = timedelta(hours=IMPORT_READY_HOURS) if asset.status == AssetStatus.ready else timedelta(days=IMPORT_FAILED_DAYS)
+    return finished + keep >= now
+
+
+@router.get("/imports", response_model=List[ImportRead])
+def list_imports(session: Session = Depends(get_session), user: User = Depends(account)):
+    """The uploaded datasets the signed-in person sees on the Queue page, newest first: their own uploads, and every
+    upload for editors and administrators. A read-only server (the desktop viewer) imports nothing, so the list only
+    has what was still listed when the disk was written."""
+    now = get_utc_now()
+    staff = user.role in _EDITORS
+    found = []
+    for model, kind in _IMPORT_KINDS:
+        query = select(model)
+        if not staff:
+            query = query.where(model.created_by == user.id)
+        if model is Volume:
+            query = query.where(Volume.derived_from_id.is_(None))   # filtered copies are listed as tasks
+        found.extend((kind, a) for a in session.exec(query).all() if _listed_import(a, now))
+    if not found:
+        return []
+    project_ids = {a.project_id for _, a in found if a.project_id}
+    projects = {p.id: p.title for p in session.exec(select(Project).where(Project.id.in_(project_ids))).all()} if project_ids else {}
+    volume_ids = {a.volume_id for k, a in found if k == "mesh" and a.volume_id}
+    volumes = {v.id: v.title for v in session.exec(select(Volume).where(Volume.id.in_(volume_ids))).all()} if volume_ids else {}
+    names = {}
+    if staff:
+        ids = {a.created_by for _, a in found if a.created_by}
+        names = {u.id: u.username for u in session.exec(select(User).where(User.id.in_(ids))).all()} if ids else {}
+    found.sort(key=lambda item: processing.aware(item[1].created_at) or now, reverse=True)
+    return [ImportRead(
+        kind=kind, id=a.id, slug=a.slug, title=a.title, project_id=a.project_id, project_title=projects.get(a.project_id, ""),
+        volume_id=getattr(a, "volume_id", None) if kind == "mesh" else None,
+        volume_title=volumes.get(getattr(a, "volume_id", None), "") if kind == "mesh" else "",
+        status=a.status, status_log=[line for line in (a.status_log or "").split("\n") if line][-3:],   # (the page shows the last)
+        mine=a.created_by == user.id, created_by_name=names.get(a.created_by),
+        created_at=_iso(a.created_at), finished_at=_iso(a.finished_at),
+    ) for kind, a in found]
 
 
 @router.get("/tasks/{task_id}", response_model=TaskRead)

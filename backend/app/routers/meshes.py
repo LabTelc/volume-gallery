@@ -21,7 +21,7 @@ from .. import access, audit, workdir, jobs
 from ..organize import apply_asset_update, forget_item, split_tags
 from ..helpers.thumbnail import read_thumbnail, remove_thumbnail, store_thumbnail, thumbnail_response, write_thumbnail
 from ..helpers.mesh import EXTRA_DIR, MAX_EXTRA_FILES, convert_mesh_to_nxz, download_files, extra_name, extra_suffixes, list_extras
-from ..utils import SLUG_RE, _now  # shared slug validation + timestamp helper
+from ..utils import SLUG_RE, _now, get_utc_now  # shared slug validation + timestamp helper
 
 
 router = APIRouter(prefix="/api/meshes", tags=["meshes"])
@@ -335,9 +335,11 @@ def _process_mesh_upload(mesh_id: int, mesh_dir_str: str, upload_fd: int) -> Non
             # the textures: see helpers/mesh.py
             convert_mesh_to_nxz(work_dir, mesh_dir, log)
             mesh.status = AssetStatus.ready
+            mesh.finished_at = get_utc_now()
             log("Ready")
         except Exception as exc:  # noqa: BLE001 - the failure message IS the point, shown to the user
             mesh.status = AssetStatus.failed
+            mesh.finished_at = get_utc_now()
             log(f"Failed: {exc}")
         finally:
             workdir.discard_job("meshes", mesh.slug)  # success or failure: scratch is never kept

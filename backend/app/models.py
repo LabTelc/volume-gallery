@@ -97,6 +97,9 @@ class AssetBase(SQLModel):
     )
     status: AssetStatus = Field(default=AssetStatus.ready)
     status_log: str = Field(default="")
+    # When processing ended (ready or failed). The Queue page lists finished imports for a while after it
+    # (routers/processing.py, /imports); a dataset finished before this column existed has none and is not listed.
+    finished_at: Optional[datetime] = Field(default=None, sa_type=DateTime(timezone=True))
     # The project the dataset belongs to (see Project). Every dataset has one; the column is nullable only so that
     # a database made before projects existed can be opened and migrated (migrate_projects.py).
     project_id: Optional[int] = Field(default=None, foreign_key="project.id", index=True)

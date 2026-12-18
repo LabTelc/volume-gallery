@@ -13,7 +13,7 @@ from .models import User, Role, Volume, Mesh, PointCloud, AssetStatus
 from .security import hash_password, validate_new_password
 from .config import settings, check_secret_key
 from . import audit, desktop_auth, sessions, workdir, jobs, processing
-from .utils import _now
+from .utils import _now, get_utc_now
 from .routers import auth, users, volumes, meshes, pointclouds, branding, shares, uploads, folders, paths, bookmarks, admin
 from .routers import attachments, projects, reports, processing as processing_router, comparisons as comparisons_router
 from .web_security import SecurityMiddleware
@@ -88,6 +88,7 @@ def _recover_interrupted_jobs():
             for asset in session.exec(select(model)).all():
                 if asset.status == AssetStatus.processing and (kind, asset.slug) not in live:
                     asset.status = AssetStatus.failed
+                    asset.finished_at = get_utc_now()
                     asset.status_log = (asset.status_log or "") + (
                         f"{_now()}  Failed: processing was interrupted by a server restart — "
                         "delete this entry and upload it again\n"

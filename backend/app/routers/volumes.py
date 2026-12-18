@@ -24,7 +24,7 @@ from ..helpers import SliceError, open_volume_slices, plane_response_parts, stre
 from ..helpers import volume_meta_path, process_zip, decompose_tiff_stack, SHARDED_FILE_RE
 from ..helpers import read_thumbnail, write_thumbnail, store_thumbnail, remove_thumbnail, thumbnail_response
 from ..helpers import histogram_path
-from ..utils import SLUG_RE, _now  # noqa: F401 - re-exported for the other asset routers
+from ..utils import SLUG_RE, _now, get_utc_now  # noqa: F401 - re-exported for the other asset routers
 from .meshes import attach_mesh_to_volume, delete_volume_mesh, get_volume_mesh, volume_mesh_source, volume_mesh_file
 
 import numpy as np
@@ -410,9 +410,11 @@ def _process_upload(volume_id: int, vol_dir_str: str, source_kind: str, upload_f
                 max_lod = decompose_tiff_stack(tiff_source_dir, vol_dir, log=log, spacing=spacing)
             volume.num_lod_levels = max_lod
             volume.status = AssetStatus.ready
+            volume.finished_at = get_utc_now()
             log("Ready")
         except Exception as exc:  # noqa: BLE001 - the failure message IS the point, shown to the user
             volume.status = AssetStatus.failed
+            volume.finished_at = get_utc_now()
             log(f"Failed: {exc}")
         finally:
             workdir.discard_job("volumes", volume.slug)  # success or failure: scratch is never kept

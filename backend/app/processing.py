@@ -254,6 +254,7 @@ def _run_filter_volume(session: Session, task: ProcessingTask, progress: Callabl
     session.refresh(target)
     target.num_lod_levels = result["max_lod"]
     target.status = AssetStatus.ready
+    target.finished_at = get_utc_now()
     target.status_log = (target.status_log or "") + f"{_now()}  Ready\n"
     session.add(target)
     task.result_bytes = int(result["bytes"])
@@ -328,6 +329,7 @@ def discard_dataset(session: Session, task: ProcessingTask, reason: Optional[str
         return
     folder.mkdir(parents=True, exist_ok=True)  # (the folder keeps the slug for the failed row)
     volume.status = AssetStatus.failed
+    volume.finished_at = get_utc_now()
     volume.status_log = (volume.status_log or "") + f"{_now()}  Failed: {reason}\n"
     session.add(volume)
 
