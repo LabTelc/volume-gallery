@@ -1,0 +1,133 @@
+name: Desktop edition (Windows)
+
+# Builds the portable Windows desktop edition (desktop/, see docs/desktop.md) and attaches
+# VolumeGallery-<version>-windows-x64.zip to the GitHub release.
+#
+#  - Publishing a release (Releases -> Draft a new release -> Publish) builds it from the release's tag and uploads
+#    the zip to that release. A draft release does not trigger it; publish it (or use the manual run).
+#  - Actions -> "Desktop edition (Windows)" -> Run workflow builds any branch and keeps the zip as a workflow
+#    artifact (14 days) without touching a release: use it to try a build before releasing.
+#
+# Nothing to set up: it uses the repository's own GITHUB_TOKEN.
+
+"on":
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version name for the zip (default: the short commit hash)"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build, test, package
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write   # gh release upload
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      # (Untrusted strings reach the shell through env, never through ${{ }} inside the script.)
+      - name: Version
+        id: version
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$EVENT" = "release" ]; then
+            v="$TAG"
+          elif [ -n "$INPUT_VERSION" ]; then
+            v="$INPUT_VERSION"
+          else
+            v="dev-$(git rev-parse --short HEAD)"
+          fi
+          v="${v#v}"
+          case "$v" in *[!A-Za-z0-9._-]*|"") echo "unusable version name: $v"; exit 1;; esac
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Building version $v"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"   # the Docker image's Python
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements*.txt
+            desktop/requirements-desktop.txt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: oven-sh/setup-bun@v2
+
+      # Downloads (kiln-render, Potree, 3DHOP, the converters, fonts) are checked against their SHA-256 on every run,
+      # so the cache only saves the download time.
+      - name: Cache downloads
+        uses: actions/cache@v6
+        with:
+          path: |
+            desktop/.cache/*.zip
+          key: desktop-downloads-${{ hashFiles('backend/Dockerfile', 'desktop/fetch_tools.py') }}
+          restore-keys: desktop-downloads-
+
+      - name: Install Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r desktop/requirements-desktop.txt -r backend/requirements-dev.txt
+
+      - name: Desktop tests (Windows)
+        working-directory: backend
+        run: pytest tests/test_desktop.py -q
+
+      - name: Build the frontend
+        run: python desktop/build_frontend.py
+
+      - name: Fetch converters and fonts
+        run: python desktop/fetch_tools.py
+
+      - name: PyInstaller
+        run: pyinstaller desktop/VolumeGallery.spec --noconfirm --distpath desktop/dist --workpath desktop/build/pyinstaller
+
+      - name: Smoke test
+        run: python desktop/smoke_test.py desktop/dist/VolumeGallery/VolumeGallery.exe
+
+      - name: Package
+        id: package
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          REF: ${{ github.event.release.tag_name || github.sha }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          python desktop/package.py --version "$VERSION" --source-url "$SOURCE/tree/$REF"
+          echo "zip=desktop/dist/VolumeGallery-$VERSION-windows-x64.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the zip as a workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: VolumeGallery-${{ steps.version.outputs.version }}-windows-x64
+          path: ${{ steps.package.outputs.zip }}
+          retention-days: 14
+          compression-level: 0   # already a zip
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          ZIP: ${{ steps.package.outputs.zip }}
+        run: gh release upload "$TAG" "$ZIP" --clobber
