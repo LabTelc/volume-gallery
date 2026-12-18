@@ -21,12 +21,14 @@ const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
  * @param {number|string} o.volumeId
  * @param {boolean} o.canSave          has an account (not a share-link guest)
  * @param {boolean} o.canShortLink     an editor or administrator
+ * @param {boolean} [o.local]          the desktop edition: one local account on this computer, so links and
+ *                                     public/private mean nothing and the panels leave them out
  * @param {string} o.linkParam         the query parameter of a link that opens one: "bookmark" or "play"
  * @param {string} o.legacyKey         where this browser kept them before they moved to the database
  * @param {string} o.what              "bookmark" or "path", for messages
  * @param {{list, get, create, update, patch, remove}} o.calls   the api calls
  */
-function createDbStore({ api, volumeId, canSave, canShortLink, linkParam, legacyKey, what, calls }) {
+function createDbStore({ api, volumeId, canSave, canShortLink, local = false, linkParam, legacyKey, what, calls }) {
   const toEntry = (b) => ({
     scope: b.is_public ? "public" : "private", id: b.id, name: b.name, spec: b.spec, author: b.created_by_name,
     isPublic: !!b.is_public, mine: !!b.mine, canEdit: !!b.can_edit, shortLinks: b.short_links || 0,
@@ -39,6 +41,7 @@ function createDbStore({ api, volumeId, canSave, canShortLink, linkParam, legacy
   return {
     canSave,
     canShortLink,
+    local,
 
     /** The caller's own entries and the public ones. */
     async list() {
@@ -139,9 +142,9 @@ function createDbStore({ api, volumeId, canSave, canShortLink, linkParam, legacy
 }
 
 /** The saved paths of a volume. Opened by a link as ?play=<id>. */
-export function createPathStore({ api, volumeId, canSave, canShortLink }) {
+export function createPathStore({ api, volumeId, canSave, canShortLink, local }) {
   return createDbStore({
-    api, volumeId, canSave, canShortLink, linkParam: "play", legacyKey: `vg_paths_v1_${volumeId}`, what: "path",
+    api, volumeId, canSave, canShortLink, local, linkParam: "play", legacyKey: `vg_paths_v1_${volumeId}`, what: "path",
     calls: {
       list: (v) => api.listVolumePaths(v),
       get: (v, id) => api.getVolumePath(v, id),
@@ -154,9 +157,9 @@ export function createPathStore({ api, volumeId, canSave, canShortLink }) {
 }
 
 /** The bookmarks of a volume. Opened by a link as ?bookmark=<id>. */
-export function createBookmarkStore({ api, volumeId, canSave, canShortLink }) {
+export function createBookmarkStore({ api, volumeId, canSave, canShortLink, local }) {
   return createDbStore({
-    api, volumeId, canSave, canShortLink, linkParam: "bookmark", legacyKey: `vg_bookmarks_v1_${volumeId}`, what: "saved view",
+    api, volumeId, canSave, canShortLink, local, linkParam: "bookmark", legacyKey: `vg_bookmarks_v1_${volumeId}`, what: "saved view",
     calls: {
       list: (v) => api.listVolumeBookmarks(v),
       get: (v, id) => api.getVolumeBookmark(v, id),

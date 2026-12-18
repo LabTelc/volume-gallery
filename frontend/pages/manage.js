@@ -1,5 +1,5 @@
 // The page script of manage.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
-import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, formatBytes } from "../js/api.js";
+import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, formatBytes, isDesktop } from "../js/api.js";
 import { pageHint } from "../js/help.js";
 import { folderIndex, detailsFormHtml, saveDetailsForm } from "../js/organize.js";
 
@@ -125,7 +125,7 @@ async function load() {
     <h1>${escapeHtml(item.title)}</h1>
     <p class="subtitle mono">${KIND.label} \u00b7 ${escapeHtml(item.slug)}${
       item.project_id ? ` \u00b7 part of <a href="/manage.html?id=${item.project_id}&kind=project">${escapeHtml(item.project_title || "project")}</a>` : ""}</p>
-    ${pageHint("manage", role)}
+    ${pageHint("manage", role, { desktop: isDesktop() })}
     <div class="manage-grid">
     <div class="manage-col" id="col-main">
     <section class="manage-card">
@@ -160,6 +160,7 @@ async function load() {
 
     </div>
     <div class="manage-col">
+    ${isDesktop() ? "" /* the desktop edition has one local account and serves this computer only: no one to share with */ : `
     <section class="manage-card">
     <h2>Sharing</h2>
     <h3>People with access</h3>
@@ -284,6 +285,7 @@ async function load() {
     </table>
 
     </section>
+    `}
     <section class="manage-card">
     <h2>Disk usage</h2>
     <div id="storage-box" class="dim">Measuring\u2026</div>
@@ -311,12 +313,12 @@ async function load() {
     }
   });
 
-  document.getElementById("share-regen-btn").addEventListener("click", async () => {
+  document.getElementById("share-regen-btn")?.addEventListener("click", async () => {
     const next = await api.suggestShareCode();
     document.getElementById("share-code").value = next.suggested_code;
   });
 
-  document.getElementById("share-create-btn").addEventListener("click", async () => {
+  document.getElementById("share-create-btn")?.addEventListener("click", async () => {
     const errBox = document.getElementById("share-error");
     errBox.style.display = "none";
     const code = document.getElementById("share-code").value.trim();

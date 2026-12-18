@@ -418,7 +418,8 @@ def filter_volume_options(volume_id: int, session: Session = Depends(get_session
     levels, quota, allowed = _levels_with_reasons(session, user, volume, meta)
     default = next((lv.level for lv in levels if lv.allowed), levels[0].level)
     return FilterVolumeOptions(
-        volume_id=volume.id, title=volume.title, data_type=str(meta.get("format", "uint8")), can_process=allowed,
+        volume_id=volume.id, title=volume.title, data_type=str(meta.get("format", "uint8")),
+        can_process=allowed and not settings.READ_ONLY,
         default_level=default, levels=levels, quota=quota,
     )
 

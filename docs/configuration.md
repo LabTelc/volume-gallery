@@ -60,6 +60,7 @@ application, **worker** = the conversion worker, **nginx** = the reverse proxy.
 | `VG_SLICE_ZSTD_LEVEL` | `1` | app | zstd level for planes sent to the browser (1 = fastest). |
 | `VG_HISTOGRAM_THREADS` | empty (= smaller of 4 and the CPU count) | app, worker | Threads used to compute histograms. |
 | `VG_HISTOGRAM_BACKFILL` | `1` | app | Compute missing histograms of existing volumes in the background at start-up (`0` turns it off). |
+| `VG_LEVEL_BACKFILL` | `1` | app | Add the coarser levels the 3D viewer needs to existing volumes packed without them (flat or long volumes, which failed with *"The coarsest level needs N pinned bricks"*), in the background at start-up (`0` turns it off). |
 | `VG_EXPORT_RETENTION_HOURS` | `24` | app, worker | How long a finished TIFF stack (a ZIP) is kept for download before it is deleted, in hours (fractions are fine). The Processing page shows the time left. |
 | `VG_EXPORT_MAX_GB` | `0` (no limit) | app | Largest TIFF stack that may be requested, in GB of voxel data. Levels over it are shown as unavailable; the coarser ones stay. |
 | `VG_EXPORT_MIN_FREE_GB` | `10` | app | A TIFF stack is refused (HTTP 507) while it, together with the stacks still queued or being made, would leave less than this many GB free on the data disk. `0` = no check. |

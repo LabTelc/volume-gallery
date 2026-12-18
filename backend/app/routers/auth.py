@@ -8,7 +8,9 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func
 from sqlmodel import Session, col, delete, select, update
 
-from .. import audit, sessions
+from fastapi.responses import RedirectResponse
+
+from .. import audit, desktop_auth, sessions
 from ..config import settings
 from ..database import get_session
 from ..deps import get_current_user
@@ -31,7 +33,8 @@ def start_session(db: Session, request: Request, response: Response, user: User,
     sessions.purge_expired(db)
     raw, _row = sessions.create_session(db, user, request, remember=remember)
     sessions.set_cookie(response, raw, remember=remember)
-    info = SessionInfo(username=user.username, role=user.role)
+    info = SessionInfo(username=user.username, role=user.role, desktop=settings.DESKTOP_MODE or None,
+                       read_only=settings.READ_ONLY or None)
     if settings.ALLOW_BEARER_AUTH:
         info.access_token = create_access_token(
             subject=user.username, role=user.role.value, pwv=password_fingerprint(user.password_hash)
@@ -136,6 +139,32 @@ def login(
     return start_session(session, request, response, user, remember=remember)
 
 
+@router.get("/desktop", include_in_schema=False)
+def desktop_sign_in(request: Request, token: str = "", session: Session = Depends(get_session)):
+    """Desktop edition only (VG_DESKTOP, see desktop_auth.py): the launcher opens the browser here with the token of
+    this launch; the browser is signed in as the local admin and sent on to the gallery. Anything else gets a 404, as
+    if the endpoint did not exist."""
+    if not settings.DESKTOP_MODE or not desktop_auth.client_allowed(request.client.host if request.client else None):
+        raise HTTPException(status_code=404, detail="Not Found")
+    if not desktop_auth.token_matches(token):
+        # A stale bookmark or a window left open from an earlier launch: the gallery's own sign-in page explains more
+        # than an error would. (The token changes at every launch.)
+        return RedirectResponse("/login.html", status_code=303)
+    user = desktop_auth.local_admin(session)
+    sessions.revoke(session, request.cookies.get(sessions.cookie_name()))
+    audit.record_now(session, request, user, "auth.login", "user", user.id, user.username, via="desktop")
+    response = RedirectResponse("/", status_code=303)
+    start_session(session, request, response, user, remember=True)
+    return response
+
+
+@router.get("/mode", include_in_schema=False)
+def auth_mode():
+    """What the sign-in page needs to know before anyone is signed in: in the desktop edition there is no password to
+    type (the launcher signs the browser in), so the page tells the user to reopen the app instead of showing a form."""
+    return {"desktop": settings.DESKTOP_MODE, "read_only": settings.READ_ONLY}
+
+
 @router.post("/logout")
 def logout(request: Request, response: Response, session: Session = Depends(get_session)):
     """Ends the browser session on the server and expires the cookie. Needs no valid session: whoever holds a stale
@@ -154,7 +183,8 @@ def logout(request: Request, response: Response, session: Session = Depends(get_
 def me(user: User = Depends(get_current_user)):
     """Who is signed in: all the frontend gets to know (it cannot read the cookie). A guest share session answers
     with role "guest"."""
-    return SessionInfo(username=user.username, role=user.role)
+    return SessionInfo(username=user.username, role=user.role, desktop=settings.DESKTOP_MODE or None,
+                       read_only=settings.READ_ONLY or None)
 
 
 # ----------------------------------------------------------------------------- setting a password from a link

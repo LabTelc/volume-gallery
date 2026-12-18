@@ -6,6 +6,7 @@
 //     be moved and resized, and does not block the viewer.
 // The content depends on the signed-in user's role: readers get the viewing basics, editors also see
 // uploading and managing, admins also see user management. Rendering-engine credits are shown to everyone.
+// The desktop edition (one local admin, this computer only) leaves out users, sharing, share links and the account.
 //
 // Self-contained on purpose (no imports), so the version query string of api.js does not matter here.
 
@@ -61,22 +62,28 @@ const ENGINES = [
 ];
 
 
+const DESKTOP_INTRO = "This is the <strong>desktop edition</strong>: the gallery runs on this computer, from the disk it is on. Everything on the disk is yours to view, add to and manage; there are no user accounts and nothing is shared over the network.";
+// The read-only viewer of the desktop edition (getRole() is "reader" there).
+const VIEWER_INTRO = "This is the <strong>viewer</strong> of the desktop edition: the gallery runs on this computer and shows the data on the disk it came on. You can open and explore every item, save views and animation paths, sort items into your own folders and export TIFF stacks, images and PDF reports. The data itself cannot be changed or deleted here.";
+
 const ROLE_INTRO = {
   reader: "You are signed in as a <strong>reader</strong>. You see the items an editor or administrator has shared with you and can view them. Meshes can be downloaded only if that was allowed for you.",
   editor: "You are signed in as an <strong>editor</strong>. You see every item in the gallery, can upload new ones and manage existing ones.",
   admin: "You are signed in as an <strong>administrator</strong>. You can do everything an editor can, and you also manage the user accounts.",
 };
 
-function overview(role, branding) {
+function overview(role, branding, desktop) {
   const about = (branding.about || "")
     .split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
     .map((p) => `<p>${esc(p)}</p>`).join("");
-  const empty = role === "reader"
+  const empty = desktop && role === "reader"
+    ? "If the gallery is empty, there is no data on this disk."
+    : role === "reader"
     ? "If the gallery is empty, nothing has been shared with you yet: ask an editor or administrator."
     : "If the gallery is empty, use <strong>Upload</strong> in the side menu to add the first item.";
   return `${about}
-    <p><span class="help-role">${esc(role)}</span></p>
-    <p>${ROLE_INTRO[role] || ROLE_INTRO.reader}</p>
+    ${desktop ? `<p>${role === "reader" ? VIEWER_INTRO : DESKTOP_INTRO}</p>` : `<p><span class="help-role">${esc(role)}</span></p>
+    <p>${ROLE_INTRO[role] || ROLE_INTRO.reader}</p>`}
     <p>The gallery lists three kinds of items. Each row shows a thumbnail, or a label when there is none:</p>
     <ul>
       <li><strong>CT</strong>: a volume (a 3D scan), shown as a volume rendering and as slices.</li>
@@ -85,10 +92,10 @@ function overview(role, branding) {
     </ul>
     <p>Click a title to open an item; in the <em>List</em> layout a click anywhere on its row does the same (Ctrl or \u2318 opens it in a new tab). ${empty}</p>
     <p>Above the list you can <strong>search</strong> (title, description, slug and tags), choose the <strong>type</strong> of item to show, and <strong>sort</strong> by newest, oldest, name, type or status. <strong>Group by</strong> chooses how the list is laid out: <em>By folder</em> (the default) shows one folder at a time with a path above it, <em>Flat list</em> shows everything in one list, and <em>By type</em> separates volumes, meshes and point clouds. <strong>Layout</strong> switches between <em>List</em> (rows with a description and tags) and <em>Squares</em> (a card per item with its thumbnail, filling the width of the page; the title is the link, and Manage and the \u22ef menu appear when you point at a card). A project\u2019s datasets can be shown without opening it: in the list, the arrow at the left of its row lists them under it; in the squares, the button at the bottom right of its card shows them as small squares inside the card (press it again to see the project\u2019s picture). Each opens its viewer. A search always looks through every folder. Click a tag on an item, or in the tag bar, to show only the items that have it; click it again to undo. Your choices are remembered in this browser.</p>
-    <p>An item that is still being prepared shows a <em>processing</em> badge and cannot be opened until it is done. The list updates by itself. A <em>failed</em> item shows the reason in red${role === "reader" ? "; ask an editor to upload it again" : ""}.</p>`;
+    <p>An item that is still being prepared shows a <em>processing</em> badge and cannot be opened until it is done. The list updates by itself. A <em>failed</em> item shows the reason in red${role === "reader" && !desktop ? "; ask an editor to upload it again" : ""}.</p>`;
 }
 
-function volumeViewer() {
+function volumeViewer(desktop) {
   return `<p>Open a CT item to see the volume in 3D. Drag with the left button to turn it freely, in any direction and over the poles, and scroll (or pinch) to zoom. Hold <code>Shift</code> and drag sideways to roll it about the viewing direction; drag with the right button to pan. The <strong>Volume controls</strong> panel has everything else.</p>
     <ul>
       <li><strong>Layout</strong> (3D, Quad, XY, XZ, YZ, Filter): the 3D view only, the 3D view with the three slice views, one slice plane, or one slice next to a filtered copy of it (see <em>Filter view</em> below). XY steps through slices along Z, XZ along Y and YZ along X.</li>
@@ -102,17 +109,17 @@ function volumeViewer() {
       <li><strong>Filter view</strong> (the <em>Filter</em> layout): the original slice on the left, a filtered copy on the right and the filter panel between them (below 900&nbsp;px wide they are stacked). The filtering is for viewing only: the data, the value under the pointer (marked <em>raw</em>, read from the original in both panes), exports and measurements are never filtered. Both panes show the same slice with the same zoom, pan, window and colours; a small ring marks the pointer in both, so a detail can be compared. The <em>padlock</em> in the left pane&rsquo;s title (or <code>L</code>) locks the slice, and it is locked every time the layout opens or its plane changes: scrolling, the arrow keys, dragging, the touch tools that move the slice and double-click are then ignored in both panes (a short message says so), while zoom (Ctrl + scroll, pinch), pan and reset view still work. The <em>Position</em> fields of the control panel, saved views and links still change the slice. In the panel: choose the plane (XY, XZ, YZ); <em>Auto window (all panes)</em> sets the window of every slice view to the 0.5 to 99.5 percentile of the original slice (<em>Full range</em> goes back); <em>Add filter</em> appends a filter to the chain, which runs from top to bottom. Each card has a grip to drag it (or Alt + &uarr; / &darr;, or its small arrows), a switch, settings with a slider and a number, <em>Reset</em>, collapse and remove. Filters: <em>Median</em> (3&times;3, 5&times;5, 7&times;7: speckle and hot pixels), <em>Gaussian blur</em> (radius &sigma; in voxels), <em>Sharpen 3&times;3</em>, <em>Unsharp mask</em> (amount, radius, and a threshold in percent of the window width that spares small differences such as noise) and <em>Flatten background</em> (removes slow brightness changes over a radius of 20 to 400 voxels by subtracting or dividing a heavily blurred copy, keeping the mean level). More filters: <em>Edge-preserving smooth</em> (bilateral: one strength, or radius and range under <em>Advanced</em>), <em>Guided filter</em> (smooths flat areas, keeps edges above its threshold), <em>Local contrast (CLAHE)</em> (adaptive equalisation over the slice&rsquo;s own 0.5 to 99.5 percentile range, independent of the window), <em>Multi-scale detail</em> (gains for fine, medium and coarse detail; all 1 leaves the slice unchanged), <em>Flatten background</em> with the <em>Rolling ball</em> method, <em>Ring suppression</em> (ring artefacts of the scan; axial XY slices only: <em>Pick centre</em>, then click the rotation axis in a pane, which does not move the slice) and <em>Destripe</em> (the same artefacts as straight stripes in XZ and YZ). Filters marked <em>Cached</em> take a moment once per slice or setting; panning and zooming stay instant. The <em>Slab</em> card at the top combines 1 to 31 neighbouring slices (average, maximum, minimum, or median of up to 9) before the filters; the extra slices are downloaded (shown with a progress bar and <em>Cancel</em>; on a slow connection each one is a real download), the left pane stays one slice, and very large slices limit the thickness. The <em>Analysis view</em> card at the bottom shows one of <em>Edge map</em>, <em>Outlines (LoG)</em>, <em>Local variance</em>, <em>Band-pass (DoG)</em>, <em>Canny edges</em> (thin, connected edges; thresholds in percent of the slice&rsquo;s strong gradients), <em>Ridge enhancement</em> (vessels, fibres and cracks of a chosen width; needs <em>Apply</em>) or <em>Orientation colouring</em> (the colour shows the local direction of the structures, its strength how clearly they have one; the colour table is not used in the right pane while it is on), placed inside the window so it is visible for any data, blended with the chain&rsquo;s output by <em>Blend</em>; changing the window redraws only this view. Sizes are in voxels of the finest spacing; on a coarse slice a size smaller than a pixel does nothing. <em>Reset all</em> removes every filter and switches the display effects off, <em>Bypass all</em> shows the original on the right while keeping the chain. <em>Display effects</em> are applied while drawing, after the window: <em>Zoom interpolation</em> (pixel, smooth or sharp bicubic when zoomed in) and <em>Clipping indicator</em> (values below the window blue, above it red) affect both panes; <em>Iso-contour lines</em>, <em>Relief shading</em>, <em>Tone curve</em> (sigmoid, log or square root) and <em>Equalise histogram</em> (spreads the values inside the window evenly, blended by its strength) the right one. Some filters are marked <em>Apply</em>: <em>Non-local means</em>, <em>Anisotropic diffusion</em>, <em>Total-variation denoise</em>, <em>Deconvolution (Richardson-Lucy)</em> and its regularised form, and the ridge view. They are too slow to follow every change, so they run only when you press <em>Apply</em>, on the visible area (or the whole slice when it is small), with a progress bar and <em>Cancel</em>; the filters after them keep running live on their result. Until then, and when the result is <em>stale</em> (another slice, a changed setting, or the view moved outside the applied area: the card says which), the filter is skipped and the card offers <em>Apply again</em>. Their strength is relative to the slice&rsquo;s noise, shown in the panel as <em>Noise &sigma; about N</em>. Each of them shows a warning of what it can do wrong; deconvolution in particular can create ringing, amplify noise and invent fine detail. <em>Van Cittert</em> is a quick deconvolution that is not Apply. On the deconvolution cards, <em>Measure blur from an edge</em> sets &sigma; for you: drag a short line across one sharp edge in the left pane (it does not move the slice, even when locked; Esc stops); the card plots the edge and the fitted blur, or says why it could not fit. All filters are display aids: measurements, the value under the pointer and raw exports always use the original values. <em>Save image</em> can save the slice <em>with filters</em> (as the right pane shows it, at full resolution; the file name ends in <code>_filtered</code>; <em>Apply</em> filters and the ridge view are left out, and the dialog names them); raw values and the TIFF stack are never filtered. The filters run on the graphics card once per slice and setting, so panning, zooming and changing the window stay fast; while a new slice loads the right pane keeps the last filtered picture. The chain is kept while the page is open, not in links or saved views (the link keeps the layout and the plane). The ruler and the crosshairs are not available in this layout.</li>
       <li><strong>Scale bar</strong>: shown in the 3D view and in each slice, with its own switch for both. It assumes the voxel spacing stored with the volume is in micrometres. In 3D it is exact for what is at the centre of rotation, since parts nearer to you are drawn larger.</li>
       <li><strong>Advanced</strong>: <em>Render scale</em> trades sharpness for speed, <em>Adaptive detail (LOD)</em> uses coarser data where it makes no visible difference, <em>Max detail level</em> limits the resolution that is streamed (0 is full resolution), and <em>VRAM allocation</em> sets how much graphics memory may cache the volume.</li>
-      <li><strong>Copy link</strong> copies a link to exactly this view. Whoever opens it must sign in and have access to the item.</li>
+${desktop ? "" : `      <li><strong>Copy link</strong> copies a link to exactly this view. Whoever opens it must sign in and have access to the item.</li>`}
       <li><strong>Save image</strong> saves what you see as an image file: the 3D render or any slice that is on screen. Formats are PNG, JPEG, WebP and TIFF. The 3D render is drawn at render scale 1.00 once the view has finished loading, using the Max detail level you have set (choose 0 under Advanced for the finest detail). A slice is saved at the full resolution of the data, one pixel per voxel, however far you are zoomed; choose <em>Whole slice</em> or <em>Visible area only</em>. Window, colours and orientation are those of the view. As TIFF a slice can also be saved as <em>raw voxel values</em> (8 or 16 bit, or 32 bit float), without window or colours, for measuring in other software. The panel stays open while you move on, and you can drag it by its title.</li>
       <li><strong>On a touch screen</strong> the slice views take one finger or two. <em>Drag</em> the cursor with the &#x2316; tool to move it (a tap elsewhere does not), <em>double-tap</em> to maximise the slice or bring the other views back. <em>Pinch</em> to zoom and <em>drag with two fingers</em> to pan, at the same time. What <em>one finger dragging</em> does is chosen with the buttons at the right edge of each slice: &#x2316; drags the crosshair (start on it), &#x2725; pans, &#x2195; scrolls through the slices (drag up for the next one). The choice is remembered. The small buttons in the corner of a slice (reset, maximise) are always shown on a touch screen.</li>
-      <li><strong>Saved views</strong> saves the view you have (camera, render mode, transfer function, window, clipping, crop shapes, detail level and the slice position, with a small picture) so you can come back to it: click a saved view to restore it. The camera glides there when only the camera differs; other settings rebuild the view. Every saved view is kept in your account and is private to you until you tick <em>Public</em> (or press <em>Make public</em>); a public saved view can be opened by everybody who can see the volume. <em>Link</em> copies a plain link that opens the volume on that view for anybody who may open the saved view (a private one opens only for you, so make it public to share it). Editors and administrators can also make a short <em>/s/</em> link to a saved view, which opens it without signing in: <em>/s/</em> opens a small dialog to make it, or, once it has one (the button shows ✓), to copy or delete it. A saved view has one short link at most. Deleting a saved view disables its short links, and you are told how many before you confirm. The number of saved views you can keep per volume is limited by the server. Saved views can be used in animations: in a camera path, <em>+ Saved view</em> adds its view (camera, and clipping, cropping and transfer function if it has them) to the timeline, and a turntable can <em>Start from</em> a saved view.</li>
+      ${desktop ? `<li><strong>Saved views</strong> saves the view you have (camera, render mode, transfer function, window, clipping, crop shapes, detail level and the slice position, with a small picture) so you can come back to it: click a saved view to restore it. The camera glides there when only the camera differs; other settings rebuild the view. Saved views are kept on the disk with the volume; the number you can keep per volume is limited. Saved views can be used in animations: in a camera path, <em>+ Saved view</em> adds its view (camera, and clipping, cropping and transfer function if it has them) to the timeline, and a turntable can <em>Start from</em> a saved view.</li>` : `      <li><strong>Saved views</strong> saves the view you have (camera, render mode, transfer function, window, clipping, crop shapes, detail level and the slice position, with a small picture) so you can come back to it: click a saved view to restore it. The camera glides there when only the camera differs; other settings rebuild the view. Every saved view is kept in your account and is private to you until you tick <em>Public</em> (or press <em>Make public</em>); a public saved view can be opened by everybody who can see the volume. <em>Link</em> copies a plain link that opens the volume on that view for anybody who may open the saved view (a private one opens only for you, so make it public to share it). Editors and administrators can also make a short <em>/s/</em> link to a saved view, which opens it without signing in: <em>/s/</em> opens a small dialog to make it, or, once it has one (the button shows ✓), to copy or delete it. A saved view has one short link at most. Deleting a saved view disables its short links, and you are told how many before you confirm. The number of saved views you can keep per volume is limited by the server. Saved views can be used in animations: in a camera path, <em>+ Saved view</em> adds its view (camera, and clipping, cropping and transfer function if it has them) to the timeline, and a turntable can <em>Start from</em> a saved view.</li>`}
       <li><strong>Measure</strong> (the ruler button, or <em>M</em> in a slice view) measures distances. With the ruler on, click a first point and a second point: in a slice view you can also press, drag and release, or tap twice on a touch screen (choose the ruler in the touch tools); in the 3D view click (dragging still rotates). Each measurement shows its length in the units of the volume (micrometres when the volume does not say) and in voxels. Drag an end to move it, <em>Esc</em> cancels the first point, <em>Delete</em> removes the selected measurement, and the <em>Measure</em> section of the controls lists them (select, jump the slice cursor to the first point, delete, copy as CSV). A measurement can join points on different slices: scroll to another slice before the second click; a slice that holds only one end shows a dashed line and an arrow. The measurements are part of the link and of saved views.
         <br />In the 3D view, <em>3D points</em> chooses where a click lands: <em>On the volume</em> (the default) finds where the line of sight first meets what the view shows: the surface at the iso value, the brightest point in maximum-intensity mode, or the point where the opacity curve first lets it through, honouring the window and the clipping planes. It works from a coarse copy of the volume that is loaded when the ruler is turned on (a small part of the data), so such a point is only accurate to about half a coarse voxel; the accuracy is shown with the measurement, and you can fine-tune an end in a slice view. <em>On the slice planes</em> places points exactly on the three slice planes shown in the 3D view (move them with the cursor).</li>
       <li><strong>Animate</strong> opens the animation timeline along the bottom of the page. Choose <em>Camera path</em>, <em>Turntable</em> or <em>Slice sweep</em> at its left. A <em>camera path</em> is laid out in time: each view is a diamond on a time axis, and each view can carry four things, shown on four rows: the <em>View</em> (camera), the <em>Clipping</em> planes, the <em>Cropping</em> (the crop shapes that are switched on: plane, cube, cylinder, sphere) and the <em>Transfer function</em> (colours, opacity curve, window and density). Between two views the camera glides, the clipping box slides, the crop shapes move, turn and resize, and the transfer function blends, so a path can cut into the volume, sweep a cutting sphere through it, or fade one structure out and another in. A crop shape that only one of two views has, or whose side (inside or outside) differs, switches half way between them. A thing a view does not carry is left as it is. The timeline is a narrow strip with four tabs: <em>Timeline</em>, <em>Settings</em>, <em>Render</em> and <em>Saved</em>.
         <br />To build a path, turn the 3D view, move the playhead to the time you want and press <em>+ Add current view</em> (tick or untick <em>Clipping</em>, <em>Cropping</em> and <em>Transfer function</em> to choose what it records); change the view and add the next one. <em>+ Saved view</em> adds one to the path. Drag along the time axis to scrub: the view shows that moment. Drag a diamond to retime a view; click it to select it and use the panel beside the axis to take the current camera, clipping, cropping or transfer function again, to clear one of them from it (<em>Clear</em> leaves it as it is on the way there; <em>Take current</em> with no crop shape switched on makes the view an uncropped one), to rename it or to remove it (Delete also removes the selected view; the arrow keys nudge it). <em>Back to my view</em> undoes a scrub. <em>Turntable</em> circles the camera about an axis (a full turn loops): the up axis, the X, Y or Z axis of the volume, or an axis of the current view (screen vertical, screen horizontal or the line of sight), all of those through the centre of the volume. <em>Slice sweep</em> scrolls one slice view from one slice to another, one slice at a time and without fetching ahead.</li>
       <li><strong>Render animation</strong> (the <em>Render</em> tab) renders a video or an image sequence at the size you choose (up to 4K). Every 3D frame is drawn only once all the data it needs has loaded and the image has settled, so a long animation takes minutes: keep the tab in front while it runs. Save as an H.264 MP4 (Chrome, Edge and other browsers with video encoding) or as a zip of PNG, TIFF or JPEG images, which you can turn into a video with ffmpeg; very large sequences are split into several zips. The 3D frames use your Max detail level, so set it to 0 under Advanced for the finest detail. Access to the data is renewed automatically while an animation (or a 3D export) runs; if renewing fails, the frames rendered so far are saved. Afterwards the view, clipping, cropping and transfer function are put back as they were.</li>
       <li><strong>Play</strong> (\u25b6 on the timeline) runs the animation live from the playhead and keeps looping for as long as the page is open, for a display or a demonstration. <em>At the end</em> chooses between stopping, going back to the start and going back and forth. <em>Load the data of the whole path first</em> steps through the 3D path once so that the loops are smooth; if the data does not fit in graphics memory the bar over the view says so. That bar pauses and stops playback (it fades out after a few seconds), and by default touching the view pauses it. Stopping puts the view back as it was. Use the Fullscreen button for a clean display. Access to the data is renewed in the background, so it can run for hours.</li>
-      <li><strong>Saved paths and links</strong> (the <em>Saved</em> tab): <em>Save path</em> keeps the animation (with the times, clipping, cropping and transfer function of each view) in your account, private to you until you tick <em>Public</em> (or press <em>Make public</em>): then everybody who can see the volume can load and play it. <em>Copy link</em> gives a link that plays it by itself for anybody who may play it (a private path only for you, so make it public to share it). Editors and administrators can also make a short <em>/s/</em> link to a path, which plays it without signing in (<em>/s/ link</em> opens the same dialog; one link per path). Deleting a path disables its short links, and you are told how many before you confirm. The number of paths you can keep per volume is limited by the server. <em>Copy link to this animation</em> puts the animation itself in the link, so anybody can play it without it being saved anywhere (a very long path may not fit; save it then). The clipping planes of the view you have are in the address of the page as well. Stopping removes the autoplay from the address.</li>
+      ${desktop ? `<li><strong>Saved paths</strong> (the <em>Saved</em> tab): <em>Save path</em> keeps the animation (with the times, clipping, cropping and transfer function of each view) on the disk with the volume. <em>Load</em> puts a saved path back on the timeline and <em>Play</em> plays it. Saving under the name of a path you already have replaces it. The number of paths you can keep per volume is limited.</li>` : `      <li><strong>Saved paths and links</strong> (the <em>Saved</em> tab): <em>Save path</em> keeps the animation (with the times, clipping, cropping and transfer function of each view) in your account, private to you until you tick <em>Public</em> (or press <em>Make public</em>): then everybody who can see the volume can load and play it. <em>Copy link</em> gives a link that plays it by itself for anybody who may play it (a private path only for you, so make it public to share it). Editors and administrators can also make a short <em>/s/</em> link to a path, which plays it without signing in (<em>/s/ link</em> opens the same dialog; one link per path). Deleting a path disables its short links, and you are told how many before you confirm. The number of paths you can keep per volume is limited by the server. <em>Copy link to this animation</em> puts the animation itself in the link, so anybody can play it without it being saved anywhere (a very long path may not fit; save it then). The clipping planes of the view you have are in the address of the page as well. Stopping removes the autoplay from the address.</li>`}
       <li>The <strong>description</strong> under the title is clipped when it is long: click it to read all of it in a small panel that does not block the view.</li>
       <li><strong>Open mesh</strong> appears when a mesh is attached to the volume, and <strong>Open project</strong> when the volume belongs to a project. <strong>Fullscreen</strong> enlarges the view, and <strong>Help</strong> (far right) shows this text next to the view.</li>
     </ul>
@@ -161,7 +168,7 @@ function uploading() {
     <p>Uploads are processed in the background: you can leave the page and watch the progress in the gallery.</p>`;
 }
 
-function organising() {
+function organising(desktop) {
   return `<p>Every item has a title, a description and optional tags, and can be filed in a folder. Folders can contain other folders, up to 8 levels deep, and hold any kind of item.</p>
     <ul>
       <li><strong>Manage</strong> on a row (<em>Details</em> on its page) changes the <strong>title</strong>, <strong>description</strong>, <strong>tags</strong> and <strong>folder</strong>. The slug is the name of the item\u2019s folder on the server and cannot be changed.</li>
@@ -169,10 +176,10 @@ function organising() {
       <li>Drag a row onto a folder, or onto a folder in the path above the list, to move it there. Drag a folder the same way to nest it. Dropping on <em>Gallery</em> in the path moves it back to the top level.</li>
       <li>Tags are separated by commas and are not case sensitive (<em>Battery</em> and <em>battery</em> are the same tag).</li>
     </ul>
-    <p>Folders and tags are visible to everybody who can see the items in them: readers see a folder only if it holds something shared with them. Moving an item does not change who has access to it.</p>`;
+    ${desktop ? "" : "<p>Folders and tags are visible to everybody who can see the items in them: readers see a folder only if it holds something shared with them. Moving an item does not change who has access to it.</p>"}`;
 }
 
-function managing(role) {
+function managing(role, desktop) {
   const pick = role === "admin"
     ? "Choose a reader and press <strong>Give access</strong> to share the item with them."
     : "Choosing new readers needs the user list, which only administrators can see: ask an administrator if the picker is empty.";
@@ -181,11 +188,11 @@ function managing(role) {
       <li>upload, replace or remove the item\u2019s <strong>thumbnail</strong>;</li>
       <li>for volumes, add, replace or remove the <strong>attached mesh</strong>;</li>
       <li>change the item\u2019s <strong>title, description, tags and folder</strong> (see <em>Organising the gallery</em>);</li>
-      <li>see who has access and <strong>remove</strong> it (<em>Sharing</em>). ${pick} For meshes you can also allow a reader to download the file;</li>
-      <li>create <strong>time-limited share links</strong> that give access without an account. A link can last 1 hour, 24 hours, 7 days, 30 days, 6 months or 1 year, or <strong>never expire</strong>. Any link can be revoked at any time, which is the only way to end a link that never expires;</li>
+      ${desktop ? "" : `      <li>see who has access and <strong>remove</strong> it (<em>Sharing</em>). ${pick} For meshes you can also allow a reader to download the file;</li>
+      <li>create <strong>time-limited share links</strong> that give access without an account. A link can last 1 hour, 24 hours, 7 days, 30 days, 6 months or 1 year, or <strong>never expire</strong>. Any link can be revoked at any time, which is the only way to end a link that never expires;</li>`}
       <li><strong>delete</strong> the item. This removes its data and cannot be undone. A failed upload can be deleted here and uploaded again.</li>
     </ul>
-    <p>Editors and administrators always see every item. Readers see only the items shared with them.</p>`;
+    ${desktop ? "" : "<p>Editors and administrators always see every item. Readers see only the items shared with them.</p>"}`;
 }
 
 function userAdmin() {
@@ -201,11 +208,11 @@ function userAdmin() {
     <p>Everything done here is written to the <strong>Audit log</strong> (side menu): who created, changed or deleted accounts, made password links, signed in or failed to, uploaded or deleted items, gave or removed access and made share links. It is kept until you delete rows by setting <code>VG_AUDIT_RETENTION_DAYS</code> (days; 0 keeps everything).</p>`;
 }
 
-function reports(role) {
+function reports(role, desktop) {
   const edit = (role === "editor" || role === "admin")
     ? `<li><strong>Edit report</strong> opens an editor with a live preview. Write in markdown; the toolbar inserts headings, lists, links and formulas. Formulas are LaTeX between dollar signs (<code>$E = mc^2$</code>) or between <code>$$</code> lines. <strong>Image\u2026</strong> uploads a picture and inserts it (you can also drop or paste one into the text). Raw HTML is not shown. Layout shortcodes such as <code>[doc-tabs]</code>, <code>[doc-details]</code> and <code>[doc-badge]</code> are described in the usage guide (docs/report_shortcodes.md).</li>
       <li><strong>Attach files\u2026</strong> adds any files to the project (a PDF report, raw data, a calibration file). Edit changes a file\u2019s name or description, Delete removes it from the server. <strong>Download all as ZIP</strong> under the list takes every file in one archive; <strong>Export to PDF</strong> can fetch that ZIP as well (tick \u201cAlso download the attachments\u201d).</li>
-      <li>A share link shows the report too, but lets people take the attachments only if you tick <em>allow download of the attachments</em> when you create it (Manage).</li>`
+      ${desktop ? "" : "<li>A share link shows the report too, but lets people take the attachments only if you tick <em>allow download of the attachments</em> when you create it (Manage).</li>"}`
     : "";
   return `<p>Every <strong>project</strong> has a single report and a list of its datasets (volumes, meshes, point clouds): open the project in the gallery, or use the Project button in a volume\u2019s viewer (it opens in a new tab). Somebody who was given only a dataset sees that dataset, not the project.</p>
     <ul>
@@ -234,13 +241,21 @@ function account() {
     </ul>`;
 }
 
-function requirements() {
+function sideMenu() {
   return `<ul>
-      <li><strong>Volumes</strong> need a browser with <strong>WebGPU</strong>: current Chrome or Edge (113 or newer), Safari 26 or newer, or Firefox 141 or newer. The page must be loaded over <strong>HTTPS</strong> (or from <code>localhost</code>); on a plain http:// address the volume viewer cannot start.</li>
+      <li><strong>Help</strong> (this page) is in the side menu. Inside a viewer, the <strong>Help</strong> button opens a small panel next to the view, so you can keep working while you read it.</li>
+      <li>The sun / monitor / moon switch at the bottom of the side menu selects the light, system or dark theme.</li>
+      <li>Closing the window ends the gallery, unless something is still being processed: then it keeps running in the background until the work is done. Open it again from the disk to come back.</li>
+    </ul>`;
+}
+
+function requirements(desktop) {
+  return `<ul>
+      <li><strong>Volumes</strong> need a browser with <strong>WebGPU</strong>: current Chrome or Edge (113 or newer), Safari 26 or newer, or Firefox 141 or newer. ${desktop ? "The desktop edition opens in its own Edge or Chrome window, which has it." : "The page must be loaded over <strong>HTTPS</strong> (or from <code>localhost</code>); on a plain http:// address the volume viewer cannot start."}</li>
       <li>Meshes and point clouds use WebGL, which every current browser supports.</li>
       <li>If a volume is slow or fails to load, make sure hardware acceleration is on, close other GPU-heavy tabs, and lower <em>Render scale</em> or <em>VRAM allocation</em> under Advanced.</li>
       <li>Access to a volume\u2019s data is granted for a limited time. When it runs out, a \u201cSession expired\u201d dialog appears; press <strong>Reload page</strong> to continue.</li>
-      <li>Items that are still <em>processing</em> cannot be opened yet. If a share link asks you to sign in, sign in with an account that has access to the item.</li>
+      <li>Items that are still <em>processing</em> cannot be opened yet. ${desktop ? "If the window shows a sign-in page, close it and open the gallery again from the disk: it signs you in by itself." : "If a share link asks you to sign in, sign in with an account that has access to the item."}</li>
     </ul>`;
 }
 
@@ -268,18 +283,20 @@ const isEditor = (role) => role === "editor" || role === "admin";
 
 // id = the anchor on the Help page (/help.html#id). `when` decides who sees the topic.
 const TOPICS = [
-  { id: "overview", title: "How the gallery works", body: (c) => overview(c.role, c.branding) },
-  { id: "volume", title: "Viewing a CT volume", body: () => volumeViewer() },
+  { id: "overview", title: "How the gallery works", body: (c) => overview(c.role, c.branding, c.desktop) },
+  { id: "volume", title: "Viewing a CT volume", body: (c) => volumeViewer(c.desktop) },
   { id: "mesh", title: "Viewing a mesh", body: (c) => meshViewer(c.role) },
   { id: "pointcloud", title: "Viewing a point cloud", body: () => pointcloudViewer() },
-  { id: "reports", title: "Reports and attachments", body: (c) => reports(c.role) },
+  { id: "reports", title: "Reports and attachments", body: (c) => reports(c.role, c.desktop) },
   { id: "processing", title: "Queue: TIFF stacks", body: (c) => processingHelp(c.role) },
   { id: "uploading", title: "Uploading items", when: isEditor, body: () => uploading() },
-  { id: "organising", title: "Organising the gallery", when: isEditor, body: () => organising() },
-  { id: "managing", title: "Managing items and access", when: isEditor, body: (c) => managing(c.role) },
-  { id: "users", title: "Managing users", when: (role) => role === "admin", body: () => userAdmin() },
-  { id: "account", title: "Your account", body: () => account() },
-  { id: "requirements", title: "Browser requirements and troubleshooting", body: () => requirements() },
+  { id: "organising", title: "Organising the gallery", when: isEditor, body: (c) => organising(c.desktop) },
+  { id: "managing", title: "Managing items and access", when: (role, c) => isEditor(role) && !c.desktop, body: (c) => managing(c.role) },
+  { id: "managing", title: "Managing items", when: (role, c) => isEditor(role) && c.desktop, body: (c) => managing(c.role, true) },
+  { id: "users", title: "Managing users", when: (role, c) => role === "admin" && !c.desktop, body: () => userAdmin() },
+  { id: "account", title: "Your account", when: (role, c) => !c.desktop, body: () => account() },
+  { id: "account", title: "The side menu", when: (role, c) => c.desktop, body: () => sideMenu() },
+  { id: "requirements", title: "Browser requirements and troubleshooting", body: (c) => requirements(c.desktop) },
   { id: "engines", title: "Rendering engines and references", body: () => engines() },
   { id: "contact", title: "Contact", when: (role, c) => c.contactItems.length > 0, body: (c) => contactBody(c.branding, c.contactItems) },
 ];
@@ -288,8 +305,8 @@ function topicsFor(ctx) {
   return TOPICS.filter((t) => !t.when || t.when(ctx.role, ctx));
 }
 
-function ctxOf({ role, branding, contactItems }) {
-  return { role, branding: branding || {}, contactItems: contactItems || [] };
+function ctxOf({ role, branding, contactItems, desktop }) {
+  return { role, branding: branding || {}, contactItems: contactItems || [], desktop: desktop === true };
 }
 
 export const helpUrl = (topic) => `/help.html${topic ? `#${topic}` : ""}`;
@@ -334,7 +351,11 @@ export function wireHelpPage(root) {
 const PAGE_HINTS = {
   gallery: {
     topic: "overview",
-    text: (role) => role === "reader"
+    text: (role, { desktop } = {}) => desktop && role === "reader"
+      ? "Every project on this disk, with its report, attachments and datasets (volumes, meshes, point clouds). Search, sort and filter by tag; sort them into your own folders; click a title to open one; the arrow (or, in the squares, the button at the bottom of a card) shows a project\u2019s datasets."
+      : desktop
+      ? "Every project on this disk. A project holds a report, attachments and datasets (volumes, meshes, point clouds). Search, sort and filter by tag; organise them in folders; click a title to open one, Manage to rename it, change its description, tags or folder, or to set its thumbnail or delete it. Items still processing update by themselves."
+      : role === "reader"
       ? "The projects shared with you, and datasets shared with you on their own. Search, sort or filter by tag; click a title or Open to view one; the arrow (or, in the squares, the button at the bottom of a card) shows a project\u2019s datasets. Drag an item onto a folder to put it into one of your own folders (only you see them)."
       : "Every project. A project holds a report, attachments and datasets (volumes, meshes, point clouds). Search, sort and filter by tag; organise them in your own folders (only you see them); click a title to open one, Manage to rename it, change its description, tags or folder, or to set its thumbnail, sharing and deletion. Items still processing update by themselves.",
   },
@@ -344,7 +365,9 @@ const PAGE_HINTS = {
   },
   manage: {
     topic: "managing",
-    text: (role) => role === "admin"
+    text: (role, { desktop } = {}) => desktop
+      ? "Edit the item\u2019s details, replace the thumbnail or the attached mesh, or delete the item for good."
+      : role === "admin"
       ? "Edit the item\u2019s details, replace the thumbnail or the attached mesh, share the item with readers (or revoke access), create share links, or delete the item for good."
       : "Edit the item\u2019s details, replace the thumbnail or the attached mesh, manage who can see the item, create share links, or delete it for good. Choosing new readers needs an administrator.",
   },
@@ -358,8 +381,10 @@ const PAGE_HINTS = {
   },
   report: {
     topic: "reports",
-    text: (role) => role === "reader"
+    text: (role, { desktop } = {}) => role === "reader"
       ? "The datasets of this project, what the editors wrote about it, and the files attached to it."
+      : desktop
+      ? "Edit report writes the text (markdown, images, LaTeX formulas); Manage, next to it, opens the project's details and thumbnail; Download TIFF stack beside a volume asks for its slices as TIFF files; Attach files adds any files to the project; Add dataset puts a volume, mesh or point cloud into it."
       : "Edit report writes the text (markdown, images, LaTeX formulas); Manage, next to it, opens the project's thumbnail, access and share links; Download TIFF stack beside a volume asks for its slices as TIFF files; Attach files adds any files to the project; Add dataset puts a volume, mesh or point cloud into it.",
   },
   account: {
@@ -375,12 +400,13 @@ const store = {
   del: (k) => { try { localStorage.removeItem(k); } catch { /* ditto */ } },
 };
 
-/** HTML of the short note for a page (empty if the user hid it). Put it near the top of <main>. */
-export function pageHint(page, role) {
+/** HTML of the short note for a page (empty if the user hid it). Put it near the top of <main>.
+ *  `opts.desktop` picks the desktop edition's wording where it differs (no sharing there). */
+export function pageHint(page, role, opts = {}) {
   const hint = PAGE_HINTS[page];
   if (!hint || store.get(HINT_PREFIX + page)) return "";
   return `<aside class="page-hint" data-hint="${page}">
-    <p>${esc(hint.text(role))} <a href="${helpUrl(hint.topic)}">More in Help</a></p>
+    <p>${esc(hint.text(role, opts))} <a href="${helpUrl(hint.topic)}">More in Help</a></p>
     <button type="button" class="page-hint-close" aria-label="Hide this note" title="Hide this note">\u00d7</button>
   </aside>`;
 }
@@ -410,14 +436,14 @@ let panelPos = null; // remembered between openings: { left, top, width, height 
  * drag its lower-right corner to resize it; the link opens the complete Help page in a new tab so the
  * viewer keeps its state. Returns true when the panel is open afterwards.
  */
-export function toggleHelpPanel({ topic, role, branding, onClose = () => {} }) {
+export function toggleHelpPanel({ topic, role, branding, desktop, onClose = () => {} }) {
   if (panel) {
     const same = panelTopic === topic;
     closeHelpPanel();
     if (same) return false;
   }
-  const ctx = ctxOf({ role, branding });
-  const t = TOPICS.find((x) => x.id === topic);
+  const ctx = ctxOf({ role, branding, desktop });
+  const t = topicsFor(ctx).find((x) => x.id === topic);
   if (!t) return false;
   panelTopic = topic;
   panel = document.createElement("aside");

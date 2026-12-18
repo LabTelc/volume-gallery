@@ -1,5 +1,5 @@
 // The page script of viewers/pointcloud.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
-import { api, requireLogin, getRole, getUsername, renderShell, wireLogout } from "../js/api.js";
+import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, isDesktop } from "../js/api.js";
 import { backToFolderButton } from "../js/back-link.js";
 import { toggleHelpPanel } from "../js/help.js";
 import { makeDescriptionExpandable } from "../js/description.js";
@@ -49,7 +49,7 @@ async function init() {
       </div>
       <div class="viewer-topbar-actions">
         <button id="help-btn" class="icon-btn" aria-pressed="false" title="Show help for this viewer next to the view">${HELP_ICON}<span class="icon-btn-label">Help</span></button>
-        <button id="share-btn" class="icon-btn" title="Copy a link to this exact view">${LINK_ICON}<span class="icon-btn-label">Copy link</span></button>
+        ${isDesktop() ? "" : `<button id="share-btn" class="icon-btn" title="Copy a link to this exact view">${LINK_ICON}<span class="icon-btn-label">Copy link</span></button>`}
         <button id="fullscreen-btn" class="icon-btn primary">${EXPAND_ICON}<span>Fullscreen</span></button>
       </div>
     </div>
@@ -79,11 +79,11 @@ async function init() {
   // Help: a floating panel, not a dialog, so the view stays usable while it is open.
   const helpBtn = document.getElementById("help-btn");
   helpBtn.addEventListener("click", () => {
-    const open = toggleHelpPanel({ topic: "pointcloud", role: getRole(), onClose: () => helpBtn.setAttribute("aria-pressed", "false") });
+    const open = toggleHelpPanel({ topic: "pointcloud", role: getRole(), desktop: isDesktop(), onClose: () => helpBtn.setAttribute("aria-pressed", "false") });
     helpBtn.setAttribute("aria-pressed", String(open));
   });
 
-  document.getElementById("share-btn").addEventListener("click", async () => {
+  document.getElementById("share-btn")?.addEventListener("click", async () => { // (none in the desktop edition)
     const btn = document.getElementById("share-btn");
     const origHtml = btn.innerHTML;
 

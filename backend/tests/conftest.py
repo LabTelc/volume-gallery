@@ -30,6 +30,7 @@ os.environ.update({
     "VG_REDIS_URL": "",               # no job queue: uploads would be converted in-process
     "VG_SHARD_ACCEL_REDIRECT": "0",   # serve files from Python, not through nginx's X-Accel-Redirect
     "VG_HISTOGRAM_BACKFILL": "0",
+    "VG_LEVEL_BACKFILL": "0",
     "VG_MIN_PASSWORD_LENGTH": "8",
     "VG_ADMIN_PASSWORD": "",
     "VG_COOKIE_SECURE": "1",          # the production setting: __Host-vg_session, Secure

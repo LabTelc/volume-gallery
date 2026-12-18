@@ -18,6 +18,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from sqlmodel import Session, select
 
 from .. import access, audit, comparisons, jobs, processing
+from ..config import settings
 from ..database import get_session
 from ..deps import get_current_user, require_roles
 from ..models import AssetStatus, Comparison, ProcessingTask, Role, TaskStatus, User, Volume
@@ -59,7 +60,7 @@ def _read(session: Session, user: User, c: Comparison, a: Volume, b: Volume, nam
         volume_a=_vol(a), volume_b=_vol(b), status=c.status if c.status in comparisons.STATUSES else "draft",
         transform=ComparisonTransform(**transform) if transform else None,
         scale=comparisons.scale_of(transform["matrix"]) if transform else None,
-        residuals=res, rms=rms, can_edit=staff,
+        residuals=res, rms=rms, can_edit=staff and not settings.READ_ONLY,
         created_by_name=names.get(c.created_by) if staff else None,
         updated_by_name=names.get(c.updated_by) if staff else None,
         created_at=c.created_at, updated_at=c.updated_at,

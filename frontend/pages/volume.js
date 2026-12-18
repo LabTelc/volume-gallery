@@ -1,6 +1,6 @@
 // The page script of viewers/volume.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
     import { blockedLayoutsFor, provenanceText } from "../js/slice/filter-dataset.js";
-    import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, safeUrl } from "../js/api.js";
+    import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, safeUrl, isDesktop } from "../js/api.js";
     import { backToFolderButton } from "../js/back-link.js";
     import { syncHistogram, viewerDefaults } from "../js/histogram.js";
     import { decodeTf, encodeTf } from "../js/slice/transfer-function.js";
@@ -301,7 +301,7 @@
             <div class="topbar-group" role="group" aria-label="Save and share">
               <button id="bookmarks-btn" class="icon-btn" title="Save this view (camera, render settings, slice position) and come back to it later">${BOOKMARK_ICON}<span class="icon-btn-label">Saved views</span></button>
               <button id="export-btn" class="icon-btn" title="Save the 3D view or a slice as an image file at full resolution">${DOWNLOAD_ICON}<span class="icon-btn-label">Save image</span></button>
-              <button id="share-btn" class="icon-btn" title="Copy a link to this exact view">${LINK_ICON}<span class="icon-btn-label">Copy link</span></button>
+              ${isDesktop() ? "" : `<button id="share-btn" class="icon-btn" title="Copy a link to this exact view">${LINK_ICON}<span class="icon-btn-label">Copy link</span></button>`}
             </div>
             ${volume.project_id || volume.mesh_status === "ready" ? `<div class="topbar-group" role="group" aria-label="Related">
               ${volume.project_id ? `<button id="report-btn" class="icon-btn" title="Open the project of this volume (report, attachments, other datasets) in a new tab">${REPORT_ICON}<span class="icon-btn-label">Open project</span></button>` : ""}
@@ -542,7 +542,7 @@
       // every bookmark is in the database: accounts make them (guests of a share link only open them), editors can also
       // make short /s/ links to them
       const bookmarkStore = createBookmarkStore({
-        api, volumeId, canSave: role !== "guest", canShortLink: role === "admin" || role === "editor",
+        api, volumeId, canSave: role !== "guest", canShortLink: (role === "admin" || role === "editor") && !isDesktop(), local: isDesktop(),
       });
 
       // A small JPEG of the current 3D view, for the list. Best effort: a bookmark is fine without it.
@@ -642,7 +642,7 @@
       // saved paths are in the database like the bookmarks: accounts save them, guests of a share link only play them,
       // editors can also make short /s/ links to them
       const pathStore = createPathStore({
-        api, volumeId, canSave: role !== "guest", canShortLink: role === "admin" || role === "editor",
+        api, volumeId, canSave: role !== "guest", canShortLink: (role === "admin" || role === "editor") && !isDesktop(), local: isDesktop(),
       });
       let autoplayStarted = false;
       let bookmarkLinkOpened = false;
@@ -691,7 +691,7 @@
       // Help: a floating panel, not a dialog, so the view stays usable while it is open.
       const helpBtn = document.getElementById("help-btn");
       helpBtn.addEventListener("click", () => {
-        const open = toggleHelpPanel({ topic: "volume", role: getRole(), onClose: () => helpBtn.setAttribute("aria-pressed", "false") });
+        const open = toggleHelpPanel({ topic: "volume", role: getRole(), desktop: isDesktop(), onClose: () => helpBtn.setAttribute("aria-pressed", "false") });
         helpBtn.setAttribute("aria-pressed", String(open));
       });
 
@@ -804,7 +804,7 @@
       }
       animateBtn.addEventListener("click", () => getTimeline().toggle());
 
-      document.getElementById("share-btn").addEventListener("click", async () => {
+      document.getElementById("share-btn")?.addEventListener("click", async () => { // (none in the desktop edition)
         const currentViewQuery =
           window.location.search.replace(/^\?/, "") +
           (window.location.hash ? "&" + window.location.hash.slice(1) : "");

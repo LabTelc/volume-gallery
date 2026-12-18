@@ -38,7 +38,7 @@ except ImportError:
     fast_zlib = zlib
 
 from ..config import settings
-from .slices import INDEX_DTYPE
+from .slices import INDEX_DTYPE, VolumeSlicesKiln
 
 META_NAME = "volume.json"
 TIFF_IMPORT_DIR = "_tiff_import"  # temporary folder (inside the scratch folder) for extracted TIFFs
@@ -359,60 +359,48 @@ def estimate_optimal_view_parameters(
     return iso_value, ramp_start, ramp_end
 
 
-def decompose_tiff_stack(
-        input_path: Path,
-        output_dir: Path,
-        spacing=(1, 1, 1),
-        brick_size=64,
-        max_lod=-1,
-        workers=4,
-        slab_gb=8.0,
-        compresslevel=3,
-        log=None,
-        source: Optional[np.ndarray] = None,
-        scratch_dir: Optional[Path] = None,
-):
-    """Packs a TIFF stack (the files of `input_path`) into a volume. `source` replaces the TIFF stack: an array
-    (z, y, x), usually a memmap, that is packed instead (`input_path` is then unused). `scratch_dir` is where the
-    next level's temporary file goes (default: `input_path`)."""
-    dask.config.set(scheduler="threads", num_workers=workers)
-    log = log if log else print
-    if brick_size != 64:
-        raise ValueError("brick_size must be 64 for 17/16/16/17 tiled66 LOD 0 bricks")
+# kiln-render keeps every brick of the coarsest level in its GPU atlas, plus one free slot for refining. The atlas
+# holds 343 slots at the smallest VRAM allocation the viewer offers (256 MB, 16-bit data), 1728 at the default
+# (1 GB). The pyramid therefore goes on until its coarsest level has at most this many bricks.
+BASE_BRICKS_MAX = 64
+MAX_LOD_CAP = 20  # (kiln-render takes up to 32 levels)
 
+
+def level_dims(dims, lod: int):
+    """The size of level `lod` of a volume whose level 0 is `dims`: every axis halved per level, rounded up (what
+    _pack_levels writes and what kiln-render expects: ceil(dim / 2**lod))."""
+    return tuple(-(-int(n) // (1 << lod)) for n in dims)
+
+
+def level_bricks(dims, lod: int, brick_size: int = 64) -> int:
+    nx, ny, nz = (-(-n // brick_size) for n in level_dims(dims, lod))
+    return nx * ny * nz
+
+
+def plan_max_lod(dims, brick_size: int = 64) -> int:
+    """The highest level of a new volume's pyramid, `dims` being its (x, y, z) size. At least as many levels as
+    before (until the shortest side is about one brick), and more where that leaves a coarsest level too big for the
+    viewer's atlas: a flat or long volume (2048 x 2048 x 100 stopped at level 0, 2048 bricks)."""
+    min_dim = min(dims)
+    lod = max(0, min(10, int(math.floor(math.log2(max(1, min_dim / brick_size))))))
+    while (level_bricks(dims, lod, brick_size) > BASE_BRICKS_MAX and lod < MAX_LOD_CAP
+           and max(level_dims(dims, lod)) > 1):
+        lod += 1
+    return lod
+
+
+def _pack_levels(current_vol, dtype, output_dir, scratch_dir, first_lod: int, last_lod: int, *,
+                 brick_size: int = 64, workers: int = 4, slab_gb: float = 8.0, compresslevel: int = 3, log=print):
+    """Writes levels first_lod..last_lod of a volume: `current_vol` (z, y, x; dask or numpy, usually a memmap) is
+    level `first_lod`; each level is packed, then halved into the next one (a temporary file in `scratch_dir`).
+    Returns the levels' entries for volume.json."""
     physical_size = brick_size + 2
-    os.makedirs(output_dir, exist_ok=True)
-
-    if source is not None:
-        sd, sh, sw = source.shape
-        vol, dimensions, dtype = da.from_array(source, chunks=(min(sd, 64), min(sh, 256), min(sw, 256))), (sw, sh, sd), source.dtype
-    else:
-        vol, dimensions, dtype = load_tiff_as_dask(input_path, brick_size)
-    scratch_dir = scratch_dir or input_path
-    log("Computing histogram...")
-    histogram = compute_histogram(vol, histogram_path(output_dir))["counts"]
-    w, h, d = dimensions
-
-    if dtype == np.uint8:
-        bit_depth = 8
-    elif dtype == np.uint16:
-        bit_depth = 16
-    else:
-        raise ValueError(f"Unsupported TIFF data type: {dtype}. Expected uint8 or uint16.")
-
-    if max_lod < 0:
-        min_dim = min(w, h, d)
-        max_lod = max(0, min(10, int(math.floor(math.log2(max(1, min_dim / brick_size))))))
-
-    output_format = "uint16" if bit_depth == 16 else "uint8"
     itemsize = np.dtype(dtype).itemsize
-
     lod_levels_meta = []
-    current_vol = source if source is not None else vol  # a numpy array is read directly, not through dask
     tmp_path = None
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        for lod in range(max_lod + 1):
+        for lod in range(first_lod, last_lod + 1):
             cd, ch, cw = current_vol.shape
             nx = math.ceil(cw / brick_size)
             ny = math.ceil(ch / brick_size)
@@ -463,7 +451,7 @@ def decompose_tiff_stack(
 
             next_mm = None
             next_path = None
-            if lod < max_lod:
+            if lod < last_lod:
                 next_path = os.path.join(scratch_dir, f"_tmp_lod{lod + 1}.npy")
                 next_mm = np.lib.format.open_memmap(
                     next_path, mode="w+", dtype=dtype,
@@ -591,6 +579,148 @@ def decompose_tiff_stack(
             os.remove(tmp_path)
         except OSError:
             pass
+
+    return lod_levels_meta
+
+
+def coarsest_level_bricks(meta: dict) -> int:
+    """How many bricks the coarsest level listed in a volume.json has."""
+    levels = meta.get("levels") or []
+    if not levels:
+        return 0
+    nx, ny, nz = max(levels, key=lambda l: int(l.get("lod", 0)))["bricks"]
+    return int(nx) * int(ny) * int(nz)
+
+
+def needs_more_levels(vol_dir) -> bool:
+    """Whether a volume's coarsest level has more bricks than the viewer can keep in its atlas (see
+    BASE_BRICKS_MAX): a volume packed before plan_max_lod added levels for flat and long volumes."""
+    try:
+        meta = json.loads((Path(vol_dir) / META_NAME).read_text(encoding="utf-8"))
+        dims = meta.get("originalDimensions") or meta["levels"][0]["dimensions"]
+        return (coarsest_level_bricks(meta) > BASE_BRICKS_MAX
+                and plan_max_lod(dims, int(meta.get("brickSize", 64))) > int(meta.get("maxLod", 0)))
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return False
+
+
+def add_coarser_levels(vol_dir, scratch_dir, workers: int = 4, log=print) -> Optional[int]:
+    """Adds the levels plan_max_lod asks for to a volume packed with fewer (see needs_more_levels): reads its
+    coarsest level, halves it and packs the new levels after it. The levels already there are not touched, and
+    volume.json changes last, in one step, so the volume stays readable throughout. Returns the new maxLod, or
+    None when nothing was needed. `scratch_dir` holds the temporary copies (about the size of the coarsest level
+    uncompressed)."""
+
+    vol_dir, scratch_dir = Path(vol_dir), Path(scratch_dir)
+    if not needs_more_levels(vol_dir):
+        return None
+    meta_path = vol_dir / META_NAME
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    brick_size = int(meta.get("brickSize", 64))
+    dims = meta.get("originalDimensions") or meta["levels"][0]["dimensions"]
+    old_max = int(meta.get("maxLod", len(meta["levels"]) - 1))
+    new_max = plan_max_lod(dims, brick_size)
+    log(f"Adding levels {old_max + 1}-{new_max} to {vol_dir.name} (its coarsest level has "
+        f"{coarsest_level_bricks(meta)} bricks)")
+
+    vs = VolumeSlicesKiln(vol_dir, old_max)
+    dtype = np.dtype(vs.source_dtype)
+    w, h, d = vs.dims["x"], vs.dims["y"], vs.dims["z"]
+    scratch_dir.mkdir(parents=True, exist_ok=True)
+    coarse_path = scratch_dir / f"_coarse_lod{old_max}.npy"
+    next_path = scratch_dir / f"_tmp_lod{old_max + 1}.npy"
+    coarse = nxt = None
+    try:
+        # the coarsest level as it is stored, whole (a memmap)
+        coarse = np.lib.format.open_memmap(coarse_path, mode="w+", dtype=dtype, shape=(d, h, w))
+        for bz in range(vs.bricks["z"]):
+            for by in range(vs.bricks["y"]):
+                for bx in range(vs.bricks["x"]):
+                    z0, y0, x0 = bz * brick_size, by * brick_size, bx * brick_size
+                    z1, y1, x1 = min(d, z0 + brick_size), min(h, y0 + brick_size), min(w, x0 + brick_size)
+                    core = vs.read_brick_core(bx, by, bz)
+                    coarse[z0:z1, y0:y1, x0:x1] = 0 if core is None else core[: z1 - z0, : y1 - y0, : x1 - x0]
+        del vs
+        # halved into the first new level, in the same steps as _pack_levels (64 planes at a time, so every step
+        # starts on an even plane)
+        nxt = np.lib.format.open_memmap(next_path, mode="w+", dtype=dtype, shape=((d + 1) // 2, (h + 1) // 2, (w + 1) // 2))
+        for z0 in range(0, d, brick_size):
+            out = _downsample2x_block(np.asarray(coarse[z0: z0 + brick_size]))
+            nxt[z0 // 2: z0 // 2 + out.shape[0]] = out
+        nxt.flush()
+        coarse = None
+        new_levels = _pack_levels(nxt, dtype, vol_dir, scratch_dir, old_max + 1, new_max,
+                                  brick_size=brick_size, workers=workers, log=log)
+        nxt = None
+    finally:
+        coarse = nxt = None  # (a memory-mapped file cannot be deleted on Windows while it is mapped)
+        import gc
+        gc.collect()
+        for path in (coarse_path, next_path):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+    meta["levels"] = [l for l in meta["levels"] if int(l.get("lod", 0)) <= old_max] + new_levels
+    meta["maxLod"] = new_max
+    tmp = meta_path.with_name(META_NAME + ".tmp")
+    tmp.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    os.replace(tmp, meta_path)
+    log(f"{vol_dir.name}: now {new_max + 1} levels")
+    return new_max
+
+
+def decompose_tiff_stack(
+        input_path: Path,
+        output_dir: Path,
+        spacing=(1, 1, 1),
+        brick_size=64,
+        max_lod=-1,
+        workers=4,
+        slab_gb=8.0,
+        compresslevel=3,
+        log=None,
+        source: Optional[np.ndarray] = None,
+        scratch_dir: Optional[Path] = None,
+):
+    """Packs a TIFF stack (the files of `input_path`) into a volume. `source` replaces the TIFF stack: an array
+    (z, y, x), usually a memmap, that is packed instead (`input_path` is then unused). `scratch_dir` is where the
+    next level's temporary file goes (default: `input_path`)."""
+    dask.config.set(scheduler="threads", num_workers=workers)
+    log = log if log else print
+    if brick_size != 64:
+        raise ValueError("brick_size must be 64 for 17/16/16/17 tiled66 LOD 0 bricks")
+
+    physical_size = brick_size + 2
+    os.makedirs(output_dir, exist_ok=True)
+
+    if source is not None:
+        sd, sh, sw = source.shape
+        vol, dimensions, dtype = da.from_array(source, chunks=(min(sd, 64), min(sh, 256), min(sw, 256))), (sw, sh, sd), source.dtype
+    else:
+        vol, dimensions, dtype = load_tiff_as_dask(input_path, brick_size)
+    scratch_dir = scratch_dir or input_path
+    log("Computing histogram...")
+    histogram = compute_histogram(vol, histogram_path(output_dir))["counts"]
+    w, h, d = dimensions
+
+    if dtype == np.uint8:
+        bit_depth = 8
+    elif dtype == np.uint16:
+        bit_depth = 16
+    else:
+        raise ValueError(f"Unsupported TIFF data type: {dtype}. Expected uint8 or uint16.")
+
+    if max_lod < 0:
+        max_lod = plan_max_lod((w, h, d), brick_size)
+
+    output_format = "uint16" if bit_depth == 16 else "uint8"
+    current_vol = source if source is not None else vol  # a numpy array is read directly, not through dask
+    lod_levels_meta = _pack_levels(current_vol, dtype, output_dir, scratch_dir, 0, max_lod,
+                                   brick_size=brick_size, workers=workers, slab_gb=slab_gb,
+                                   compresslevel=compresslevel, log=log)
+    current_vol = None
 
     iso_value, ramp_start, ramp_end = estimate_optimal_view_parameters(histogram)
 

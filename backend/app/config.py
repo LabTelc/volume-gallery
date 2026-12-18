@@ -18,6 +18,13 @@ class Settings:
     # Set to 0 ONLY for local development over plain http: the cookie then has no Secure flag and is called
     # "vg_session" instead of "__Host-vg_session" (the __Host- prefix requires Secure).
     COOKIE_SECURE: bool = os.environ.get("VG_COOKIE_SECURE", "1").lower() not in ("0", "false", "no", "off")
+    # --- Desktop edition (app/desktop.py sets these; never set them on a server) ---
+    # One user on one machine: the server listens on loopback only, answers only to a loopback Host name, and
+    # GET /api/auth/desktop?token=VG_DESKTOP_TOKEN signs the browser in as the local admin without a password.
+    DESKTOP_MODE: bool = os.environ.get("VG_DESKTOP", "").lower() in ("1", "true", "yes", "on")
+    DESKTOP_TOKEN: str = os.environ.get("VG_DESKTOP_TOKEN", "")
+    # Nothing on the data disk may change (app/read_only.py): the desktop edition's viewer, shipped with its data.
+    READ_ONLY: bool = os.environ.get("VG_READ_ONLY", "").lower() in ("1", "true", "yes", "on")
     # A session ends after this long without a request ...
     SESSION_IDLE_MINUTES: int = int(os.environ.get("VG_SESSION_IDLE_MINUTES", "480"))
     # ... and in any case this long after sign-in.
@@ -84,6 +91,9 @@ class Settings:
     # volumes that lack one get it computed in the background at start-up.
     HISTOGRAM_THREADS: int = int(os.environ.get("VG_HISTOGRAM_THREADS") or min(4, os.cpu_count() or 2))  # empty = default
     HISTOGRAM_BACKFILL: bool = os.environ.get("VG_HISTOGRAM_BACKFILL", "1").lower() not in ("0", "false", "no", "off")
+    # Volumes packed with too few levels for the viewer (a flat or long volume whose coarsest level does not fit its
+    # brick atlas) get the missing coarser levels added in the background at start-up (helpers/volume.py).
+    LEVEL_BACKFILL: bool = os.environ.get("VG_LEVEL_BACKFILL", "1").lower() not in ("0", "false", "no", "off")
 
     # --- Job queue (Redis + RQ) ---
     # When set (e.g. redis://redis:6379/0), uploads are converted by a separate worker process

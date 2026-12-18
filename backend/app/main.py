@@ -12,7 +12,7 @@ from .database import init_db, engine
 from .models import User, Role, Volume, Mesh, PointCloud, AssetStatus
 from .security import hash_password, validate_new_password
 from .config import settings, check_secret_key
-from . import audit, sessions, workdir, jobs, processing
+from . import audit, desktop_auth, sessions, workdir, jobs, processing
 from .utils import _now
 from .routers import auth, users, volumes, meshes, pointclouds, branding, shares, uploads, folders, paths, bookmarks, admin
 from .routers import attachments, projects, reports, processing as processing_router, comparisons as comparisons_router
@@ -49,6 +49,9 @@ def _bootstrap_admin():
         if has_any_user:
             return
         password = settings.BOOTSTRAP_ADMIN_PASSWORD
+        if settings.DESKTOP_MODE and not password:
+            desktop_auth.local_admin(session)  # signed in to by token, never by password (desktop_auth.py)
+            return
         if not password:
             print(
                 "[volume-gallery] WARNING: no users exist and VG_ADMIN_PASSWORD is not set. "
@@ -115,6 +118,8 @@ async def lifespan(app: FastAPI):
     processing.start_cleanup_thread()
     if settings.HISTOGRAM_BACKFILL:  # not on the startup path: a big volume can take minutes
         threading.Thread(target=volumes.backfill_missing_histograms, name="histogram-backfill", daemon=True).start()
+    if settings.LEVEL_BACKFILL:  # reads and packs a whole level: minutes for a big volume
+        threading.Thread(target=volumes.backfill_missing_levels, name="level-backfill", daemon=True).start()
     print(f"[volume-gallery] Processing uploads in {settings.PROCESSING_DIR}; results are stored in {settings.DATA_DIR}.")
     yield
 

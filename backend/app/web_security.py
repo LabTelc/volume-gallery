@@ -196,6 +196,18 @@ class SecurityMiddleware:
                 message["headers"] = headers
             await send(message)
 
+        if settings.DESKTOP_MODE:
+            from .desktop_auth import host_allowed  # (only the desktop edition: see there, DNS rebinding)
+            if not host_allowed(_header(scope, "host")):
+                await JSONResponse({"detail": "Unknown host"}, status_code=403)(scope, receive, send_with_headers)
+                return
+
+        if settings.READ_ONLY:
+            from . import read_only  # (the desktop edition's viewer)
+            if scope.get("path", "").startswith("/api/") and not read_only.allowed(scope.get("method"), scope.get("path")):
+                await JSONResponse({"detail": read_only.MESSAGE}, status_code=403)(scope, receive, send_with_headers)
+                return
+
         error = csrf_error(scope)
         if error:
             await JSONResponse({"detail": error}, status_code=403)(scope, receive, send_with_headers)

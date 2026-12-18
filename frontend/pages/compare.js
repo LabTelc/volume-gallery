@@ -3,7 +3,7 @@
 // comparison's transform (js/compare/transform.js), applied live: A's cursor, planes, zoom and pan put B's on the same
 // anatomy, and the other way round. Editors align the two here ("Align datasets"): matching points picked with the two
 // cursors, fitted by least squares, and a manual nudge; the transform is saved with the comparison.
-import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, escapeHtml } from "../js/api.js";
+import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, escapeHtml, isDesktop } from "../js/api.js";
 import { backToFolderButton } from "../js/back-link.js";
 import { SliceViews } from "../js/slice/slice-views.js";
 import { mountSliceControls } from "../js/slice/slice-controls.js";
@@ -101,8 +101,8 @@ async function start() {
           <button type="button" id="display-btn" aria-pressed="false" title="Colours and transfer function of A and of B, for the views on screen (slices or 3D)">Display</button>
         </div>
         <div class="topbar-group">
-          <button type="button" id="copy-btn" title="Copy a link to this view (whoever can see both volumes can open it)">Copy link</button>
-          ${isEditor && cmp.project_id != null ? `<button type="button" id="short-btn" title="Make a short link of the project that opens this view (30 days); a guest of it sees the project and both volumes">Short link</button>` : ""}
+          ${isDesktop() ? "" : `<button type="button" id="copy-btn" title="Copy a link to this view (whoever can see both volumes can open it)">Copy link</button>`}
+          ${isEditor && cmp.project_id != null && !isDesktop() ? `<button type="button" id="short-btn" title="Make a short link of the project that opens this view (30 days); a guest of it sees the project and both volumes">Short link</button>` : ""}
         </div>
       </div>
     </div>
@@ -807,7 +807,7 @@ async function start() {
     }, 250);
   }
   const flash = (btn, text) => { const old = btn.textContent; btn.textContent = text; setTimeout(() => { btn.textContent = old; }, 1400); };
-  $("copy-btn").addEventListener("click", async (e) => {
+  $("copy-btn")?.addEventListener("click", async (e) => { // (none in the desktop edition)
     try {
       await navigator.clipboard.writeText(window.location.href);
       flash(e.currentTarget, "Copied!");

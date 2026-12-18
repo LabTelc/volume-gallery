@@ -8,3 +8,8 @@ nginx/certs
 .env
 /frontend/vendor/
 TODO.md
+# desktop edition build (desktop/)
+/desktop/.cache/
+/desktop/build/
+/desktop/dist/
+/desktop/.venv-build/
