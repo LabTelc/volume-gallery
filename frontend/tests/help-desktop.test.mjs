@@ -38,3 +38,11 @@ test("page notes: desktop wording for the gallery, the project and Manage", () =
     assert.match(pageHint(page, "admin"), /shar|access/i, page);
   }
 });
+
+test("read-only viewer: the viewer's introduction and no editing topics", () => {
+  const viewer = helpPageHtml({ role: "reader", branding: {}, desktop: true });
+  assert.match(viewer, /<strong>viewer<\/strong> of the desktop edition/);
+  for (const id of ["uploading", "organising", "managing", "users"]) assert.ok(!topicIds(viewer).includes(id), id);
+  assert.doesNotMatch(viewer, /nothing has been shared with you|ask an editor|signed in as a/i);
+  assert.doesNotMatch(pageHint("gallery", "reader", { desktop: true }), /Manage|shared with you/);
+});

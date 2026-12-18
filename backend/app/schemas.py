@@ -21,6 +21,7 @@ class SessionInfo(BaseModel):
     access_token: Optional[str] = None
     token_type: Optional[str] = None
     desktop: Optional[bool] = None
+    read_only: Optional[bool] = None  # VG_READ_ONLY (the desktop viewer): the UI offers no changes
 
 
 class UserCreate(BaseModel):

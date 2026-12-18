@@ -36,8 +36,22 @@ DEJAVU = (
     "https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip",
     "7576310b219e04159d35ff61dd4a4ec4cdba4f35c00e002a136f00e96a908b0a",
 )
-# What nexus' portable folder has that the server never uses (the viewer GUI and its installer).
-NEXUS_UNUSED = ("nxsview.exe", "nxsedit.exe", "vc_redist.x64.exe", "translations")
+# What nexus' portable folder has that the server never uses: the viewer GUI and its installer, and the OpenGL
+# libraries (software OpenGL, ANGLE) that only drawing needs. nxsbuild and nxscompress only convert files; tested
+# without them on a textured OBJ (build and CORTO compression).
+NEXUS_UNUSED = ("nxsview.exe", "nxsedit.exe", "vc_redist.x64.exe", "translations",
+                "opengl32sw.dll", "d3dcompiler_47.dll", "libGLESv2.dll", "libEGL.dll")
+# PotreeConverter's demo page (copied only with --generate-page, which the app does not use): 48 MB.
+POTREE_UNUSED = ("resources",)
+
+
+def remove(folder: Path, names) -> None:
+    for name in names:
+        path = folder / name
+        if path.is_dir():
+            shutil.rmtree(path)
+        elif path.exists():
+            path.unlink()
 VC_RUNTIME = ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
               "concrt140.dll")
 
@@ -67,6 +81,7 @@ def fetch_potree_converter(tools: Path) -> None:
     dst = tools / "PotreeConverter"
     copy_tree(src, dst)
     require(dst, "PotreeConverter.exe", "resources", "laszip.dll")
+    remove(dst, POTREE_UNUSED)
     copy_vc_runtime(dst)
     log(f"PotreeConverter -> {dst}")
 
@@ -75,12 +90,7 @@ def fetch_nexus(tools: Path) -> None:
     src = single_child(extract(download(*NEXUS), CACHE / "nexus"))
     dst = tools / "nexus"
     copy_tree(src, dst)
-    for name in NEXUS_UNUSED:
-        path = dst / name
-        if path.is_dir():
-            shutil.rmtree(path)
-        elif path.exists():
-            path.unlink()
+    remove(dst, NEXUS_UNUSED)
     # (imageformats/qjpeg.dll: nxsbuild writes every texture as JPEG; Qt finds the plugin folders next to the exe)
     require(dst, "nxsbuild.exe", "nxscompress.exe", "Qt5Core.dll", "Qt5Gui.dll", "imageformats/qjpeg.dll")
     copy_vc_runtime(dst)

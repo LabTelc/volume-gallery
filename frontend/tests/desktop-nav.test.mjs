@@ -67,3 +67,13 @@ test("desktop: no role tag and no \"Signed in as\"; a server keeps both", async 
   assert.match(server, /<div class="role-tag">admin<\/div>/);
   assert.match(server, /Signed in as <strong>boss<\/strong>/);
 });
+
+test("read-only viewer: treated as a reader (Gallery, Queue, Help), whatever the server-side role", async () => {
+  const mod = await load({ username: "local", role: "admin", desktop: true, read_only: true });
+  assert.equal(mod.isReadOnly(), true);
+  assert.equal(mod.getRole(), "reader");
+  assert.deepEqual(links(mod.renderShell("gallery", mod.getRole(), "local")), ["/index.html", "/processing.html", "/help.html"]);
+  const full = await load({ username: "local", role: "admin", desktop: true });
+  assert.equal(full.isReadOnly(), false);
+  assert.equal(full.getRole(), "admin");
+});

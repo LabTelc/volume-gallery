@@ -18,6 +18,7 @@ export const CSRF_VALUE = "vg";
 let currentUser = null;
 // Whether the server is the desktop edition (one local user, see backend/app/desktop.py): from the same answer.
 let desktopEdition = false;
+let readOnly = false;
 
 // Consume #vg_st=<token>&vg_sc=<code> from /s/<code> redirect immediately on module load
 (function _consumeShareHash() {
@@ -72,11 +73,15 @@ export async function loadSession() {
     if (res.status === 401) {
         currentUser = null;
         desktopEdition = false;
+        readOnly = false;
         return null;
     }
     if (!res.ok) throw new Error(`Could not check the sign-in (${res.status})`);
     const me = await res.json();
-    currentUser = {username: me.username, role: me.role};
+    readOnly = me.read_only === true;
+    // The read-only viewer (VG_READ_ONLY, the desktop edition shipped with its data): the server shows everything but
+    // refuses changes, and the pages offer what a reader is offered (view, export, saved views and paths, own folders).
+    currentUser = {username: me.username, role: readOnly ? "reader" : me.role};
     desktopEdition = me.desktop === true;
     return currentUser;
 }
@@ -85,6 +90,11 @@ export async function loadSession() {
 // share links and copied links, the audit log, signing out). Known once loadSession() has answered.
 export function isDesktop() {
     return desktopEdition;
+}
+
+// Whether nothing may be changed (the desktop edition's viewer). getRole() is then "reader".
+export function isReadOnly() {
+    return readOnly;
 }
 
 // Forgets everything about the sign-in in this page and the caches that belong to whoever was signed in. (The cookie

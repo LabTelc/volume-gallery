@@ -1,13 +1,15 @@
 Volume Gallery - desktop edition
 ================================
 
+Edition: <edition>
+
 Start:   double-click VolumeGallery.exe
          The gallery opens in its own Microsoft Edge (or Chrome) window. Closing that window stops the program
          (if a conversion is still running, it finishes first). The tray icon (near the clock) has Open and Quit.
 
 Data:    everything is kept in the "data" folder next to the program. Keep the program, VolumeGallery_files
-         and data together. "processing" is scratch space for imports and can be emptied when the program is
-         not running.
+         and data together. "processing" is scratch space for imports and exports and can be emptied when the
+         program is not running.
 
 Needs:   Windows 10 or 11 (64-bit) and a graphics card with WebGPU support in Edge/Chrome.
          Nothing has to be installed.

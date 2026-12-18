@@ -23,6 +23,8 @@ class Settings:
     # GET /api/auth/desktop?token=VG_DESKTOP_TOKEN signs the browser in as the local admin without a password.
     DESKTOP_MODE: bool = os.environ.get("VG_DESKTOP", "").lower() in ("1", "true", "yes", "on")
     DESKTOP_TOKEN: str = os.environ.get("VG_DESKTOP_TOKEN", "")
+    # Nothing on the data disk may change (app/read_only.py): the desktop edition's viewer, shipped with its data.
+    READ_ONLY: bool = os.environ.get("VG_READ_ONLY", "").lower() in ("1", "true", "yes", "on")
     # A session ends after this long without a request ...
     SESSION_IDLE_MINUTES: int = int(os.environ.get("VG_SESSION_IDLE_MINUTES", "480"))
     # ... and in any case this long after sign-in.

@@ -1,12 +1,14 @@
 name: Desktop edition (Windows)
 
-# Builds the portable Windows desktop edition (desktop/, see docs/desktop.md) and attaches
-# VolumeGallery-<version>-windows-x64.zip to the GitHub release.
+# Builds the portable Windows desktop edition (desktop/, see docs/desktop.md) in its two editions and attaches
+# VolumeGallery-<version>-full-windows-x64.zip and VolumeGallery-<version>-viewer-windows-x64.zip to the GitHub release:
+#   full    imports, editing and the converters: for preparing disks
+#   viewer  read-only, no converters (smaller): shipped to a client on the disk with the data
 #
 #  - Publishing a release (Releases -> Draft a new release -> Publish) builds it from the release's tag and uploads
 #    the zip to that release. A draft release does not trigger it; publish it (or use the manual run).
 #  - Actions -> "Desktop edition (Windows)" -> Run workflow builds any branch and keeps the zip as a workflow
-#    artifact (14 days) without touching a release: use it to try a build before releasing.
+#    artifacts (14 days, one per edition) without touching a release: use it to try a build before releasing.
 #
 # Nothing to set up: it uses the repository's own GITHUB_TOKEN.
 
@@ -98,11 +100,19 @@ jobs:
       - name: Fetch converters and fonts
         run: python desktop/fetch_tools.py
 
-      - name: PyInstaller
-        run: pyinstaller desktop/VolumeGallery.spec --noconfirm --distpath desktop/dist --workpath desktop/build/pyinstaller
+      # One analysis per edition (desktop/VolumeGallery.spec): the viewer leaves out pymeshlab and the converters.
+      - name: PyInstaller (full edition)
+        run: pyinstaller desktop/VolumeGallery.spec --noconfirm --distpath desktop/dist/full --workpath desktop/build/pyinstaller-full -- --edition full
 
-      - name: Smoke test
-        run: python desktop/smoke_test.py desktop/dist/VolumeGallery/VolumeGallery.exe
+      - name: PyInstaller (viewer edition)
+        run: pyinstaller desktop/VolumeGallery.spec --noconfirm --distpath desktop/dist/viewer --workpath desktop/build/pyinstaller-viewer -- --edition viewer
+
+      # Full: imports a volume, a mesh and a point cloud for real. Viewer: checks that changes are refused.
+      - name: Smoke test (full edition)
+        run: python desktop/smoke_test.py desktop/dist/full/VolumeGallery/VolumeGallery.exe
+
+      - name: Smoke test (viewer edition)
+        run: python desktop/smoke_test.py desktop/dist/viewer/VolumeGallery/VolumeGallery.exe
 
       - name: Package
         id: package
@@ -112,16 +122,26 @@ jobs:
           REF: ${{ github.event.release.tag_name || github.sha }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
         run: |
-          python desktop/package.py --version "$VERSION" --source-url "$SOURCE/tree/$REF"
-          echo "zip=desktop/dist/VolumeGallery-$VERSION-windows-x64.zip" >> "$GITHUB_OUTPUT"
+          for edition in full viewer; do
+            python desktop/package.py --version "$VERSION" --edition "$edition" --source-url "$SOURCE/tree/$REF"
+            echo "$edition=desktop/dist/VolumeGallery-$VERSION-$edition-windows-x64.zip" >> "$GITHUB_OUTPUT"
+          done
 
-      - name: Keep the zip as a workflow artifact
+      - name: Keep the full edition as a workflow artifact
         uses: actions/upload-artifact@v7
         with:
-          name: VolumeGallery-${{ steps.version.outputs.version }}-windows-x64
-          path: ${{ steps.package.outputs.zip }}
+          name: VolumeGallery-${{ steps.version.outputs.version }}-full-windows-x64
+          path: ${{ steps.package.outputs.full }}
           retention-days: 14
           compression-level: 0   # already a zip
+
+      - name: Keep the viewer edition as a workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: VolumeGallery-${{ steps.version.outputs.version }}-viewer-windows-x64
+          path: ${{ steps.package.outputs.viewer }}
+          retention-days: 14
+          compression-level: 0
 
       - name: Attach to the release
         if: github.event_name == 'release'
@@ -129,5 +149,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-          ZIP: ${{ steps.package.outputs.zip }}
-        run: gh release upload "$TAG" "$ZIP" --clobber
+          FULL: ${{ steps.package.outputs.full }}
+          VIEWER: ${{ steps.package.outputs.viewer }}
+        run: gh release upload "$TAG" "$FULL" "$VIEWER" --clobber

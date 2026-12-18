@@ -33,7 +33,8 @@ def start_session(db: Session, request: Request, response: Response, user: User,
     sessions.purge_expired(db)
     raw, _row = sessions.create_session(db, user, request, remember=remember)
     sessions.set_cookie(response, raw, remember=remember)
-    info = SessionInfo(username=user.username, role=user.role, desktop=settings.DESKTOP_MODE or None)
+    info = SessionInfo(username=user.username, role=user.role, desktop=settings.DESKTOP_MODE or None,
+                       read_only=settings.READ_ONLY or None)
     if settings.ALLOW_BEARER_AUTH:
         info.access_token = create_access_token(
             subject=user.username, role=user.role.value, pwv=password_fingerprint(user.password_hash)
@@ -161,7 +162,7 @@ def desktop_sign_in(request: Request, token: str = "", session: Session = Depend
 def auth_mode():
     """What the sign-in page needs to know before anyone is signed in: in the desktop edition there is no password to
     type (the launcher signs the browser in), so the page tells the user to reopen the app instead of showing a form."""
-    return {"desktop": settings.DESKTOP_MODE}
+    return {"desktop": settings.DESKTOP_MODE, "read_only": settings.READ_ONLY}
 
 
 @router.post("/logout")
@@ -182,7 +183,8 @@ def logout(request: Request, response: Response, session: Session = Depends(get_
 def me(user: User = Depends(get_current_user)):
     """Who is signed in: all the frontend gets to know (it cannot read the cookie). A guest share session answers
     with role "guest"."""
-    return SessionInfo(username=user.username, role=user.role, desktop=settings.DESKTOP_MODE or None)
+    return SessionInfo(username=user.username, role=user.role, desktop=settings.DESKTOP_MODE or None,
+                       read_only=settings.READ_ONLY or None)
 
 
 # ----------------------------------------------------------------------------- setting a password from a link

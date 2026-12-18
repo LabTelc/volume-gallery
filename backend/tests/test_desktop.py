@@ -50,11 +50,11 @@ def test_me_has_no_desktop_flag_on_a_server(client, admin, auth):
 
 
 def test_mode_tells_the_sign_in_page_without_a_session(desktop_mode):
-    assert _local_client().get("/api/auth/mode").json() == {"desktop": True}
+    assert _local_client().get("/api/auth/mode").json() == {"desktop": True, "read_only": False}
 
 
 def test_mode_on_a_server(client):
-    assert client.get("/api/auth/mode").json() == {"desktop": False}
+    assert client.get("/api/auth/mode").json() == {"desktop": False, "read_only": False}
 
 
 def test_existing_admin_is_reused(desktop_mode, make_user):
@@ -179,7 +179,8 @@ def test_bind_socket_falls_back_when_port_is_taken():
 def test_configure_environment(monkeypatch, tmp_path):
     for var in ("VG_DESKTOP", "VG_DESKTOP_TOKEN", "VG_COOKIE_SECURE", "VG_SHARD_ACCEL_REDIRECT",
                 "VG_DATA_DIR", "VG_PROCESSING_DIR", "VG_FRONTEND_DIR", "VG_BRANDING_DIR", "VG_SECRET_KEY",
-                "VG_POTREE_CONVERTER_BIN", "VG_NXSBUILD_BIN", "VG_NXSCOMPRESS_BIN", "QT_PLUGIN_PATH", "VG_PDF_FONT_DIR"):
+                "VG_POTREE_CONVERTER_BIN", "VG_NXSBUILD_BIN", "VG_NXSCOMPRESS_BIN", "QT_PLUGIN_PATH", "VG_PDF_FONT_DIR",
+                "VG_READ_ONLY", "VG_DESKTOP_EDITION"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("VG_REDIS_URL", "redis://somewhere:6379/0")
     bundle = tmp_path / "bundle"
@@ -205,3 +206,107 @@ def test_configure_environment(monkeypatch, tmp_path):
     monkeypatch.delenv("VG_SECRET_KEY")
     desktop.configure_environment(layout, "tok2")
     assert os.environ["VG_SECRET_KEY"] == key  # kept across launches
+    assert "VG_READ_ONLY" not in os.environ  # the full edition changes things
+
+
+# ------------------------------------------------------------------------------------------- editions
+
+def test_edition_comes_from_the_bundle(monkeypatch, tmp_path):
+    monkeypatch.delenv("VG_DESKTOP_EDITION", raising=False)
+    assert desktop.edition_of(tmp_path) == "full"  # no edition.txt: run from source
+    (tmp_path / "edition.txt").write_text("viewer\n", encoding="ascii")
+    assert desktop.edition_of(tmp_path) == "viewer"
+    monkeypatch.setenv("VG_DESKTOP_EDITION", "full")
+    assert desktop.edition_of(tmp_path) == "full"  # the variable (and --edition) wins
+    monkeypatch.setenv("VG_DESKTOP_EDITION", "editor")
+    with pytest.raises(ValueError):
+        desktop.edition_of(tmp_path)
+
+
+def test_edition_argument(monkeypatch):
+    monkeypatch.delenv("VG_DESKTOP_EDITION", raising=False)
+    desktop.parse_args(["--edition", "viewer"])
+    assert os.environ["VG_DESKTOP_EDITION"] == "viewer"
+
+
+def test_viewer_edition_turns_read_only_on(monkeypatch, tmp_path):
+    for var in ("VG_READ_ONLY", "VG_SECRET_KEY", "VG_DATA_DIR", "VG_PROCESSING_DIR", "VG_FRONTEND_DIR", "VG_BRANDING_DIR"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("VG_DESKTOP_EDITION", "viewer")
+    layout = desktop.Layout(tmp_path / "disk", tmp_path / "bundle", tmp_path / "f", tmp_path / "b")
+    layout.state.mkdir(parents=True)
+    desktop.configure_environment(layout, "tok")
+    assert os.environ["VG_READ_ONLY"] == "1"
+
+
+# ------------------------------------------------------------------------------------------- read-only mode
+
+@pytest.fixture
+def read_only(desktop_mode, monkeypatch):
+    monkeypatch.setattr(settings, "READ_ONLY", True)
+
+
+@pytest.mark.parametrize("method,path,ok", [
+    ("GET", "/api/projects", True),
+    ("HEAD", "/api/volumes/3", True),
+    ("POST", "/api/auth/logout", True),
+    ("POST", "/api/volumes/3/slices/abc/plan", True),
+    ("POST", "/api/volumes/3/slices/abc/blocks", True),
+    ("POST", "/api/volumes/3/bookmarks", True),
+    ("PUT", "/api/volumes/3/bookmarks/7", True),
+    ("DELETE", "/api/volumes/3/paths/7", True),
+    ("POST", "/api/folders", True),
+    ("PUT", "/api/folders/items", True),
+    ("POST", "/api/processing/tiff-export/3", True),
+    ("POST", "/api/processing/report-pdf/1", True),
+    ("POST", "/api/volumes", False),
+    ("PATCH", "/api/volumes/3", False),
+    ("DELETE", "/api/volumes/3", False),
+    ("DELETE", "/api/projects/1", False),
+    ("PUT", "/api/projects/1/report", False),
+    ("POST", "/api/projects/1/attachments", False),
+    ("PUT", "/api/uploads/volume", False),
+    ("POST", "/api/meshes", False),
+    ("POST", "/api/pointclouds", False),
+    ("POST", "/api/comparisons", False),
+    ("POST", "/api/processing/filter-volume/3", False),
+    ("DELETE", "/api/processing/tasks/5", False),
+    ("PATCH", "/api/volumes/3/bookmarks", False),  # (only POST on the list)
+    ("POST", "/api/volumes/3/bookmarks/7/extra", False),
+    ("POST", "/api/users", False),
+    ("POST", "/api/shares", False),
+])
+def test_read_only_allowlist(method, path, ok):
+    from app import read_only
+    assert read_only.allowed(method, path) is ok
+
+
+def test_read_only_refuses_changes(read_only, make_project):
+    c = _local_client()
+    c.get("/api/auth/desktop", params={"token": TOKEN})
+    project = make_project("p1")
+    resp = c.patch(f"/api/projects/{project.id}", json={"title": "Changed"})
+    assert resp.status_code == 403 and "read-only" in resp.json()["detail"]
+    assert c.post("/api/projects", json={"slug": "p2", "title": "P2"}).status_code == 403
+    assert c.get(f"/api/projects/{project.id}").json()["title"] != "Changed"
+
+
+def test_read_only_still_allows_personal_things(read_only):
+    c = _local_client()
+    c.get("/api/auth/desktop", params={"token": TOKEN})
+    resp = c.post("/api/folders", json={"name": "Mine"})
+    assert resp.status_code == 200, resp.text
+
+
+def test_me_says_read_only(read_only):
+    c = _local_client()
+    c.get("/api/auth/desktop", params={"token": TOKEN})
+    assert c.get("/api/auth/me").json() == {"username": "local", "role": "admin", "desktop": True, "read_only": True}
+    assert c.get("/api/auth/mode").json() == {"desktop": True, "read_only": True}
+
+
+def test_writes_are_fine_without_read_only(desktop_mode, make_project):
+    c = _local_client()
+    c.get("/api/auth/desktop", params={"token": TOKEN})
+    project = make_project("p1")
+    assert c.patch(f"/api/projects/{project.id}", json={"title": "Changed"}).status_code == 200

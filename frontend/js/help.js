@@ -63,6 +63,8 @@ const ENGINES = [
 
 
 const DESKTOP_INTRO = "This is the <strong>desktop edition</strong>: the gallery runs on this computer, from the disk it is on. Everything on the disk is yours to view, add to and manage; there are no user accounts and nothing is shared over the network.";
+// The read-only viewer of the desktop edition (getRole() is "reader" there).
+const VIEWER_INTRO = "This is the <strong>viewer</strong> of the desktop edition: the gallery runs on this computer and shows the data on the disk it came on. You can open and explore every item, save views and animation paths, sort items into your own folders and export TIFF stacks, images and PDF reports. The data itself cannot be changed or deleted here.";
 
 const ROLE_INTRO = {
   reader: "You are signed in as a <strong>reader</strong>. You see the items an editor or administrator has shared with you and can view them. Meshes can be downloaded only if that was allowed for you.",
@@ -74,11 +76,13 @@ function overview(role, branding, desktop) {
   const about = (branding.about || "")
     .split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
     .map((p) => `<p>${esc(p)}</p>`).join("");
-  const empty = role === "reader"
+  const empty = desktop && role === "reader"
+    ? "If the gallery is empty, there is no data on this disk."
+    : role === "reader"
     ? "If the gallery is empty, nothing has been shared with you yet: ask an editor or administrator."
     : "If the gallery is empty, use <strong>Upload</strong> in the side menu to add the first item.";
   return `${about}
-    ${desktop ? `<p>${DESKTOP_INTRO}</p>` : `<p><span class="help-role">${esc(role)}</span></p>
+    ${desktop ? `<p>${role === "reader" ? VIEWER_INTRO : DESKTOP_INTRO}</p>` : `<p><span class="help-role">${esc(role)}</span></p>
     <p>${ROLE_INTRO[role] || ROLE_INTRO.reader}</p>`}
     <p>The gallery lists three kinds of items. Each row shows a thumbnail, or a label when there is none:</p>
     <ul>
@@ -88,7 +92,7 @@ function overview(role, branding, desktop) {
     </ul>
     <p>Click a title to open an item; in the <em>List</em> layout a click anywhere on its row does the same (Ctrl or \u2318 opens it in a new tab). ${empty}</p>
     <p>Above the list you can <strong>search</strong> (title, description, slug and tags), choose the <strong>type</strong> of item to show, and <strong>sort</strong> by newest, oldest, name, type or status. <strong>Group by</strong> chooses how the list is laid out: <em>By folder</em> (the default) shows one folder at a time with a path above it, <em>Flat list</em> shows everything in one list, and <em>By type</em> separates volumes, meshes and point clouds. <strong>Layout</strong> switches between <em>List</em> (rows with a description and tags) and <em>Squares</em> (a card per item with its thumbnail, filling the width of the page; the title is the link, and Manage and the \u22ef menu appear when you point at a card). A project\u2019s datasets can be shown without opening it: in the list, the arrow at the left of its row lists them under it; in the squares, the button at the bottom right of its card shows them as small squares inside the card (press it again to see the project\u2019s picture). Each opens its viewer. A search always looks through every folder. Click a tag on an item, or in the tag bar, to show only the items that have it; click it again to undo. Your choices are remembered in this browser.</p>
-    <p>An item that is still being prepared shows a <em>processing</em> badge and cannot be opened until it is done. The list updates by itself. A <em>failed</em> item shows the reason in red${role === "reader" ? "; ask an editor to upload it again" : ""}.</p>`;
+    <p>An item that is still being prepared shows a <em>processing</em> badge and cannot be opened until it is done. The list updates by itself. A <em>failed</em> item shows the reason in red${role === "reader" && !desktop ? "; ask an editor to upload it again" : ""}.</p>`;
 }
 
 function volumeViewer(desktop) {
@@ -288,7 +292,7 @@ const TOPICS = [
   { id: "uploading", title: "Uploading items", when: isEditor, body: () => uploading() },
   { id: "organising", title: "Organising the gallery", when: isEditor, body: (c) => organising(c.desktop) },
   { id: "managing", title: "Managing items and access", when: (role, c) => isEditor(role) && !c.desktop, body: (c) => managing(c.role) },
-  { id: "managing", title: "Managing items", when: (role, c) => c.desktop, body: (c) => managing(c.role, true) },
+  { id: "managing", title: "Managing items", when: (role, c) => isEditor(role) && c.desktop, body: (c) => managing(c.role, true) },
   { id: "users", title: "Managing users", when: (role, c) => role === "admin" && !c.desktop, body: () => userAdmin() },
   { id: "account", title: "Your account", when: (role, c) => !c.desktop, body: () => account() },
   { id: "account", title: "The side menu", when: (role, c) => c.desktop, body: () => sideMenu() },
@@ -347,7 +351,9 @@ export function wireHelpPage(root) {
 const PAGE_HINTS = {
   gallery: {
     topic: "overview",
-    text: (role, { desktop } = {}) => desktop
+    text: (role, { desktop } = {}) => desktop && role === "reader"
+      ? "Every project on this disk, with its report, attachments and datasets (volumes, meshes, point clouds). Search, sort and filter by tag; sort them into your own folders; click a title to open one; the arrow (or, in the squares, the button at the bottom of a card) shows a project\u2019s datasets."
+      : desktop
       ? "Every project on this disk. A project holds a report, attachments and datasets (volumes, meshes, point clouds). Search, sort and filter by tag; organise them in folders; click a title to open one, Manage to rename it, change its description, tags or folder, or to set its thumbnail or delete it. Items still processing update by themselves."
       : role === "reader"
       ? "The projects shared with you, and datasets shared with you on their own. Search, sort or filter by tag; click a title or Open to view one; the arrow (or, in the squares, the button at the bottom of a card) shows a project\u2019s datasets. Drag an item onto a folder to put it into one of your own folders (only you see them)."

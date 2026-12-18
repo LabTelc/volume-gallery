@@ -1,4 +1,4 @@
-r"""Desktop edition: double-click, and the gallery opens in a browser window. See docs/desktop_packaging_research.md.
+r"""Desktop edition: double-click, and the gallery opens in a browser window. See docs/desktop.md.
 
 Run from source:  python -m app.desktop [--root FOLDER] [--port N] [--no-browser] [--keep-running]   (in backend/)
 Frozen (PyInstaller): VolumeGallery.exe, with this layout next to it:
@@ -84,6 +84,25 @@ class Layout:
         self.branding = branding
         self.tools = bundle / "tools"
         self.fonts = bundle / "fonts"
+        self.edition = edition_of(bundle)
+
+
+EDITIONS = ("full", "viewer")
+
+
+def edition_of(bundle: Path) -> str:
+    """"full" (imports, editing, the converters) or "viewer" (read-only, no converters: shipped on a disk with its
+    data). VG_DESKTOP_EDITION wins; otherwise edition.txt, which desktop/VolumeGallery.spec writes into the bundle.
+    Run from source, it is "full"."""
+    name = os.environ.get("VG_DESKTOP_EDITION", "").strip().lower()
+    if not name:
+        try:
+            name = (bundle / "edition.txt").read_text(encoding="ascii").strip().lower()
+        except OSError:
+            name = "full"
+    if name not in EDITIONS:
+        raise ValueError(f"Unknown edition {name!r}: expected one of {', '.join(EDITIONS)}")
+    return name
 
 
 def resolve_layout(root_arg: Optional[str]) -> Layout:
@@ -134,6 +153,8 @@ def configure_environment(layout: Layout, token: str) -> None:
     env.setdefault("VG_BRANDING_DIR", str(layout.branding))
     if not env.get("VG_SECRET_KEY"):
         env["VG_SECRET_KEY"] = _secret_key(layout.state)
+    if layout.edition == "viewer":
+        env["VG_READ_ONLY"] = "1"  # app/read_only.py: the disk is shown, never changed
     configure_tools(layout)
 
 
@@ -344,7 +365,12 @@ def parse_args(argv: List[str]) -> argparse.Namespace:
     parser.add_argument("--port", type=int, default=int(os.environ.get("VG_DESKTOP_PORT") or DEFAULT_PORT))
     parser.add_argument("--no-browser", action="store_true", help="do not open a window (print the address)")
     parser.add_argument("--keep-running", action="store_true", help="do not quit when the window is closed")
-    return parser.parse_args(argv)
+    parser.add_argument("--edition", choices=EDITIONS,
+                        help="run as this edition (default: the one this build was made as; from source: full)")
+    args = parser.parse_args(argv)
+    if args.edition:
+        os.environ["VG_DESKTOP_EDITION"] = args.edition
+    return args
 
 
 def main(argv: Optional[List[str]] = None) -> int:

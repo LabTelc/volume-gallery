@@ -79,7 +79,7 @@ document.getElementById("shell").innerHTML = `
     <div class="toolbar">
       <div>
         <h1>Gallery</h1>
-        <p class="subtitle">Your projects, and datasets shared with you individually.</p>
+        <p class="subtitle">${isDesktop() ? "The projects on this disk." : "Your projects, and datasets shared with you individually."}</p>
       </div>
       <button type="button" id="new-folder-btn" title="Folders are only yours: nobody else sees them">New folder</button>
     </div>
@@ -433,7 +433,7 @@ function render() {
     listEl.className = "";
     document.getElementById("count").textContent = "";
     listEl.innerHTML = `<div class="empty-state">
-      No projects yet.${role !== "reader" ? " Use \u201cUpload\u201d to start one." : " Ask an editor to grant you access."}
+      No projects${isDesktop() ? " on this disk" : ""} yet.${role !== "reader" ? " Use \u201cUpload\u201d to start one." : isDesktop() ? "" : " Ask an editor to grant you access."}
     </div>`;
     return;
   }
