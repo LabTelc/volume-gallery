@@ -91,6 +91,9 @@ class Settings:
     # volumes that lack one get it computed in the background at start-up.
     HISTOGRAM_THREADS: int = int(os.environ.get("VG_HISTOGRAM_THREADS") or min(4, os.cpu_count() or 2))  # empty = default
     HISTOGRAM_BACKFILL: bool = os.environ.get("VG_HISTOGRAM_BACKFILL", "1").lower() not in ("0", "false", "no", "off")
+    # Volumes packed with too few levels for the viewer (a flat or long volume whose coarsest level does not fit its
+    # brick atlas) get the missing coarser levels added in the background at start-up (helpers/volume.py).
+    LEVEL_BACKFILL: bool = os.environ.get("VG_LEVEL_BACKFILL", "1").lower() not in ("0", "false", "no", "off")
 
     # --- Job queue (Redis + RQ) ---
     # When set (e.g. redis://redis:6379/0), uploads are converted by a separate worker process

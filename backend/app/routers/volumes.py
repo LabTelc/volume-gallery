@@ -435,6 +435,34 @@ def backfill_missing_histograms() -> None:
         print(f"[volume-gallery] {len(missing)} sharded volume(s) have no histogram: {', '.join(missing)}")
 
 
+def backfill_missing_levels() -> None:
+    """Adds the coarser levels the viewer needs to volumes packed without them (helpers/volume.py,
+    add_coarser_levels). One volume at a time; a volume that fails is reported and left as it was."""
+    from ..helpers.volume import add_coarser_levels, needs_more_levels
+    with Session(engine) as session:
+        ready = session.exec(select(Volume).where(Volume.status == AssetStatus.ready)).all()
+        todo = [(v.id, v.slug) for v in ready if needs_more_levels(_volume_dir(v.slug))]
+    for volume_id, slug in todo:
+        scratch = settings.PROCESSING_DIR / f"_levels_{slug}"
+        try:
+            max_lod = add_coarser_levels(_volume_dir(slug), scratch, workers=settings.HISTOGRAM_THREADS,
+                                         log=lambda line: print(f"[volume-gallery] {line.strip()}", flush=True) if line.strip() else None)
+        except Exception as exc:  # noqa: BLE001 - a background repair must not stop the others
+            print(f"[volume-gallery] Could not add levels to volume {slug}: {exc}")
+            continue
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+        if max_lod is None:
+            continue
+        with Session(engine) as session:
+            volume = session.get(Volume, volume_id)
+            if volume is not None:
+                volume.num_lod_levels = max_lod
+                session.add(volume)
+                session.commit()
+        _invalidate_volume_cache(volume_id)
+
+
 @router.get("/{volume_id}/histogram")
 def get_histogram(
     volume_id: int, request: Request, session: Session = Depends(get_session), user: User = Depends(get_current_user)

@@ -118,6 +118,8 @@ async def lifespan(app: FastAPI):
     processing.start_cleanup_thread()
     if settings.HISTOGRAM_BACKFILL:  # not on the startup path: a big volume can take minutes
         threading.Thread(target=volumes.backfill_missing_histograms, name="histogram-backfill", daemon=True).start()
+    if settings.LEVEL_BACKFILL:  # reads and packs a whole level: minutes for a big volume
+        threading.Thread(target=volumes.backfill_missing_levels, name="level-backfill", daemon=True).start()
     print(f"[volume-gallery] Processing uploads in {settings.PROCESSING_DIR}; results are stored in {settings.DATA_DIR}.")
     yield
 
