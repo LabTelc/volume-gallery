@@ -1598,13 +1598,11 @@ a.child-row:hover { background: var(--row-hover); }
   .manage-card { padding: 0.8em 1.1em 1em; margin-bottom: 0.9em; }
 }
 
-/* --- Measure & regions panel (js/slice/measure-panel.js) ------------------------------------------------------------ */
+/* --- Measure and Regions panels (js/slice/measure-panel.js, regions-panel.js) ---------------------------------------- */
 .measure-panel { display: flex; flex-direction: column; gap: 10px; }
 /* the tool bar: one labelled segmented switch per group, as the layout and theme switches */
-.mr-toolbar { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "measure note" "slice slice" "shape shape"; gap: 8px 10px; }
+.mr-toolbar { display: flex; flex-direction: column; gap: 8px; }
 .mr-group { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.mr-group[data-group="measure"] { grid-area: measure; } .mr-group[data-group="note"] { grid-area: note; }
-.mr-group[data-group="slice"] { grid-area: slice; } .mr-group[data-group="shape"] { grid-area: shape; }
 .mr-group-label { font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); padding-left: 3px; }
 .mr-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); align-self: flex-start; }
 .mr-seg button {
@@ -1626,7 +1624,7 @@ a.child-row:hover { background: var(--row-hover); }
 /* the lists: one section each, divided, with a header (title, count, its own actions) */
 .mr-section { border-top: 1px solid var(--line); padding-top: 9px; }
 .mr-section[hidden] { display: none; }
-.mr-head { display: flex; align-items: center; gap: 7px; min-height: 24px; margin-bottom: 5px; }
+.mr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; min-height: 24px; margin-bottom: 5px; }
 .mr-title { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text); }
 .mr-count {
   min-width: 18px; padding: 1px 6px; font-size: 10px; text-align: center; font-variant-numeric: tabular-nums;
@@ -1641,7 +1639,7 @@ a.child-row:hover { background: var(--row-hover); }
 .measure-panel .measure-empty { font-size: 11.5px; color: var(--text-dim); opacity: 1; padding: 2px 4px 4px; }
 .measure-panel .measure-actions { padding: 0; }
 .measure-panel .measure-status { font-size: 11px; color: var(--text-dim); opacity: 1; padding: 6px 0 0; }
-/* the regions inside it: the selected one's fields as a card under the list, the footers as quiet rows */
+/* the saved regions: the selected one's fields as a card under the list, the footers as quiet rows */
 .regions-in-panel .regions-tool { gap: 6px; }
 .regions-in-panel [data-role="detail"]:not(:empty) {
   padding: 8px 10px; background: var(--row-hover); border: 1px solid var(--line); border-radius: 6px;

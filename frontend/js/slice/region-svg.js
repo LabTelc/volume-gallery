@@ -1,4 +1,4 @@
-// The drawing of named 3D regions (Tools > Measure & regions; region-geom.js) in a slice pane: SVG strings in the pane's pixels, like
+// The drawing of named 3D regions (Tools > Regions; region-geom.js) in a slice pane: SVG strings in the pane's pixels, like
 // annotation-svg.js. No DOM: unit-tested. A pane along its own axis shows the cut of each visible region through the slice
 // it shows, filled lightly in the region's colour, with its name (and mean, once known). The selected region also shows,
 // while the panel is open, its extent in the plane (dashed) and handles: one in the middle to move it, one on each side

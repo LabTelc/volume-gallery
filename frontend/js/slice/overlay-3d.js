@@ -207,7 +207,7 @@ export class Overlay3D {
       const c = projectPoint(vp, [0, 1, 2].map((k) => ring3.reduce((sum, q) => sum + q[k], 0) / ring3.length), w, h);
       if (c) text(c[0], c[1], roi.name, color);
     }
-    // named 3D regions (Tools > Measure & regions): their wireframe, in their colour, the name at the centre
+    // named 3D regions (Tools > Regions): their wireframe, in their colour, the name at the centre
     for (const r of st.regions) {
       const sel = r.id === st.regionSel;
       for (const l of wireframe(r.kind, r.spec, 40, st.spacing)) {

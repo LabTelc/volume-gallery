@@ -280,7 +280,7 @@ import { tr } from "../js/i18n.js";
         volume.project_id && role !== "guest" ? `<button type="button" role="menuitem" data-tool="compare" title="${tr("Compare this volume with another volume of its project: side by side, aligned")}">${COMPARE_ICON}<span>${tr("Compare")}</span></button>` : "",
         canFilter ? `<button type="button" role="menuitemcheckbox" aria-checked="false" data-tool="filter" data-gpu title="${tr("The Filter layout: original and filtered slice side by side, and new filtered datasets")}">${FILTER_ICON}<span>${tr("Filter")}</span></button>` : "",
         canFilter ? `<button type="button" role="menuitem" data-tool="mesh" data-gpu title="${tr("Make a mesh of the volume from a range of intensities, previewed in the slice views")}">${CUBE_ICON}<span>${tr("Create mesh")}</span></button>` : "",
-        `<button type="button" role="menuitem" data-tool="measure" data-gpu title="${tr("Measure & regions (also the Measure button, M): distances, angles, paths; regions saved with the volume, with their statistics, on a slice (rectangles, ellipses, polygons, grown, with a thickness) and in 3D (boxes, ellipsoids, cylinders, grown and imported ones); notes")}">${REGIONS_ICON}<span>${tr("Measure &amp; regions")}</span></button>`,
+        `<button type="button" role="menuitem" data-tool="regions" data-gpu title="${tr("Regions saved with the volume, with their statistics: on a slice (rectangles, ellipses, polygons, grown, with a thickness) and in 3D (boxes, ellipsoids, cylinders, grown and imported ones)")}">${REGIONS_ICON}<span>${tr("Regions")}</span></button>`,
       ].filter(Boolean);
       const toolsMenu = toolItems.length ? `<div class="row-menu tools-menu">
         <button id="tools-btn" class="icon-btn" aria-haspopup="menu" aria-expanded="false" title="${tr("Compare with another volume, filter the slices, make a mesh or mark regions")}">${TOOLS_ICON}<span class="icon-btn-label">${tr("Tools")}</span></button>
@@ -305,7 +305,7 @@ import { tr } from "../js/i18n.js";
               <button type="button" data-layout="yz" title="${tr("YZ plane: slices along X")}">${tr("YZ")}</button>
             </div>
             <div class="topbar-group" role="group" aria-label="${tr("Tools")}">
-              <button id="measure-btn" class="icon-btn" aria-pressed="false" title="${tr("Measure &amp; regions (M): distances, angles, paths, regions on a slice and in 3D with their statistics, and notes")}">${RULER_ICON}<span class="icon-btn-label">${tr("Measure")}</span></button>
+              <button id="measure-btn" class="icon-btn" aria-pressed="false" title="${tr("Measure (M): distances, angles, paths and notes")}">${RULER_ICON}<span class="icon-btn-label">${tr("Measure")}</span></button>
               <button id="animate-btn" class="icon-btn" title="${tr("Animation timeline: a camera path with clipping and transfer function changes, a 3D turntable or a slice sweep; play it or render a video")}">${ANIMATE_ICON}<span class="icon-btn-label">${tr("Animate")}</span></button>
             </div>
             <div class="topbar-group" role="group" aria-label="${tr("Save and share")}">
@@ -368,17 +368,16 @@ import { tr } from "../js/i18n.js";
         const i = items.indexOf(document.activeElement);
         items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
       });
-      // Create mesh and Regions: floating panels drawn by the slice views' code (opening one again closes it)
+      // Create mesh, Measure and Regions: floating panels drawn by the slice views' code (opening one again closes it)
       const toolPanels = {
         mesh: { title: tr("Create mesh"), cls: "segment-tool-panel", width: 360, open: (host) => slicesForTools.openMeshTool(host), close: null },
-        measure: { title: tr("Measure & regions"), cls: "segment-tool-panel regions-tool-panel", width: 400, open: (host, opts) => slicesForTools.openMeasurePanel(host, opts), close: null },
+        measure: { title: tr("Measure"), cls: "segment-tool-panel", width: 400, anchor: $("measure-btn"), open: (host) => slicesForTools.openMeasurePanel(host), close: null },
+        regions: { title: tr("Regions"), cls: "segment-tool-panel", width: 400, open: (host) => slicesForTools.openRegionsPanel(host), close: null },
       };
       const closeToolPanel = (name) => toolPanels[name].close?.();
       const toolPanelListeners = [];
       const onToolPanel = (name, open) => toolPanelListeners.forEach((fn) => fn(name, open));
-      const TOOL_ALIASES = { regions: "measure" };   // (Regions is part of Measure & regions)
-      async function openToolPanel(name, opts = {}) {
-        name = TOOL_ALIASES[name] ?? name;
+      async function openToolPanel(name) {
         const t = toolPanels[name];
         if (t.close) { t.close(); return; }
         const host = document.createElement("div");
@@ -386,13 +385,13 @@ import { tr } from "../js/i18n.js";
         let unmount = null;
         let closed = false;
         const panel = openFloatingPanel({
-          id: `${name}-tool`, title: t.title, content: host, anchor: toolsBtn, align: "right", width: t.width,
+          id: `${name}-tool`, title: t.title, content: host, anchor: t.anchor ?? toolsBtn, align: "right", width: t.width,
           onClose: () => { closed = true; t.close = null; unmount?.(); onToolPanel(name, false); },
         });
         t.close = panel?.close ?? null;
         onToolPanel(name, !!t.close);
         try {
-          const off = await t.open(host, opts);
+          const off = await t.open(host);
           if (closed) off(); else unmount = off;
         } catch (err) {
           host.innerHTML = `<div class="filter-note filter-unavailable">${tr("This tool needs the slice views, which are unavailable: {message}", { message: escapeHtml(err.message) })}</div>`;
@@ -400,7 +399,7 @@ import { tr } from "../js/i18n.js";
       }
       // a tool opened from another one (the Regions panel's "Create mesh…"): opened afresh
       window.addEventListener("vg:open-tool", (e) => {
-        const name = TOOL_ALIASES[e.detail?.tool] ?? e.detail?.tool;
+        const name = e.detail?.tool;
         if (!toolPanels[name] || !slicesForTools) return;
         toolPanels[name].close?.();
         openToolPanel(name);
@@ -412,7 +411,7 @@ import { tr } from "../js/i18n.js";
         const tool = item.dataset.tool;
         if (tool === "compare") openVolumeComparisons({ volume, isEditor: role === "editor" || role === "admin" });
         else if (tool === "filter" && slicesForTools) slicesForTools.requestLayout(slicesForTools.layout === "filter" ? "quad" : "filter");
-        else if ((tool === "mesh" || tool === "measure") && slicesForTools) openToolPanel(tool);
+        else if ((tool === "mesh" || tool === "regions") && slicesForTools) openToolPanel(tool);
       });
       $("report-btn")?.addEventListener("click", () => {
         // The sign-in is a cookie, shared by every tab and window: a new one needs nothing from this page.
@@ -845,11 +844,11 @@ import { tr } from "../js/i18n.js";
       // The ruler: measures distances in the slice panes and the 3D view. Its measurements live in the slice views'
       // state (they are made on demand); the button follows the ruler's state, which M and the Measure section change too.
       const measureBtn = document.getElementById("measure-btn");
-      // The Measure button opens (and closes) the Measure & regions panel, with the ruler on; M (and the panes' ruler
-      // buttons) turn the ruler on, which opens the panel too
-      measureBtn.addEventListener("click", () => openToolPanel("measure", { startRuler: true }));
+      // The Measure button opens (and closes) the Measure panel, with the ruler on; M (and the panes' ruler buttons) turn the
+      // ruler on, which opens the panel too (unless the Regions panel draws a slice region with it)
+      measureBtn.addEventListener("click", () => openToolPanel("measure"));
       toolPanelListeners.push((name, open) => { if (name === "measure") measureBtn.setAttribute("aria-pressed", String(open)); });
-      slices.onMeasuring((on) => { if (on && !toolPanels.measure.close) openToolPanel("measure"); });
+      slices.onMeasuring((on) => { if (on && !slices.drawingRegion && !toolPanels.measure.close) openToolPanel("measure"); });
       slices.onLayout((layout) => { measureBtn.hidden = layout === "filter"; }); // (the Filter layout has no ruler)
       slicesForTools = slices;
       {
@@ -860,7 +859,7 @@ import { tr } from "../js/i18n.js";
         };
         slices.onLayout((layout) => {
           markFilter(layout);
-          if (layout === "filter") { closeToolPanel("mesh"); closeToolPanel("measure"); }   // (they draw in the other layouts' panes)
+          if (layout === "filter") { closeToolPanel("mesh"); closeToolPanel("measure"); closeToolPanel("regions"); }   // (they draw in the other layouts' panes)
         });
       }
 

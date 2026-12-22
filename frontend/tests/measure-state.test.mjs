@@ -164,7 +164,7 @@ test("notes: added with a selection and an open editor, edited, moved, removed; 
   assert.equal(s.addNote(P(1, 1, 1)), null);
 });
 
-test("clear removes measurements, regions and notes, and says so", () => {
+test("clear removes measurements and notes; the slice regions have their own", () => {
   const s = make();
   s.addMeasure(P(0, 0, 0), P(1, 1, 1));
   s.addRoi("rect", "xy", [P(0, 0, 0), P(2, 2, 0)]);
@@ -172,8 +172,11 @@ test("clear removes measurements, regions and notes, and says so", () => {
   const seen = [];
   for (const e of ["measure", "roi", "notes"]) s.on(e, (d) => seen.push(`${e}:${d.kind}`));
   s.clearMeasures();
-  assert.deepEqual([s.measures.length, s.rois.length, s.notes.length], [0, 0, 0]);
-  assert.deepEqual(seen, ["measure:cleared", "roi:cleared", "notes:cleared"]);
+  assert.deepEqual([s.measures.length, s.rois.length, s.notes.length], [0, 1, 0]);
+  assert.deepEqual(seen, ["measure:cleared", "notes:cleared"]);
+  s.clearRois();
+  assert.equal(s.rois.length, 0);
+  assert.deepEqual(seen.slice(2), ["roi:cleared"]);
 });
 
 test("CSV of measurements: the kind, the value and the points", () => {

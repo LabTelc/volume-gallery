@@ -12,6 +12,8 @@ import { MAX_NOTES, cleanNoteText, decodeNotes, encodeNotes } from "./notes.js";
 
 /** What the ruler tool can do: measure a distance, an angle or a path; draw a slice region (on one slice); pin a note. */
 export const MEASURE_TOOLS = [...KINDS, "rect", "ellipse", "polygon", "note"];
+/** Those of them that draw a slice region: the Regions panel's, the others are the Measure panel's. */
+export const ROI_TOOLS = ["rect", "ellipse", "polygon"];
 import { SLAB_DEFAULT_COUNT, SLAB_MAX, SLAB_MODES, slabOn, slabStep } from "./slab.js";
 import { decodeAlpha, decodeTf, defaultAlpha, encodeAlpha, encodeTf, isGrayRamp, isOpaque, normalizeAlpha, normalizeStops, presetStops } from "./transfer-function.js";
 
@@ -73,7 +75,7 @@ export class SliceState {
     // The preview of "Mesh from volume" (segment-mesh-ui.js): {lo, hi, color, opacity, outline} tints the voxels in the
     // threshold range in every pane except the filtered one; null: off
     this.segment = null;
-    // Named 3D regions (Tools > Measure & regions, regions-ui.js): the visible ones [{id, kind, spec, color, name, editable, stats}],
+    // Named 3D regions (Tools > Regions, regions-ui.js): the visible ones [{id, kind, spec, color, name, editable, stats}],
     // drawn in the panes and over the 3D view, and the selected one. `regionEdit` is set while the Regions panel is open:
     // {tool: null | "box" | "sphere" | "cylinder", onCreate(kind, spec), onChange(id, spec, final), onSelect(id),
     // onCancel(), onDelete(id)}; the panes then offer handles, and draw a new region while a tool is chosen.
@@ -607,24 +609,29 @@ export class SliceState {
     this._emit("measure", { kind: "removed", id });
   }
 
-  /** Removes every measurement, region and note, and whatever is being made. */
+  /** Removes every measurement and note, and whatever is being made (the slice regions stay: clearRois). */
   clearMeasures() {
-    const any = this.measures.length || this.pendingPts.length || this.rois.length || this.notes.length;
+    const any = this.measures.length || this.pendingPts.length || this.notes.length;
     if (!any) return;
     this.measures = [];
     this.pendingPts = [];
     this.pendingAcc = [];
     this.pendingAxis = null;
     this.measureSel = null;
-    this.rois = [];
-    this.roiSel = null;
-    this.roiStats.clear();
     this.notes = [];
     this.noteSel = null;
     this.noteEdit = null;
     this._emit("measure", { kind: "cleared" });
-    this._emit("roi", { kind: "cleared" });
     this._emit("notes", { kind: "cleared" });
+  }
+
+  /** Removes every slice region. */
+  clearRois() {
+    if (!this.rois.length) return;
+    this.rois = [];
+    this.roiSel = null;
+    this.roiStats.clear();
+    this._emit("roi", { kind: "cleared" });
   }
 
   selectMeasure(id) {
