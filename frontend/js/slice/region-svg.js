@@ -18,6 +18,7 @@ import { planeToPixel } from "./geometry.js";
 import { PLANE_KEYS } from "./roi.js";
 import { boxSpec, crossSection, footprint, isSlice, ringPoints, sliceSections, statsLine } from "./region-geom.js";
 import { lineRuns } from "./region-grow.js";
+import { poresLine } from "./pores.js";
 
 const OUTLINE = "#000";
 const ix = { x: 0, y: 1, z: 2 };
@@ -102,7 +103,7 @@ export function paneRegionSvg({ geom, regions, selected = null, editing = false,
 
   for (const r of regions) {
     const sel = r.id === selected;
-    if ((r.kind === "grown" && r.spec.mode === "3d") || r.kind === "mask") {
+    if ((r.kind === "grown" && r.spec.mode === "3d") || r.kind === "mask" || r.kind === "pores") {
       // through the volume (or from a file): this pane's slice of it, once it is grown (until then, only the selected one's box)
       const b = boxSpec(r.kind, r.spec);
       const inBox = r.spec.bbox && t >= r.spec.bbox[{ x: 0, y: 1, z: 2 }[keys.n]][0] && t < r.spec.bbox[{ x: 0, y: 1, z: 2 }[keys.n]][1];
@@ -110,8 +111,8 @@ export function paneRegionSvg({ geom, regions, selected = null, editing = false,
       const top = drawMask(m, r.color);
       const fp = footprint(b, axis);
       if (sel && inBox) ring(ringPoints({ type: "rect", ...fp }, axis, t).map(px), r.color, { dashed: true, fill: 0, dim: true });
-      const label = statsLine(r.stats) ? `${r.name}: ${statsLine(r.stats)}` : r.name;
-      if (top) parts.push(labelSvg(top.x, top.y - 8, label, r.color));
+      const line = r.kind === "pores" ? poresLine(r.spec) : statsLine(r.stats);
+      if (top) parts.push(labelSvg(top.x, top.y - 8, line ? `${r.name}: ${line}` : r.name, r.color));
       else if (sel) {
         const c = at(fp.cu, fp.cv - fp.hv);
         parts.push(labelSvg(c.x, c.y - 8, `${r.name} (${!r.spec.bbox ? tr("not grown yet") : inBox ? "\u2026" : tr("not on this slice")})`, r.color));

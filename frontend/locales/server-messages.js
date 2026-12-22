@@ -46,6 +46,13 @@ export const SERVER_MESSAGES = [
   "A region needs a name", "Region not found", "A volume can have at most {n} regions: delete one first",
   "Only the person who made this region (or an editor) can change it", "The region covers no voxel at this level",
   "The region has not been grown yet", "This volume has no regions",
+  // pore analyses
+  "Pore analysis not found",
+  "The pores have not been found yet",
+  "The region covers no voxel at this level (it is smaller than a voxel, or outside the volume)",
+  "The range breaks into more than {n} pieces: it is mostly noise. Smooth the data more, lower the threshold, or choose a coarser level",
+  "The region the pores were to be found in was changed: start the analysis again",
+  "The region the pores were to be found in was deleted",
   // why a copy or a mesh may not be made now (backend/app/filter_budget.py, routers/processing.py)
   "This copy would take about {size}; one copy may take at most {max}. Choose a coarser level.",
   "Your filtered copies may take {max} in all and you have {left} left, but this one would take about {size}. Delete a copy you made, or choose a coarser level.",

@@ -29,6 +29,9 @@ volume's bricks do, so share-link guests' viewers read them too; an export needs
 
 A grown region (one slice, from a clicked voxel and a range of values) is grown when it is saved: its bounding box goes
 into its spec and its statistics at full resolution are stored at once. It cannot become a shape, nor a shape a grown one.
+The pores of an analysis (kind "pores", routers/pores.py) are one region of this list, drawn and exported like the others and
+not counted by the limit; only their name, colour, description and visibility change here.
+
 A region grown through the volume (spec "mode": "3d") is grown by a "region_grow" task (the Queue page; the limits on
 readers' tasks apply) at the level in its spec (at most VG_REGION_GROW_VOXELS voxels); its mask is kept beside the volume's
 files (helpers/region_grow.py) and GET .../mask?plane=xy&index=k gives its slices. A new range grows it again.
@@ -53,7 +56,7 @@ from .. import access, audit, jobs, processing
 from ..config import settings
 from ..database import engine, get_session
 from ..deps import get_current_user, require_roles
-from ..helpers import region_export, region_grow, region_object, region_stats, region_voxels
+from ..helpers import pores, region_export, region_grow, region_object, region_stats, region_voxels
 from ..helpers import stats as stats_helper
 from ..helpers.slices import SliceError
 from ..helpers.tiff_export import read_meta
@@ -167,7 +170,9 @@ def _read(session: Session, user: User, row: VolumeRegion) -> RegionRead:
             state = "ready"
         except (ValueError, TypeError):
             stats = None
-    if stats is None and row.stats_task_id:
+    if row.kind == region_stats.PORES and json.loads(row.spec).get("pores") is not None:
+        state = "ready"     # (an analysis that found no pore has no statistics)
+    elif stats is None and row.stats_task_id:
         task = session.get(ProcessingTask, row.stats_task_id)
         if task is not None:
             task_id = task.id
@@ -194,6 +199,8 @@ def _without_bbox(spec_json: str) -> dict:
 
 
 def _forget_mask(volume: Volume, row: VolumeRegion) -> None:
+    if row.kind == region_stats.PORES:
+        pores.remove(settings.VOLUMES_DIR / volume.slug, row.id)
     region_grow.mask_path(settings.VOLUMES_DIR / volume.slug, row.id).unlink(missing_ok=True)
 
 
@@ -262,12 +269,15 @@ def create_region(
     volume = _ready_volume(session, user, volume_id)
     limit = settings.MAX_REGIONS_PER_VOLUME
     if limit:
-        count = len(session.exec(select(VolumeRegion.id).where(VolumeRegion.volume_id == volume_id)).all())
+        count = len(session.exec(select(VolumeRegion.id).where(VolumeRegion.volume_id == volume_id,
+                                                               VolumeRegion.kind != region_stats.PORES)).all())
         if count >= limit:
             raise HTTPException(status_code=400, detail=f"A volume can have at most {limit} regions: delete one first")
     name = _clean_name(payload.name)
     if payload.kind == region_stats.MASK:
         raise HTTPException(status_code=400, detail="Regions of this kind come from a file: use Import")
+    if payload.kind == region_stats.PORES:
+        raise HTTPException(status_code=400, detail="Pores are found by a pore analysis: use Tools > Pores")
     spec, stats = _clean_shape(volume, payload.kind, payload.spec)
     row = VolumeRegion(
         volume_id=volume_id, name=name, kind=payload.kind, spec=spec, stats=stats or "",
@@ -308,6 +318,8 @@ def patch_region(
         changed.append("visible")
     if payload.kind is not None or payload.spec is not None:
         kind = payload.kind or row.kind
+        if region_stats.PORES in (row.kind, kind):
+            raise HTTPException(status_code=400, detail="The pores of an analysis cannot be changed: start a new one")
         if row.kind == region_stats.MASK or kind == region_stats.MASK:
             raise HTTPException(status_code=400, detail="An imported region's voxels come from its file; they cannot be changed")
         if (kind == region_stats.GROWN) != (row.kind == region_stats.GROWN):
@@ -381,6 +393,8 @@ def stats_for_row(session: Session, request: Request, background_tasks: Backgrou
         raise HTTPException(status_code=400, detail=str(exc))
     if settings.READ_ONLY:
         raise HTTPException(status_code=403, detail="This edition of the gallery is read-only")
+    if row.kind == region_stats.PORES:
+        raise HTTPException(status_code=400, detail="The statistics of pores come with their analysis")
     if _active_task(session, row) is not None:
         return
     vol_dir = settings.VOLUMES_DIR / volume.slug
@@ -431,6 +445,20 @@ def stats_for_row(session: Session, request: Request, background_tasks: Backgrou
     jobs.dispatch(background_tasks, session, "task", task, processing.run_task, task.id)
 
 
+def _slice_mask(m, plane: str, index: int, level: int, scale: List[float]) -> RegionMask:
+    """The slice `index` (a voxel of level 0) of a mask or of pores (`m.plane`), cropped to its voxels."""
+    k = int((index + 0.5) // scale[region_stats.PLANES[plane][2]])
+    bits, u0, v0 = m.plane(plane, k)
+    if bits.size and bits.any():
+        rows, cols = np.nonzero(bits.any(axis=1))[0], np.nonzero(bits.any(axis=0))[0]
+        bits = bits[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
+        u0, v0 = u0 + int(cols[0]), v0 + int(rows[0])
+    else:
+        bits = np.zeros((0, 0), dtype=bool)
+    return RegionMask(plane=plane, index=k, level=level, scale=scale, u0=u0, v0=v0, width=int(bits.shape[1]),
+                      height=int(bits.shape[0]), runs=region_stats.mask_runs(bits) if bits.size else [])
+
+
 @router.get("/{region_id}/mask", response_model=RegionMask)
 def region_mask(
     volume_id: int, region_id: int, level: int = 0, plane: Optional[str] = None, index: Optional[int] = None,
@@ -444,27 +472,24 @@ def region_mask(
     # The panes ask for many slices at once (a region and plane each): the connection goes back to the pool before the
     # mask is read or the slice grown (the objects keep what was read)
     session.close()
-    if row.kind not in (region_stats.GROWN, region_stats.MASK):
+    if row.kind not in (region_stats.GROWN, region_stats.MASK, region_stats.PORES):
         raise HTTPException(status_code=400, detail="Only a grown or imported region has a mask")
-    if region_stats.has_mask(row.kind, spec):
+    if region_stats.has_mask(row.kind, spec) or row.kind == region_stats.PORES:
         if plane not in region_stats.PLANES or index is None:
             raise HTTPException(status_code=400, detail="Say which slice: plane (xy, xz or yz) and index")
+    if row.kind == region_stats.PORES:
+        try:
+            rv = _voxels(volume.slug, row)
+        except (SliceError, ValueError) as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        return _slice_mask(rv, plane, index, rv.store.level, region_stats._scale(rv.meta, rv.store.level))
+    if region_stats.has_mask(row.kind, spec):
         path = region_grow.mask_path(settings.VOLUMES_DIR / volume.slug, row.id)
         if not path.is_file():
             raise HTTPException(status_code=404, detail="The region has not been grown yet" if row.kind == region_stats.GROWN
                                 else "The region's mask is missing")
         m = region_grow.open_mask(path)
-        n = region_stats.PLANES[plane][2]
-        k = int((index + 0.5) // m.scale[n])
-        bits, u0, v0 = m.plane(plane, k)
-        if bits.size and bits.any():
-            rows, cols = np.nonzero(bits.any(axis=1))[0], np.nonzero(bits.any(axis=0))[0]
-            bits = bits[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
-            u0, v0 = u0 + int(cols[0]), v0 + int(rows[0])
-        else:
-            bits = np.zeros((0, 0), dtype=bool)
-        return RegionMask(plane=plane, index=k, level=m.level, scale=m.scale, u0=u0, v0=v0, width=int(bits.shape[1]),
-                          height=int(bits.shape[0]), runs=region_stats.mask_runs(bits) if bits.size else [])
+        return _slice_mask(m, plane, index, m.level, m.scale)
     try:
         grown = region_stats.grow_plane(settings.VOLUMES_DIR / volume.slug, spec, level)
     except SliceError as exc:
@@ -605,7 +630,8 @@ def export_regions(
     stay) at a level, in a ZIP; or ("object") to every shape in one VG object file."""
     volume = _ready_volume(session, user, volume_id)
     _require_download(user)
-    rows = session.exec(select(VolumeRegion).where(VolumeRegion.volume_id == volume_id).order_by(VolumeRegion.id)).all()
+    rows = session.exec(select(VolumeRegion).where(VolumeRegion.volume_id == volume_id, VolumeRegion.kind != region_stats.PORES)
+                        .order_by(VolumeRegion.id)).all()   # (pores are exported on their own)
     if not rows:
         raise HTTPException(status_code=404, detail="This volume has no regions")
     if body.format == "object":
@@ -694,6 +720,8 @@ def regions_export_file(volume_id: int, token: str, level: int = 0):
     regions = []
     try:
         for row in rows:
+            if row.kind == region_stats.PORES:
+                continue
             try:
                 rv = _voxels(volume.slug, row)
             except ValueError:

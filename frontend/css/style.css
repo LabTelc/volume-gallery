@@ -1573,6 +1573,33 @@ a.child-row:hover { background: var(--row-hover); }
 .region-grown-kind { flex: 1 1 0; opacity: .85; }
 .regions-tool .region-unit { flex: 0 0 auto; opacity: .7; }
 
+/* Tools > Pores (js/slice/pores-ui.js) */
+.pores-tool .ctl-select-row > .ctl-row-label { flex-basis: 6.4em; }
+.pores-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 4px 0; }
+.pores-tile { display: flex; flex-direction: column; min-width: 0; }
+.pores-value { font-size: 15px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.pores-label { font-size: 11px; color: var(--text-dim); }
+.pores-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.pores-head select { width: auto; }
+.pores-chart { display: block; width: 100%; height: auto; margin-top: 2px; }
+.pores-chart text { font-size: 9.5px; fill: var(--text-dim); font-variant-numeric: tabular-nums; }
+.pores-grid { stroke: var(--line); stroke-width: 1; }
+.pores-bar { fill: var(--accent); }
+.pores-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.pores-hit circle { fill: var(--accent); stroke: var(--panel); stroke-width: 2; opacity: 0; }
+.pores-hit:hover circle { opacity: 1; }
+.pores-hit:hover .pores-bar { opacity: 0.75; }
+.pores-hit[data-z] { cursor: pointer; }
+.pores-scroll { max-height: 32vh; overflow: auto; }
+.pores-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pores-table th { position: sticky; top: 0; background: var(--panel); text-align: right; padding: 0; }
+.pores-table th button { width: 100%; padding: 3px 4px; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: 11px; text-align: right; cursor: pointer; }
+.pores-table th button:hover, .pores-table th:not([aria-sort="none"]) button { color: var(--text); }
+.pores-table td { padding: 2px 4px; text-align: right; border-top: 1px solid var(--line); white-space: nowrap; }
+.pores-table tbody tr { cursor: pointer; }
+.pores-table tbody tr:hover { background: var(--row-hover); }
+.pores-pages { justify-content: space-between; margin-top: 4px; }
+
 /* --- Manage page: cards in two columns on a wide (landscape) screen, one column on a narrow one --- */
 .manage-grid { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 1.6em; align-items: start; max-width: 1600px; }
 .manage-col { min-width: 0; }

@@ -55,7 +55,7 @@ export function taskPercent(task) {
   return Math.max(0, Math.min(100, Math.floor((100 * task.progress_done) / task.progress_total)));
 }
 
-const KINDS = { tiff_export: tr("TIFF stack"), filter_volume: tr("Filtered dataset"), register_volumes: tr("Registration"), volume_mesh: tr("Mesh from volume"), region_stats: tr("Region statistics"), region_grow: tr("Region growing"), region_import: tr("Region import") };
+const KINDS = { tiff_export: tr("TIFF stack"), filter_volume: tr("Filtered dataset"), register_volumes: tr("Registration"), volume_mesh: tr("Mesh from volume"), region_stats: tr("Region statistics"), region_grow: tr("Region growing"), region_import: tr("Region import"), pores: tr("Pore analysis") };
 
 /** What a task is, for a list: "TIFF stack \u00b7 full resolution". */
 export function taskTitle(task) {
@@ -70,7 +70,7 @@ export function taskTitle(task) {
   }
   if (task.kind === "register_volumes") return `${kind} \u00b7 ${(task.params && task.params.comparison_title) || tr("comparison")}`;
   if (task.kind === "region_import") return `${kind} \u00b7 ${(task.params && task.params.filename) || tr("labels")}`;
-  if (task.kind === "region_stats" || task.kind === "region_grow") {
+  if (task.kind === "region_stats" || task.kind === "region_grow" || task.kind === "pores") {
     return `${kind} \u00b7 ${(task.params && task.params.region_name) || tr("region")} \u00b7 ${lowerLabel(levelLabel(Number(task.params && task.params.level) || 0))}`;
   }
   return kind;
@@ -79,7 +79,7 @@ export function taskTitle(task) {
 /** A task of a region (Tools > Regions): its statistics, growing it through the volume, or importing regions
  * from a label volume. No file; params.result has {count, mean, volume, ...} ({regions: [ids], level} for an import). */
 export function isRegionStatsTask(task) {
-  return !!task && (task.kind === "region_stats" || task.kind === "region_grow" || task.kind === "region_import");
+  return !!task && (task.kind === "region_stats" || task.kind === "region_grow" || task.kind === "region_import" || task.kind === "pores");
 }
 
 /** The automatic registration of a comparison (its result is a transform, offered in the compare view). */

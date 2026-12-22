@@ -12,6 +12,8 @@
 //
 // An imported region (kind "mask") is a mask from a file: { level, bbox, label, source }, drawn from the server's slices.
 //
+// The pores of an analysis (kind "pores", pores.js) are one region, drawn as an imported one: { level, hi, ..., bbox }.
+//
 // A grown region (kind "grown", region-grow.js) is the voxels of one slice connected to a clicked voxel and in a range of
 // values: { seed: [x, y, z], plane: "xy" | "xz" | "yz", lo, hi, connectivity: 4 | 8, bbox: [[x0, x1], [y0, y1], [z0, z1]] }
 // (bbox from the server). Its voxels come from the server (a mask); here it is the box `boxSpec` makes of its bbox.
@@ -29,7 +31,7 @@ import { csvCells, csvHeader, regionCsvKeys, statsSummary } from "./stats-catalo
 export const REGION_KINDS = ["box", "ellipsoid", "cylinder"];
 export const SLICE_KINDS = ["rectangle", "ellipse", "polygon"];
 export const isSlice = (kind) => SLICE_KINDS.includes(kind);
-export const KIND_LABELS = { box: tr("Box"), ellipsoid: tr("Ellipsoid"), cylinder: tr("Cylinder"), grown: tr("Grown"), mask: tr("Imported"), rectangle: tr("Rectangle"), ellipse: tr("Ellipse"), polygon: tr("Polygon") };
+export const KIND_LABELS = { box: tr("Box"), ellipsoid: tr("Ellipsoid"), cylinder: tr("Cylinder"), grown: tr("Grown"), mask: tr("Imported"), pores: tr("Pores"), rectangle: tr("Rectangle"), ellipse: tr("Ellipse"), polygon: tr("Polygon") };
 /** What a region is called in lists: its kind, a grown one as grown on its slice or in 3D. */
 export const kindLabel = (r) => (r.kind === "grown" ? (r.spec?.mode === "3d" ? tr("Grown in 3D") : tr("Grown on slice")) : KIND_LABELS[r.kind] ?? r.kind);
 /** The tools of the panel: what a drag in a pane makes. */
@@ -182,7 +184,7 @@ function sliceWithFace(spec, kind, a, side, value) {
 /** The box a region fills: its own shape, or a grown region's bounding box (a layer one voxel thick, around the seed when the
  * server has not said yet). */
 export function boxSpec(kind, spec) {
-  if (kind === "mask") return bboxSpec(spec.bbox);
+  if (kind === "mask" || kind === "pores") return bboxSpec(spec.bbox ?? [[0, 0], [0, 0], [0, 0]]);   // (pores not found yet: nothing)
   if (isSlice(kind)) {
     const k = PLANE_KEYS[spec.plane], [u0, u1, v0, v1] = sliceBounds(spec), [n0, n1] = sliceRange(spec);
     const b = { [k.u]: [u0, u1], [k.v]: [v0, v1], [k.n]: [n0, n1] };
@@ -350,7 +352,7 @@ const flatIn = (t, c, r) => t >= c - r && t < c + r;
  * in-plane axes (u, v: voxel coordinates): { type: "rect" | "ellipse", cu, cv, hu, hv }.
  */
 export function crossSection(kind, spec, axis, t, sp) {
-  if (kind === "grown" || kind === "mask") return null;   // (their voxels are drawn from their masks)
+  if (kind === "grown" || kind === "mask" || kind === "pores") return null;   // (their voxels are drawn from their masks)
   if (isSlice(kind)) return sliceSections(kind, spec, axis, t)[0] ?? null;   // (across its plane: the first band; region-svg draws them all)
   if (spec.rotation) return turnedSection(kind, spec, axis, t, sp);
   const keys = PLANE_KEYS[axis];
@@ -488,7 +490,7 @@ export function turned(spec, a, rad, kind) {
  * shape's lines are turned with it (`sp`: the voxel size).
  */
 export function wireframe(kind, spec, segments = 48, sp) {
-  if (kind === "grown" || kind === "mask") return wireframe("box", boxSpec(kind, spec));
+  if (kind === "grown" || kind === "mask" || kind === "pores") return wireframe("box", boxSpec(kind, spec));
   if (isSlice(kind)) {   // (a prism: its outline at both ends of its thickness, and the edges between them)
     const k = PLANE_KEYS[spec.plane], [n0, n1] = sliceRange(spec);
     const ring = sliceOutline(kind, spec, segments);
@@ -553,7 +555,7 @@ export function sizeText(kind, spec, spacing, unit) {
     const [ax, ay, az] = eulerFromQuat(spec.rotation);
     return tr("{sizeText}, turned {ax}°, {ay}°, {az}° about X, Y, Z", { sizeText: sizeText(kind, { ...spec, rotation: undefined }, spacing, unit), ax, ay, az });
   }
-  if (kind === "grown" && spec.mode === "3d") {
+  if (kind === "pores" || (kind === "grown" && spec.mode === "3d")) {
     if (!spec.bbox) return tr("not grown yet");
     const b = boxSpec(kind, spec), sp = [spacing.x, spacing.y, spacing.z];
     return tr("within {join}", { join: b.half.map((h, a) => formatLength(2 * h * sp[a], unit)).join(" \u00d7 ") });

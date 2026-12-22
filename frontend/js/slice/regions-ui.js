@@ -28,13 +28,13 @@ import { levelLabel } from "../task-format.js";
 import { formatPower } from "./measure-kinds.js";
 import { PaneGeometry } from "./geometry.js";
 import { PLANE_KEYS, formatValue } from "./roi.js";
-import { around, autoRange, extent, floodFill, maskPixels, otsu, runsToBits } from "./region-grow.js";
-import { RegionSliceMasks } from "./region-masks.js";
+import { around, autoRange, extent, floodFill, otsu } from "./region-grow.js";
+import { maskUrl, regionDisplay } from "./region-display.js";
+import { poresLine, settingsLine } from "./pores.js";
 import {
   AUTO_STATS_VOXELS, AXES, COLORS, KIND_LABELS, MAX_THICKNESS, REGION_KINDS, SLICE_KINDS, isSlice, boxSpec, boxVoxels, clampCentre, cleanShape, eulerFromQuat, quatFromEuler,
   kindLabel, regionFromRoi, regionsCsv, sameSlice, sizeText, statsLine, withKind,
 } from "./region-geom.js";
-import { RegionLabels3d } from "./region-labels-3d.js";
 
 const POLL_MS = 2000;
 export const TOOLS = [["rectangle", tr("Rectangle"), tr("Drag a rectangle in a slice pane: a slice region on that slice (its thickness, in slices, is set below)")],
@@ -53,20 +53,11 @@ const GROW_SIDE = 4096;          // the grow preview and the masks shown read sl
 const PREVIEW_COLOR = "#ffd84a";
 const AXIS_IX = { x: 0, y: 1, z: 2 };
 const GROW_VOXELS = 512_000_000;  // the server's VG_REGION_GROW_VOXELS default: the finest level offered first for growing in 3D
-const hasShape = (r) => r.kind !== "grown" && r.kind !== "mask";
+const hasShape = (r) => r.kind !== "grown" && r.kind !== "mask" && r.kind !== "pores";
 const is3d = (r) => r.kind === "grown" && r.spec.mode === "3d";
 const IMPORT_TYPES = ".vgobj,.tif,.tiff,.zip,.nrrd,.nhdr,.nii,.gz";
 const STYLES_3D = [["off", tr("Off")], ["tint", tr("Tinted")], ["surface", tr("Surface")]];
 
-
-/** An image of a mask's bits in a colour, as a data URL. */
-function maskUrl(bits, w, h, color) {
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  c.getContext("2d").putImageData(new ImageData(maskPixels(bits, w, h, color), w, h), 0, 0);
-  return c.toDataURL();
-}
 
 /**
  * @param {HTMLElement} host  where the panel is drawn (its content is replaced)
@@ -82,11 +73,7 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
   const st = views.state;
   const volumeId = dataset.volumeId;
   const canAdd = dataset.role !== "guest" && !readOnly;
-  const data = (views.regionsData ??= { list: [], loaded: false, selected: null, hidden: new Set(), showAll: true, tool: null, level: 0, masks: new Map() });
-  data.sliceMasks ??= new RegionSliceMasks({
-    fetch: (id, slice) => api.getRegionMask(volumeId, id, 0, slice), makeUrl: maskUrl, toBits: runsToBits, onReady: () => views.requestRender(),
-  });
-  st.regionSliceMask = (r, axis, t) => data.sliceMasks.get(r, axis, t);   // (stays after the panel closes: the regions stay drawn)
+  const { data, publish, replace, load: loadList } = regionDisplay(views, dataset);   // (what the panes and the 3D view draw)
   let grow = null;        // the grow preview: {axis, seed, geom, plane, su, sv, value, split, lowest, highest, tol, lo, hi, conn, fill}
   let growToken = 0;
   let destroyed = false;
@@ -96,10 +83,7 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
   let importTask = data.importTask ?? null;   // the last import asked for here: {id, status, ...}
   let importTimer = 0;
   let exportFormat = data.exportFormat ?? "nrrd";
-  data.style3d ??= "surface";
-  data.labels3d ??= new RegionLabels3d({ views, files: () => api.regionFiles(volumeId) });
   loadCatalogue(api);   // (the server's statistics catalogue: its labels and titles; the built-in copy until then)
-  data.labels3d.setStyle(data.style3d);
 
   host.innerHTML = `<div class="regions-tool">
     <div class="filter-note" data-role="msg" hidden></div>
@@ -141,40 +125,6 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
   const $ = (role) => host.querySelector(`[data-role="${role}"]`);
 
   const regionOf = (id) => data.list.find((r) => r.id === id);
-  const shown = () => (data.showAll ? data.list.filter((r) => !data.hidden.has(r.id)) : []);
-
-  /** What the panes and the 3D view draw. */
-  function publish() {
-    st.setRegions(shown().map((r) => ({ id: r.id, kind: r.kind, spec: r.spec, color: r.color, name: r.name, editable: r.can_edit, stats: r.stats,
-      mask: r.kind === "grown" && !is3d(r) ? maskOf(r) : null, updated: `${r.updated_at}|${r.stats?.computed_at ?? ""}` })), data.selected);
-  }
-
-  /** A grown region's mask for the panes (region-svg.js), fetched once per version of the region; null until it is here. */
-  function maskOf(r) {
-    const key = r.updated_at;
-    let e = data.masks.get(r.id);
-    if (!e || e.key !== key) {
-      e = { key, m: null };
-      data.masks.set(r.id, e);
-      const keys = PLANE_KEYS[r.spec.plane];
-      const side = Math.max(st.dims[keys.u], st.dims[keys.v]);
-      let level = 0;
-      while (side / 2 ** level > GROW_SIDE && level < (Number(dataset.levels) || 0)) level++;
-      api.getRegionMask(volumeId, r.id, level).then((m) => {
-        if (data.masks.get(r.id) !== e) return;
-        const iu = AXIS_IX[keys.u], iv = AXIS_IX[keys.v], n = AXIS_IX[keys.n];
-        e.m = {
-          plane: m.plane, bits: runsToBits(m.runs, m.width, m.height), w: m.width, h: m.height,
-          a0: m.u0 * m.scale[iu], a1: (m.u0 + m.width) * m.scale[iu], b0: m.v0 * m.scale[iv], b1: (m.v0 + m.height) * m.scale[iv],
-          n0: m.index * m.scale[n], n1: (m.index + 1) * m.scale[n],
-        };
-        publish();
-      }).catch(() => { /* (drawn without its voxels) */ });
-    }
-    if (!e.m) return null;
-    if (e.color !== r.color) { e.color = r.color; e.url = maskUrl(e.m.bits, e.m.w, e.m.h, r.color); }
-    return { ...e.m, url: e.url };
-  }
 
   // ------------------------------------------------------------------------------------------------ import, export
 
@@ -245,7 +195,7 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
 
   /** Create mesh inside the region: a grown region's range is the threshold. */
   function meshOf(r) {
-    views.meshRequest = { regionId: r.id, ...(r.kind === "grown" ? { lo: r.spec.lo, hi: r.spec.hi } : {}) };
+    views.meshRequest = { regionId: r.id, ...(r.kind === "grown" ? { lo: r.spec.lo, hi: r.spec.hi } : r.kind === "pores" ? { lo: r.spec.lo ?? -Infinity, hi: r.spec.hi, sigma: r.spec.sigma } : {}) };
     window.dispatchEvent(new CustomEvent("vg:open-tool", { detail: { tool: "mesh" } }));
   }
 
@@ -275,19 +225,10 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
 
   // ------------------------------------------------------------------------------------------------ server
 
-  function replace(r) {
-    const i = data.list.findIndex((q) => q.id === r.id);
-    if (i >= 0) data.list[i] = r; else data.list.push(r);
-  }
-
   async function load() {
     try {
-      const list = await api.listRegions(volumeId);
+      await loadList();
       if (destroyed) return;
-      if (!data.loaded) for (const r of list) if (!r.visible) data.hidden.add(r.id);   // (each region's default, the first time)
-      data.list = list;
-      data.loaded = true;
-      if (data.selected !== null && !regionOf(data.selected)) data.selected = null;
       say("");
       if (views.pendingRoiImport) await importRois(views.pendingRoiImport.splice(0));   // (says what it saved)
     } catch (err) {
@@ -405,7 +346,7 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
 
   /** Small regions get their statistics right away (a large one waits for "Compute", which may queue a task). */
   function autoStats(r) {
-    if (!canAdd || r.kind === "mask" || r.stats_state !== "none" || boxVoxels(r.spec, r.kind) > AUTO_STATS_VOXELS) return;
+    if (!canAdd || r.kind === "mask" || r.kind === "pores" || r.stats_state !== "none" || boxVoxels(r.spec, r.kind) > AUTO_STATS_VOXELS) return;
     compute(r.id, 0);
   }
 
@@ -635,6 +576,10 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
   }
 
   function stateText(r) {
+    if (r.kind === "pores") {
+      if (r.stats_state === "ready") return poresLine(r.spec);
+      if (r.stats_state === "failed") return tr("analysis failed");
+    }
     if (r.stats_state === "ready") return statsLine(r.stats) || tr("statistics ready");
     if (r.stats_state === "failed") return is3d(r) && !r.spec.bbox ? tr("growing failed") : tr("statistics failed");
     const verb = is3d(r) && !r.stats ? tr("growing") : tr("computing");
@@ -725,6 +670,8 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
   function fieldsOf(r) {
     if (r.kind === "grown") return grownFields(r);
     if (isSlice(r.kind)) return sliceFields(r);
+    if (r.kind === "pores") return `<div class="filter-note">${escapeHtml(settingsLine(r.spec, levelLabel(r.spec.level ?? 0)))}</div>
+      <button type="button" class="ctl-mini-btn" data-act="pores" title="${tr("Sizes, porosity along Z and the table of the pores: Tools > Pores")}">${tr("Open in Pores")}</button>`;
     if (r.kind === "mask") return `<div class="filter-note" data-role="size-text">${escapeHtml(sizeText(r.kind, r.spec, st.spacing, st.unit ?? "micrometer"))}</div>`;
     return shapeFields(r);
   }
@@ -746,7 +693,7 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
     }
     const busy = r.stats_state === "queued" || r.stats_state === "running";
     const levels = Math.max(0, Number(dataset.levels) || 0);
-    const controls = canAdd && !(is3d(r) && !r.spec.bbox) ? `<div class="filter-row region-compute">
+    const controls = canAdd && r.kind !== "pores" && !(is3d(r) && !r.spec.bbox) ? `<div class="filter-row region-compute">
         <select class="ctl-select-input" data-role="level" title="${tr("The resolution the statistics are computed at (coarser: faster)")}" ${busy ? "disabled" : ""}>
           ${Array.from({ length: levels + 1 }, (_, l) => `<option value="${l}" ${l === data.level ? "selected" : ""}>${escapeHtml(levelLabel(l))}</option>`).join("")}
         </select>
@@ -787,8 +734,8 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
       <div class="ctl-eyebrow ctl-subhead">${escapeHtml(r.name)}</div>
       <label class="ctl-select-row"><span class="ctl-row-label">${tr("Name")}</span>
         <input type="text" class="ctl-select-input" data-field="name" maxlength="120" value="${escapeHtml(r.name)}" ${dis}></label>
-      ${r.kind === "grown" || r.kind === "mask" ? `<div class="ctl-select-row"><span class="ctl-row-label">${tr("Shape")}</span>
-        <span class="region-grown-kind">${r.kind === "mask" ? tr("Imported from a file") : is3d(r) ? tr("Grown through the volume") : tr("Grown on one slice")}</span>
+      ${!hasShape(r) ? `<div class="ctl-select-row"><span class="ctl-row-label">${tr("Shape")}</span>
+        <span class="region-grown-kind">${r.kind === "pores" ? escapeHtml(poresLine(r.spec)) || tr("Pores") : r.kind === "mask" ? tr("Imported from a file") : is3d(r) ? tr("Grown through the volume") : tr("Grown on one slice")}</span>
         <input type="color" data-field="color" value="${escapeHtml(r.color)}" title="${tr("Colour")}" aria-label="${tr("Colour")}" ${dis}></div>` : `<div class="ctl-select-row"><span class="ctl-row-label">${tr("Shape")}</span>
         <select class="ctl-select-input" data-field="kind" ${dis}>${(isSlice(r.kind) ? SLICE_KINDS : REGION_KINDS).map((k) => `<option value="${k}" ${k === r.kind ? "selected" : ""}>${KIND_LABELS[k]}</option>`).join("")}</select>
         ${r.kind === "cylinder" ? `<select class="ctl-select-input region-axis" data-field="axis" title="${tr("The cylinder's axis")}" ${dis}>${AXES.map((a) => `<option value="${a}" ${a === (r.spec.axis ?? "z") ? "selected" : ""}>${tr("along {toUpperCase}", { toUpperCase: a.toUpperCase() })}</option>`).join("")}</select>` : ""}
@@ -816,7 +763,7 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
           <option value="object" ${formatFor(r) === "object" ? "selected" : ""} ${hasShape(r) ? "" : "disabled"}>${tr("VG object{x}", { x: hasShape(r) ? "" : tr(" (shapes only)") })}</option>
         </select>
         <span data-role="export-level-box" ${formatFor(r) === "object" ? "hidden" : ""}>${levelSelect("export-level", data.exportLevel ?? 0, tr("The resolution of the file (coarser: smaller)"))}</span>
-        <button type="button" class="ctl-mini-btn" data-act="export" title="${tr("Download the region: its voxels as a mask (NRRD, TIFF: 1 or 255 inside, 0 outside) or its shape (VG object)")}">${tr("Export")}</button>
+        <button type="button" class="ctl-mini-btn" data-act="export" title="${tr("Download the region: its voxels as a mask (NRRD, TIFF: 1 or 255 inside, 0 outside; NRRD of pores: the number of each pore) or its shape (VG object)")}">${tr("Export")}</button>
       </div>`;
   }
 
@@ -896,7 +843,8 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
       if (isSlice(r.kind)) centre[AXIS_IX[PLANE_KEYS[r.spec.plane].n]] = r.spec.index + 0.5;   // (its own slice)
       const [x, y, z] = centre.map((c, i) => Math.min(Math.max(Math.floor(c), 0), [st.dims.x, st.dims.y, st.dims.z][i] - 1));
       st.setCursor({ x, y, z }, "regions");
-    } else if (act === "delete" && r) remove(r.id);
+    } else if (act === "pores" && r) window.dispatchEvent(new CustomEvent("vg:open-tool", { detail: { tool: "pores" } }));
+    else if (act === "delete" && r) remove(r.id);
     else if (act === "compute" && r) compute(r.id, data.level);
     else if (act === "export" && r) exportRegion(r.id);
     else if (act === "mesh" && r) meshOf(r);
@@ -932,6 +880,8 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
   host.addEventListener("input", onInput);
 
   st.setRegionEdit(hooks());
+  // (the Pores panel hid, added or deleted one)
+  const offRegions = st.on("regions", () => { if (!destroyed && data.loaded) { drawList(); if (!grow && !regionOf(data.selected)) drawDetail(); } });
   views.regionsTool = {
     setTool, canAdd, get tool() { return data.tool; },
     importRois: (rois) => { if (data.loaded) importRois(rois).then(drawAll); else (views.pendingRoiImport ??= []).push(...rois); },
@@ -944,6 +894,7 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
 
   return () => {
     destroyed = true;
+    offRegions?.();
     views.regionsTool = null;
     clearTimeout(pollTimer);
     clearTimeout(importTimer);

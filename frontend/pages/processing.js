@@ -7,6 +7,7 @@ import { locale, tm, tn, tr } from "../js/i18n.js";
 import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, escapeHtml, formatBytes, startDownload } from "../js/api.js";
 import { pageHint } from "../js/help.js";
 import { taskTitle, taskPercent, timeLeft, lastLogMessage, isDatasetTask, isMeshTask, isRegionStatsTask, isRegistrationTask, registrationSummary } from "../js/task-format.js";
+import { poresLine } from "../js/slice/pores.js";
 import { comparisonRows, wireComparisonRows } from "../js/compare/compare-ui.js";
 import { SENDING_KEY, readSending, forgetSending, sendingPercent, kindLabel, lastLogLine, importPercent, importLink, importState, isActiveImport } from "../js/import-format.js";
 
@@ -81,7 +82,7 @@ function renderTask(t) {
     state = `<div class="dim">${tr("{formatBytes} on disk · made from “{volume_title}”", { formatBytes: formatBytes(t.result_bytes || 0), volume_title: escapeHtml(t.volume_title || "") })}</div>`;
   } else if (t.status === "ready" && isRegionStatsTask(t)) {
     const r = (t.params && t.params.result) || {};
-    state = r.regions ? `<div class="dim">${tn(r.regions.length, "{n} region made", "{n} regions made")}</div>` : `<div class="dim">${r.mean == null ? tr("No result") : tr("Mean {replace} of {toLocaleString2} voxels", { replace: escapeHtml(Number(r.mean).toPrecision(6).replace(/\.?0+$/, "")), toLocaleString2: Number(r.count || 0).toLocaleString() })}</div>`;
+    state = t.kind === "pores" ? `<div class="dim">${escapeHtml(poresLine(r))}</div>` : r.regions ? `<div class="dim">${tn(r.regions.length, "{n} region made", "{n} regions made")}</div>` : `<div class="dim">${r.mean == null ? tr("No result") : tr("Mean {replace} of {toLocaleString2} voxels", { replace: escapeHtml(Number(r.mean).toPrecision(6).replace(/\.?0+$/, "")), toLocaleString2: Number(r.count || 0).toLocaleString() })}</div>`;
   } else if (t.status === "ready" && isDatasetTask(t)) {
     state = `<div class="dim">${tr("{formatBytes} on disk · made from “{source_title}”", { formatBytes: formatBytes(t.result_bytes || 0), source_title: escapeHtml(t.params.source_title || "") })}</div>`;
   } else if (t.status === "ready") {

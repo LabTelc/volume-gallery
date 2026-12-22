@@ -9,6 +9,7 @@ import { mountMeasurePanel } from "./measure-panel.js";
 import { mountDebugPanel } from "./debug-panel.js";
 import { mountFilterDebug } from "./filter-debug.js";
 import { mountSegmentMesh } from "./segment-mesh-ui.js";
+import { mountPores } from "./pores-ui.js";
 import { isReadOnly } from "../api.js";
 
 /**
@@ -143,6 +144,12 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
       const v = await ensure();
       if (v.state.layout === "3d" || v.state.layout === "filter") await requestLayout("quad");
       return mountSegmentMesh(host, v, { dataset, getHistogram: () => histogram, preview3d });
+    },
+    /** "Pores" of the Tools menu (pores-ui.js): shown in the slice panes, as Create mesh. */
+    async openPoresTool(host) {
+      const v = await ensure();
+      if (v.state.layout === "3d" || v.state.layout === "filter") await requestLayout("quad");
+      return mountPores(host, v, { dataset, readOnly: isReadOnly(), getHistogram: () => histogram });
     },
     /**
      * The Measure & regions panel (measure-panel.js): the Measure button, M and Tools > Measure & regions. `startRuler`: the

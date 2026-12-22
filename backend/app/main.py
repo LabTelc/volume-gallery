@@ -14,7 +14,7 @@ from .security import hash_password, validate_new_password
 from .config import settings, check_secret_key
 from . import audit, desktop_auth, sessions, workdir, jobs, processing
 from .utils import _now, get_utc_now
-from .routers import auth, users, volumes, meshes, pointclouds, branding, shares, uploads, folders, paths, bookmarks, admin, regions
+from .routers import auth, users, volumes, meshes, pointclouds, branding, shares, uploads, folders, paths, bookmarks, admin, regions, pores
 from .routers import attachments, projects, reports, processing as processing_router, comparisons as comparisons_router
 from .routers import stats as stats_router
 from .web_security import SecurityMiddleware
@@ -144,6 +144,7 @@ app.include_router(folders.router)
 app.include_router(paths.router)
 app.include_router(bookmarks.router)
 app.include_router(regions.router)
+app.include_router(pores.router)
 app.include_router(stats_router.router)
 app.include_router(attachments.router)
 app.include_router(reports.router)

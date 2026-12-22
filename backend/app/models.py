@@ -228,6 +228,7 @@ class VolumeRegion(SQLModel, table=True):
     helpers/region_stats.py for `spec`) with a colour, a description and the statistics of the voxels inside it.
     Everybody who can see the volume sees its regions; whoever has an account adds them, and changes and deletes their
     own (editors and administrators: all). `visible` is how it opens (each viewer can hide it for themselves).
+    The pores of an analysis (kind "pores", helpers/pores.py) are ONE region, however many they are.
     `stats` is JSON ({count, mean, volume, level, voxel_size, unit, computed_at}) or empty: not computed, or the shape
     changed since; `stats_task_id` is the task that computes them when that is too long for a request."""
     id: Optional[int] = Field(default=None, primary_key=True)

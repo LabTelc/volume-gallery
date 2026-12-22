@@ -1126,6 +1126,25 @@ export const api = {
             body: JSON.stringify({level}),
         });
     },
+    // Pores (Tools > Pores): an analysis is a region of kind "pores" (listRegions, deleteRegion, ...). startPores resolves with
+    // it, queued; getPores with {region_id, summary, histogram, profile}; poreRows with a page of the table {total, offset,
+    // rows: [{id, voxels, volume, diameter, center, mean, axes, edge}]}; poresCsv with {url} of the whole table.
+    startPores(volumeId, body) {
+        return request(`/api/volumes/${volumeId}/pores`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(body),
+        });
+    },
+    getPores(volumeId, regionId) {
+        return request(`/api/volumes/${volumeId}/pores/${regionId}`);
+    },
+    poreRows(volumeId, regionId, {sort = "id", descending = false, offset = 0, limit = 50} = {}) {
+        return request(`/api/volumes/${volumeId}/pores/${regionId}/rows?sort=${sort}&descending=${descending}&offset=${offset}&limit=${limit}`);
+    },
+    poresCsv(volumeId, regionId) {
+        return request(`/api/volumes/${volumeId}/pores/${regionId}/csv`, {method: "POST"});
+    },
     // Where the regions' label images are (OME-Zarr, for the 3D view): {labels: a URL with a token in it, expires_in_minutes}.
     regionFiles(volumeId) {
         return request(`/api/volumes/${volumeId}/regions/files`);

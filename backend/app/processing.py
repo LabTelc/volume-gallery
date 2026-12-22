@@ -52,7 +52,8 @@ KIND_VOLUME_MESH = "volume_mesh"       # a new mesh made from the surface of a t
 KIND_REGION_STATS = "region_stats"     # the statistics of a large region (helpers/region_stats.py, routers/regions.py)
 KIND_REGION_GROW = "region_grow"       # a region grown through the whole volume, and its mask (helpers/region_grow.py)
 KIND_REGION_IMPORT = "region_import"   # regions made from a label file (helpers/region_import.py)
-REGION_KINDS = (KIND_REGION_STATS, KIND_REGION_GROW, KIND_REGION_IMPORT)
+KIND_PORES = "pores"                   # the pores of a volume, as one region of numbered voxels (helpers/pores.py)
+REGION_KINDS = (KIND_REGION_STATS, KIND_REGION_GROW, KIND_REGION_IMPORT, KIND_PORES)
 REGION_COLORS = ("#ffb020", "#4cc9f0", "#f72585", "#7bd389", "#b388ff", "#ff6b6b", "#ffd166", "#06d6a0")   # (as the panel's)
 #: Kinds whose result is not a file to download: the new dataset stays; the task row only records how it was made.
 DATASET_KINDS = (KIND_FILTER_VOLUME, KIND_VOLUME_MESH)
@@ -503,6 +504,73 @@ def _run_region_grow(session: Session, task: ProcessingTask, progress: Callable[
     add_log(task, f"Grown: {result['values']['count']:,} voxels, mean {result['values']['mean']:.6g} ({result['seconds']:.1f} s)")
 
 
+def _run_pores(session: Session, task: ProcessingTask, progress: Callable[[int, int], None]) -> None:
+    """Finds the pores of a volume (helpers/pores.py): their folder goes beside the volume's files, what was found into the
+    region's spec and the statistics of the values in the pores into its row. A region deleted meanwhile gets nothing."""
+    from .helpers import pores, region_voxels
+
+    params = params_of(task)
+    region_id = int(params.get("region_id") or 0)
+
+    def current() -> VolumeRegion:
+        row = session.get(VolumeRegion, region_id)
+        if row is not None:
+            session.refresh(row)
+        if row is None or row.volume_id != task.volume_id:
+            raise TaskError("The pore analysis was deleted")
+        return row
+
+    row = current()
+    volume = session.get(Volume, task.volume_id)
+    if volume is None or volume.status != AssetStatus.ready:
+        raise TaskError("The volume is not ready")
+    spec = json.loads(row.spec)
+    vol_dir = settings.VOLUMES_DIR / volume.slug
+    within = None
+    if spec.get("region_id"):
+        region = session.get(VolumeRegion, int(spec["region_id"]))
+        if region is None or region.volume_id != volume.id:
+            raise TaskError("The region the pores were to be found in was deleted")
+        if region.kind != params.get("within_kind") or region.spec != params.get("within_spec"):
+            raise TaskError("The region the pores were to be found in was changed: start the analysis again")
+        try:
+            within = region_voxels.voxels_of_row(vol_dir, region)
+        except (ValueError, SliceError) as exc:
+            raise TaskError(f"Region “{region.name}”: {exc}") from exc
+    low = f"{spec['lo']:g} to " if spec.get("lo") is not None else "up to "
+    add_log(task, f"Pores “{row.name}”: values {low}{spec['hi']:g}, smoothing {spec['sigma']:g}, at least {spec['min_voxels']:,} voxels, "
+                  f"at level {spec['level']}" + (f", inside “{spec.get('region_name')}”" if within is not None else ""))
+    session.add(task)
+    session.commit()
+    pores.remove(vol_dir, row.id)
+    final = pores.pores_dir(vol_dir, row.id)
+    tmp = final.with_name(f".{row.id}.pores.{task.id}")
+    try:
+        try:
+            result = pores.analyse(vol_dir, spec, tmp, within=within, threads=settings.FILTER_THREADS, progress=progress)
+        except (ValueError, SliceError) as exc:
+            raise TaskError(str(exc)) from exc
+        row = current()
+        os.replace(tmp, final)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    summary = result["summary"]
+    spec.update(pores=summary["pores"], porosity=summary["porosity"])
+    if result["bbox"]:
+        spec["bbox"] = result["bbox"]
+    row.spec = json.dumps(spec)
+    if result["stats"]:
+        row.stats = json.dumps({**result["stats"], "computed_at": get_utc_now().isoformat()})
+    row.stats_task_id = None
+    row.updated_at = get_utc_now()
+    session.add(row)
+    params["result"] = summary
+    task.params = json.dumps(params)
+    task.result_bytes = 0
+    share = f", porosity {100 * summary['porosity']:.3g} %" if summary["porosity"] is not None else ""
+    add_log(task, f"Found {summary['pores']:,} pores{share} ({result['seconds']:.1f} s)")
+
+
 def discard_dataset(session: Session, task: ProcessingTask, reason: Optional[str] = None) -> None:
     """What a filtered copy that did not finish leaves behind. With a `reason` (it failed) the volume stays in the
     list as failed, its files removed; without (it was stopped) the volume is deleted as if it had never been made."""
@@ -599,7 +667,8 @@ def _import_objects(session: Session, task: ProcessingTask, volume: Volume, uplo
 def _check_region_room(session: Session, volume: Volume, found: int, what: str) -> None:
     if not settings.MAX_REGIONS_PER_VOLUME:
         return
-    existing = len(session.exec(select(VolumeRegion.id).where(VolumeRegion.volume_id == volume.id)).all())
+    existing = len(session.exec(select(VolumeRegion.id).where(VolumeRegion.volume_id == volume.id,
+                                                              VolumeRegion.kind != "pores")).all())   # (pores do not count)
     room = settings.MAX_REGIONS_PER_VOLUME - existing
     if found > room:
         raise TaskError(f"The file has {found:,} {what}{'s' if found != 1 else ''}; the volume has room for {max(0, room):,} more regions "
@@ -698,6 +767,7 @@ RUNNERS: Dict[str, Callable[[Session, ProcessingTask, Callable[[int, int], None]
     KIND_REGION_STATS: _run_region_stats,
     KIND_REGION_GROW: _run_region_grow,
     KIND_REGION_IMPORT: _run_region_import,
+    KIND_PORES: _run_pores,
 }
 
 

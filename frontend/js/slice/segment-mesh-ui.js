@@ -44,7 +44,8 @@ export function mountSegmentMesh(host, views, { dataset, getHistogram, preview3d
     const q = views.meshRequest;
     views.meshRequest = null;
     form.regionId = q.regionId;
-    if (q.lo != null) { form.lo = q.lo; form.hi = q.hi; }
+    if (q.lo != null) { form.lo = q.lo; form.hi = q.hi; }   // (-Infinity: from the bottom of the data)
+    if (q.sigma != null) form.sigma = q.sigma;
   }
   // the named regions (Tools &gt; Measure & regions) the surface may be kept inside: those the Regions panel has, else asked for
   let regions = views.regionsData?.loaded ? views.regionsData.list : null;
@@ -72,8 +73,9 @@ export function mountSegmentMesh(host, views, { dataset, getHistogram, preview3d
   const step = () => { const [a, b] = range(); return integer() ? 1 : +((b - a) / 1000).toPrecision(2); };
 
   function ensureThreshold() {
-    if (form.lo !== null) return;
     const [a, b] = range();
+    if (form.lo === -Infinity) form.lo = a;
+    if (form.lo !== null) return;
     form.lo = otsuThreshold(getHistogram()) ?? (a + b) / 2;
     if (integer()) form.lo = Math.round(form.lo);
     form.hi = b;
@@ -191,7 +193,7 @@ export function mountSegmentMesh(host, views, { dataset, getHistogram, preview3d
 
   /** "Inside region": the surface of the voxels inside one of the named regions only (Tools &gt; Measure & regions). */
   function regionSelect() {
-    const list = regions ?? [];
+    const list = (regions ?? []).filter((r) => r.kind !== "pores" || r.spec.bbox);
     if (!list.length && form.regionId == null) return "";
     if (form.regionId != null && !list.some((r) => r.id === form.regionId)) form.regionId = null;
     return `<label class="ctl-select-row" title="${tr("Only the voxels inside this region (Tools &gt; Measure & regions): the surface is closed where the region cuts the object")}">

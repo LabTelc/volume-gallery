@@ -57,11 +57,12 @@ from .volume_mesh import BRICK, _Reader
 SHAPE_KINDS = ("box", "ellipsoid", "cylinder")
 GROWN = "grown"
 MASK = "mask"           # an imported region (Import): its voxels are a mask file, like a region grown in 3D; only the server makes them
+PORES = "pores"         # the pores of an analysis (helpers/pores.py): one region whose voxels carry the pores' numbers; made by its task only
 # Slice regions: a rectangle, an ellipse (the one inside the rectangle of its two corners) or a polygon drawn on one slice of a
 # plane, through `thickness` slices centred on `index`: {plane, index, thickness, points: [[u, v], ...]} in level-0
 # coordinates of the plane's axes (region_voxels.SliceVoxels has the rule for which voxels are inside)
 SLICE_KINDS = ("rectangle", "ellipse", "polygon")
-KINDS = SHAPE_KINDS + (GROWN, MASK) + SLICE_KINDS
+KINDS = SHAPE_KINDS + (GROWN, MASK, PORES) + SLICE_KINDS
 MAX_THICKNESS = 201
 MAX_POLYGON_POINTS = 64
 AXES = ("x", "y", "z")
@@ -87,6 +88,8 @@ def clean_spec(kind: str, spec: dict, dims: Tuple[int, int, int]) -> dict:
         raise ValueError("The shape is missing")
     if kind == GROWN:
         return clean_grown(spec, dims)
+    if kind == PORES:
+        raise ValueError("Pores are found by a pore analysis; they cannot be drawn")
     if kind == MASK:
         raise ValueError("An imported region's voxels come from the file it was imported from; they cannot be changed")
     if kind in SLICE_KINDS:

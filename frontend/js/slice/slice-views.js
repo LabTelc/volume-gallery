@@ -686,7 +686,7 @@ export class Pane {
     if (hit) {
       const r = st.regions.find((q) => q.id === hit.id);
       edit.onSelect(hit.id);
-      this.rdrag = r?.editable && r.kind !== "grown" && r.kind !== "mask" ? { ...hit, kind: r.kind, spec0: r.spec, start: this.measurePoint(x, y), sx: x, sy: y, moved: false, spec: null } : { what: "none" };
+      this.rdrag = r?.editable && r.kind !== "grown" && r.kind !== "mask" && r.kind !== "pores" ? { ...hit, kind: r.kind, spec0: r.spec, start: this.measurePoint(x, y), sx: x, sy: y, moved: false, spec: null } : { what: "none" };
       return true;
     }
     if (!edit.tool) return false;

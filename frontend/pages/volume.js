@@ -50,6 +50,7 @@ import { tr } from "../js/i18n.js";
     const BOOKMARK_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`;
     const REPORT_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>`;
     const FILTER_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>`;
+    const PORES_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9.5"/><circle cx="9" cy="9" r="2.5"/><circle cx="15.5" cy="13" r="1.8"/><circle cx="9.5" cy="16" r="1.4"/></svg>`;
     const REGIONS_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="11" height="11" rx="1" stroke-dasharray="3 2"/><circle cx="15.5" cy="15.5" r="5.5"/></svg>`;
     const TOOLS_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`;
     const LINK_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`;
@@ -280,10 +281,11 @@ import { tr } from "../js/i18n.js";
         volume.project_id && role !== "guest" ? `<button type="button" role="menuitem" data-tool="compare" title="${tr("Compare this volume with another volume of its project: side by side, aligned")}">${COMPARE_ICON}<span>${tr("Compare")}</span></button>` : "",
         canFilter ? `<button type="button" role="menuitemcheckbox" aria-checked="false" data-tool="filter" data-gpu title="${tr("The Filter layout: original and filtered slice side by side, and new filtered datasets")}">${FILTER_ICON}<span>${tr("Filter")}</span></button>` : "",
         canFilter ? `<button type="button" role="menuitem" data-tool="mesh" data-gpu title="${tr("Make a mesh of the volume from a range of intensities, previewed in the slice views")}">${CUBE_ICON}<span>${tr("Create mesh")}</span></button>` : "",
+        `<button type="button" role="menuitem" data-tool="pores" data-gpu title="${tr("Find the pores of the volume by a threshold: porosity, sizes, a table of every pore, and the pores in the slices and in 3D")}">${PORES_ICON}<span>${tr("Pores")}</span></button>`,
         `<button type="button" role="menuitem" data-tool="measure" data-gpu title="${tr("Measure & regions (also the Measure button, M): distances, angles, paths; regions saved with the volume, with their statistics, on a slice (rectangles, ellipses, polygons, grown, with a thickness) and in 3D (boxes, ellipsoids, cylinders, grown and imported ones); notes")}">${REGIONS_ICON}<span>${tr("Measure &amp; regions")}</span></button>`,
       ].filter(Boolean);
       const toolsMenu = toolItems.length ? `<div class="row-menu tools-menu">
-        <button id="tools-btn" class="icon-btn" aria-haspopup="menu" aria-expanded="false" title="${tr("Compare with another volume, filter the slices, make a mesh or mark regions")}">${TOOLS_ICON}<span class="icon-btn-label">${tr("Tools")}</span></button>
+        <button id="tools-btn" class="icon-btn" aria-haspopup="menu" aria-expanded="false" title="${tr("Compare with another volume, filter the slices, make a mesh, find pores or mark regions")}">${TOOLS_ICON}<span class="icon-btn-label">${tr("Tools")}</span></button>
         <div class="row-menu-list tools-menu-list" id="tools-list" role="menu" aria-label="${tr("Tools")}" hidden>${toolItems.join("")}</div>
       </div>` : "";
       content.innerHTML = `
@@ -371,6 +373,7 @@ import { tr } from "../js/i18n.js";
       // Create mesh and Regions: floating panels drawn by the slice views' code (opening one again closes it)
       const toolPanels = {
         mesh: { title: tr("Create mesh"), cls: "segment-tool-panel", width: 360, open: (host) => slicesForTools.openMeshTool(host), close: null },
+        pores: { title: tr("Pores"), cls: "segment-tool-panel", width: 400, open: (host) => slicesForTools.openPoresTool(host), close: null },
         measure: { title: tr("Measure & regions"), cls: "segment-tool-panel regions-tool-panel", width: 400, open: (host, opts) => slicesForTools.openMeasurePanel(host, opts), close: null },
       };
       const closeToolPanel = (name) => toolPanels[name].close?.();
@@ -381,6 +384,7 @@ import { tr } from "../js/i18n.js";
         name = TOOL_ALIASES[name] ?? name;
         const t = toolPanels[name];
         if (t.close) { t.close(); return; }
+        if (name === "mesh") closeToolPanel("pores"); else if (name === "pores") closeToolPanel("mesh");   // (both tint the slices)
         const host = document.createElement("div");
         host.className = t.cls;
         let unmount = null;
@@ -412,7 +416,7 @@ import { tr } from "../js/i18n.js";
         const tool = item.dataset.tool;
         if (tool === "compare") openVolumeComparisons({ volume, isEditor: role === "editor" || role === "admin" });
         else if (tool === "filter" && slicesForTools) slicesForTools.requestLayout(slicesForTools.layout === "filter" ? "quad" : "filter");
-        else if ((tool === "mesh" || tool === "measure") && slicesForTools) openToolPanel(tool);
+        else if ((tool === "mesh" || tool === "measure" || tool === "pores") && slicesForTools) openToolPanel(tool);
       });
       $("report-btn")?.addEventListener("click", () => {
         // The sign-in is a cookie, shared by every tab and window: a new one needs nothing from this page.
@@ -860,7 +864,7 @@ import { tr } from "../js/i18n.js";
         };
         slices.onLayout((layout) => {
           markFilter(layout);
-          if (layout === "filter") { closeToolPanel("mesh"); closeToolPanel("measure"); }   // (they draw in the other layouts' panes)
+          if (layout === "filter") { closeToolPanel("mesh"); closeToolPanel("measure"); closeToolPanel("pores"); }   // (they draw in the other layouts' panes)
         });
       }
 

@@ -20,7 +20,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from .region_stats import (MASK, SLICE_KINDS, Accumulator, GROWN, PLANES, _result, _scale, grow_plane, has_mask, inside as _inside_unit,
+from .region_stats import (MASK, PORES, SLICE_KINDS, Accumulator, GROWN, PLANES, _result, _scale, grow_plane, has_mask, inside as _inside_unit,
                            level_dims, rotation_matrix, world_half)
 from .slices import VolumeSlicesKiln
 from .tiff_export import level_spacing, read_meta
@@ -221,6 +221,11 @@ def voxels_of(vol_dir: Path, kind: str, spec: dict, mask_file: Optional[Path] = 
     from .region_grow import Mask, open_mask
     vol_dir = Path(vol_dir)
     meta = meta or read_meta(vol_dir)
+    if kind == PORES:   # (mask_file: their folder)
+        from .pores import PoreStore, PoreVoxels
+        if mask_file is None:
+            raise ValueError("The pores have not been found yet")
+        return PoreVoxels(meta, PoreStore(mask_file))
     if has_mask(kind, spec):
         if mask_file is None or not Path(mask_file).is_file():
             raise ValueError("The region has not been grown yet" if kind == GROWN else "The region's mask is missing")
@@ -287,8 +292,10 @@ def stats_of(vol_dir: Path, rv: RegionVoxels, level: int, *, threads: int = 4,
 def voxels_of_row(vol_dir: Path, row, meta: Optional[dict] = None) -> RegionVoxels:
     """voxels_of for a VolumeRegion row (its kind, spec and mask file)."""
     import json
+    from .pores import pores_dir
     from .region_grow import mask_path
-    return voxels_of(vol_dir, row.kind, json.loads(row.spec), mask_path(vol_dir, row.id), meta)
+    where = pores_dir if row.kind == PORES else mask_path
+    return voxels_of(vol_dir, row.kind, json.loads(row.spec), where(vol_dir, row.id), meta)
 
 
 def clip_to(box: Tuple[int, ...], region: Optional[tuple]) -> tuple:

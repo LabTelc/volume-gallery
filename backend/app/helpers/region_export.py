@@ -8,6 +8,7 @@ level's voxel size, as the meshes made from the volume do, so a mask, the volume
 * NRRD (`.nrrd`, gzip): the region's bounding box at the level, values 0 / 1, with `space origin` (the centre of its first
   voxel) and `space directions` (the voxel size): 3D Slicer and ITK place it where the volume is. The key/value pairs
   VolumeGallery_* (its first voxel, the size of the whole level, the name and colour) are for region_import.
+  The pores of an analysis (helpers/pores.py) are written with their numbers instead (uint32).
 * TIFF slices (`.zip`): the whole extent of the level, one 2D TIFF per Z position (values 0 / 255, the voxel size in the
   resolution tags) and a metadata.json, laid out as the volume's own TIFF stack export, so the two stack together.
 * OME-Zarr labels (Zarr v2, `labels/<name>/`): uint8, 64^3 chunks, value 1 inside, the region's colour in `image-label`.
@@ -52,17 +53,25 @@ def _layers(rv: RegionVoxels, level: int, box) -> Iterator[Tuple[int, np.ndarray
         yield a, rv.layers(level, a, b, (x0, x1, y0, y1)).astype(np.uint8)
 
 
+def _numbers(rv: RegionVoxels, level: int, box) -> Iterator[Tuple[int, np.ndarray]]:
+    """_layers of the pores of an analysis: each voxel the number of its pore (little-endian uint32)."""
+    x0, x1, y0, y1, z0, z1 = box
+    for a, b in slabs(z0, z1, (x1 - x0) * (y1 - y0)):
+        yield a, rv.numbers(level, a, b, (x0, x1, y0, y1)).astype("<u4", copy=False)
+
+
 # ------------------------------------------------------------------------------------------------------ NRRD
 
-def nrrd_header(meta: dict, level: int, box, name: str, color: str = "") -> bytes:
+def nrrd_header(meta: dict, level: int, box, name: str, color: str = "", numbered: bool = False) -> bytes:
     x0, x1, y0, y1, z0, z1 = box
     sx, sy, sz = level_spacing(meta, level)
     unit = _unit(meta)
     clean = re.sub(r"[\r\n]", " ", name)
     lines = [
         "NRRD0004",
-        f"# {clean}: a region made in Volume Gallery (1 inside, 0 outside)",
-        "type: uint8",
+        f"# {clean}: " + ("pores found in Volume Gallery (the number of the pore, 0 outside)" if numbered
+                          else "a region made in Volume Gallery (1 inside, 0 outside)"),
+        *(["type: uint32", "endian: little"] if numbered else ["type: uint8"]),
         "dimension: 3",
         "space dimension: 3",
         f"sizes: {x1 - x0} {y1 - y0} {z1 - z0}",
@@ -85,9 +94,10 @@ def nrrd_header(meta: dict, level: int, box, name: str, color: str = "") -> byte
 def nrrd_stream(rv: RegionVoxels, level: int, name: str, color: str = "") -> Iterator[bytes]:
     """The NRRD file of the region's box at `level`, piece by piece (its data gzip-compressed as it is made)."""
     box = rv.box(level)
-    yield nrrd_header(rv.meta, level, box, name, color)
+    numbered = hasattr(rv, "numbers")
+    yield nrrd_header(rv.meta, level, box, name, color, numbered)
     comp = zlib.compressobj(6, zlib.DEFLATED, 31)          # (wbits 31: a gzip stream)
-    for _z, layers in _layers(rv, level, box):
+    for _z, layers in (_numbers if numbered else _layers)(rv, level, box):
         data = comp.compress(layers.tobytes())
         if data:
             yield data

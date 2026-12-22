@@ -64,7 +64,7 @@ def _join_offsets(connectivity: int) -> List[Tuple[int, int]]:
     """How a voxel of one slice touches the voxels of the next: straight across, or (corners too) the 3 x 3 around."""
     if connectivity != 8:
         return [(0, 0)]
-    return [(dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]
+    return [(0, 0)] + [(dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dy or dx]
 
 
 def _shifted_pairs(a: np.ndarray, b: np.ndarray, dy: int, dx: int) -> np.ndarray:
@@ -76,9 +76,32 @@ def _shifted_pairs(a: np.ndarray, b: np.ndarray, dy: int, dx: int) -> np.ndarray
     xs2 = slice(xs.start + dx, xs.stop + dx)
     pa, pb = a[ys, xs], b[ys2, xs2]
     both = (pa > 0) & (pb > 0)
-    if not both.any():
+    # (a pair as one number: sorting rows, np.unique(axis=0), takes some 40 times as long. Pieces are numbered below 2^32)
+    keys = (pa[both].astype(np.uint64) << np.uint64(32)) | pb[both].astype(np.uint64)
+    if not keys.size:
         return np.empty((0, 2), dtype=np.int64)
-    return np.unique(np.stack([pa[both], pb[both]], axis=1).astype(np.int64), axis=0)
+    keys = np.unique(keys[np.concatenate(([True], keys[1:] != keys[:-1]))])   # (runs of the same pair first: most of them)
+    return np.stack([keys >> np.uint64(32), keys & np.uint64(0xFFFFFFFF)], axis=1).astype(np.int64)
+
+
+def seam_pairs(a: np.ndarray, b: np.ndarray, offsets: List[Tuple[int, int]]) -> List[np.ndarray]:
+    """The pieces of slice `a` and of the next slice `b` that touch (`offsets`: _join_offsets). Where the voxel straight across
+    is in a piece too, it is a neighbour, on its own slice, of all the others a voxel touches there, so the corners only
+    count where it is not: a small part of a large void."""
+    out = []
+    lonely = None
+    for dy, dx in offsets:
+        if dy or dx:
+            if lonely is None:
+                lonely = np.where(b > 0, 0, a)
+                if not lonely.any():
+                    break
+            p = _shifted_pairs(lonely, b, dy, dx)
+        else:
+            p = _shifted_pairs(a, b, 0, 0)
+        if len(p):
+            out.append(p)
+    return out
 
 
 class GrowLimit(ValueError):
@@ -137,10 +160,7 @@ def grow_volume(
             counts.append(np.bincount(labels.ravel(), minlength=n + 1)[1:].astype(np.int64))
             glob = np.where(labels > 0, labels + off, 0)
             if prev_last is not None:
-                for dy, dx in offsets:
-                    p = _shifted_pairs(prev_last, glob[0], dy, dx)
-                    if len(p):
-                        pairs.append(p)
+                pairs += seam_pairs(prev_last, glob[0], offsets)
             if a <= seed[2] < b:
                 seed_id = int(glob[seed[2] - a, seed[1], seed[0]])
                 if not seed_id:

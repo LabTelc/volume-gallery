@@ -553,7 +553,7 @@ class BookmarkRead(BaseModel):
 
 # ---------- named regions of interest of a volume (routers/regions.py, helpers/region_stats.py) ----------
 
-RegionKind = Literal["box", "ellipsoid", "cylinder", "grown", "mask", "rectangle", "ellipse", "polygon"]
+RegionKind = Literal["box", "ellipsoid", "cylinder", "grown", "mask", "pores", "rectangle", "ellipse", "polygon"]
 _HEX_COLOR = r"^#[0-9a-fA-F]{6}$"
 
 
@@ -562,7 +562,8 @@ class RegionShape(BaseModel):
     `half` (and `axis`, a cylinder; `rotation` when turned); a grown region `seed`, `plane`, `lo`, `hi`, `connectivity` (and
     `bbox`, the server's); an imported one (kind "mask") `level`, `bbox`, `label` and `source`, all the server's; a slice region
     (rectangle, ellipse, polygon) `plane`, `index` (its slice), `thickness` (slices, centred on it) and `points` ([u, v] in
-    the plane's axes: two opposite corners, or a polygon's corners)."""
+    the plane's axes: two opposite corners, or a polygon's corners); the pores of an analysis (kind "pores") their settings
+    (PoresWrite), `bbox`, and what was found (`pores`, `porosity`), all the server's."""
     center: Optional[List[float]] = Field(default=None, min_length=3, max_length=3)
     half: Optional[List[float]] = Field(default=None, min_length=3, max_length=3)
     axis: Optional[Literal["x", "y", "z"]] = None    # cylinders
@@ -581,6 +582,13 @@ class RegionShape(BaseModel):
     index: Optional[float] = None                             # slice regions: the slice (level 0, along the plane's normal)
     thickness: Optional[int] = Field(default=None, ge=1, le=201)   # slice regions: how many slices, centred on `index`
     points: Optional[List[List[float]]] = Field(default=None, max_length=64)   # slice regions: [u, v] each
+    sigma: Optional[float] = None                             # pores: the smoothing before the threshold (voxels of `level`)
+    min_voxels: Optional[int] = None                          # pores: smaller voids are not counted
+    edge: Optional[Literal["drop", "keep"]] = None            # pores: voids that reach the edge of what is analysed
+    region_id: Optional[int] = None                           # pores: only inside this region (its name as it was then)
+    region_name: Optional[str] = None
+    pores: Optional[int] = None                               # pores: how many were found
+    porosity: Optional[float] = None                          # pores: 0..1
 
 
 class RegionWrite(BaseModel):
@@ -673,6 +681,75 @@ class StatsResponse(BaseModel):
     stats: Optional[RegionStats] = None
     task_id: Optional[int] = None
     region_id: Optional[int] = None
+
+
+class PoresWrite(BaseModel):
+    """A pore analysis to run (helpers/pores.py): the voids whose smoothed value is in [lo, hi] (lo None: up to hi)."""
+    name: str = Field(max_length=200)
+    color: str = Field(default="#4cc9f0", pattern=_HEX_COLOR)
+    description: str = Field(default="", max_length=4000)
+    level: int = Field(default=0, ge=0, le=64)
+    lo: Optional[float] = None
+    hi: float
+    sigma: float = 0
+    min_voxels: int = 27
+    connectivity: Literal[6, 26] = 26
+    edge: Literal["drop", "keep"] = "drop"
+    region_id: Optional[int] = None
+
+
+class PoresSummary(BaseModel):
+    """Volumes and lengths in the volume's unit."""
+    pores: int
+    pore_voxels: int
+    analysed_voxels: int              # without the voids left out as the outside
+    porosity: Optional[float] = None  # 0..1
+    pore_volume: float
+    analysed_volume: float
+    outside_voxels: int
+    small_voids: int                  # voids below min_voxels: counted as material
+    small_voxels: int
+    at_edge: int
+    diameter_min: Optional[float] = None      # equivalent diameters: of the sphere of the same volume
+    diameter_median: Optional[float] = None
+    diameter_max: Optional[float] = None
+    voxel_size: List[float]
+    unit: Optional[str] = None
+
+
+class PoresHistogram(BaseModel):
+    edges: List[float]                # equivalent diameter, one more than there are bins
+    counts: List[int]
+    volumes: List[float]
+
+
+class PoresProfile(BaseModel):
+    z: List[float]                    # level-0 slices
+    porosity: List[Optional[float]]
+
+
+class PoresRead(BaseModel):
+    region_id: int
+    summary: PoresSummary
+    histogram: PoresHistogram
+    profile: PoresProfile
+
+
+class PoreRow(BaseModel):
+    id: int
+    voxels: int
+    volume: float
+    diameter: float
+    center: List[float]               # the centroid, in voxel coordinates of level 0
+    mean: float
+    axes: List[float]                 # of the ellipsoid with the same second moments, longest first
+    edge: bool
+
+
+class PoreRows(BaseModel):
+    total: int
+    offset: int
+    rows: List[PoreRow]
 
 
 class RegionMask(BaseModel):
