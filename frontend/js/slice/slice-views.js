@@ -130,7 +130,7 @@ export class Pane {
         <span class="slice-title" style="color:${AXIS_COLORS[info.normal]}" title="${tr("{label} plane (scroll to move it along {toUpperCase}; drag a crosshair line to turn the planes)", { label: info.label, toUpperCase: info.normal.toUpperCase() })}">${info.label}</span>
         <span class="slice-sub"></span>
         <span class="slice-btns">
-          <button type="button" data-act="measure" title="${tr("Measure (M): the ruler, and the Measure &amp; regions panel (distances, angles, paths, regions and notes)")}" aria-pressed="false">📏</button>
+          <button type="button" data-act="measure" title="${tr("Measure (M): the ruler, and the Measure panel (distances, angles, paths and notes)")}" aria-pressed="false">📏</button>
           <button type="button" data-act="reset" title="${tr("Reset zoom and pan (R)")}">↺</button>
           <button type="button" data-act="max" title="${tr("Maximize / restore (double-click)")}">⤢</button>
         </span>
@@ -648,7 +648,7 @@ export class Pane {
   }
 
   /**
-   * Presses for the named regions (Tools > Measure & regions, while its panel is open): on a handle of a region (select it; move it or
+   * Presses for the named regions (Tools > Regions, while its panel is open): on a handle of a region (select it; move it or
    * one of its faces), or anywhere while a drawing tool is chosen (drag out a new region). Everything else goes on to the
    * other handlers. Mouse, pen and touch alike.
    */

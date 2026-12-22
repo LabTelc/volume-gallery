@@ -6,10 +6,11 @@ import { tm, tr } from "../i18n.js";
 import { SliceViews } from "./slice-views.js";
 import { mountSliceControls, mountSlicePlaceholder } from "./slice-controls.js";
 import { mountMeasurePanel } from "./measure-panel.js";
+import { mountRegionsPanel } from "./regions-panel.js";
+import { ROI_TOOLS } from "./cursor.js";
 import { mountDebugPanel } from "./debug-panel.js";
 import { mountFilterDebug } from "./filter-debug.js";
 import { mountSegmentMesh } from "./segment-mesh-ui.js";
-import { mountPores } from "./pores-ui.js";
 import { isReadOnly } from "../api.js";
 
 /**
@@ -145,24 +146,23 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
       if (v.state.layout === "3d" || v.state.layout === "filter") await requestLayout("quad");
       return mountSegmentMesh(host, v, { dataset, getHistogram: () => histogram, preview3d });
     },
-    /** "Pores" of the Tools menu (pores-ui.js): shown in the slice panes, as Create mesh. */
-    async openPoresTool(host) {
-      const v = await ensure();
-      if (v.state.layout === "3d" || v.state.layout === "filter") await requestLayout("quad");
-      return mountPores(host, v, { dataset, readOnly: isReadOnly(), getHistogram: () => histogram });
-    },
-    /**
-     * The Measure & regions panel (measure-panel.js): the Measure button, M and Tools > Measure & regions. `startRuler`: the
-     * ruler is turned on with it (the Measure button and M; from the Tools menu nothing is chosen yet).
-     */
-    async openMeasurePanel(host, { startRuler = false } = {}) {
+    /** The Measure panel (measure-panel.js): the Measure button and M. The ruler is turned on with it. */
+    async openMeasurePanel(host) {
       const v = await ensure();
       if (v.state.layout === "filter") await requestLayout("quad");
-      return mountMeasurePanel(host, v, { dataset, readOnly: isReadOnly(), requestLayout, startRuler });
+      return mountMeasurePanel(host, v);
+    },
+    /** The Regions panel (regions-panel.js): Tools > Regions. No tool is chosen yet. */
+    async openRegionsPanel(host) {
+      const v = await ensure();
+      if (v.state.layout === "filter") await requestLayout("quad");
+      return mountRegionsPanel(host, v, { dataset, readOnly: isReadOnly(), requestLayout });
     },
     /** fn(on) whenever the ruler is switched on or off; returns an unsubscribe function. */
     onMeasuring(fn) { measuringListeners.add(fn); return () => measuringListeners.delete(fn); },
     get measuring() { return !!views?.state.measuring; },
+    /** Whether the ruler is on for the Regions panel, drawing a slice region (see regions-panel.js), not for measuring. */
+    get drawingRegion() { return !!views?.state.measuring && ROI_TOOLS.includes(views.state.measureKind); },
     /** fn(layout) whenever the layout changes ("3d", "quad", "xy", "xz", "yz", "filter"); returns an unsubscribe function. */
     onLayout(fn) { layoutListeners.add(fn); return () => layoutListeners.delete(fn); },
     get layout() { return views?.state.layout ?? "3d"; },

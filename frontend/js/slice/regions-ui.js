@@ -65,7 +65,7 @@ const STYLES_3D = [["off", tr("Off")], ["tint", tr("Tinted")], ["surface", tr("S
  * @param {object} o
  * @param {{volumeId: number, title: string, role: string, levels?: number}} o.dataset  levels: the coarsest level's index
  * @param {boolean} [o.readOnly]   the desktop viewer: nothing is changed
- * @param {boolean} [o.toolbar]    its own row of drawing tools (false: the Measure & regions panel's tool bar picks them,
+ * @param {boolean} [o.toolbar]    its own row of drawing tools (false: the tool bar of regions-panel.js picks them,
  *                                 through `views.regionsTool` {setTool, tool, canAdd, importRois} while this is mounted)
  * @returns {() => void} unmount
  */
@@ -570,7 +570,7 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
       b.classList.toggle("on", on);
     }
     const hint = $("hint");
-    if (!hint) return;   // (the Measure & regions panel's tool bar shows the tool and its hint)
+    if (!hint) return;   // (the tool bar of regions-panel.js shows the tool and its hint)
     hint.hidden = !data.tool;
     hint.textContent = data.tool ? tr("{x} (Esc: stop).", { x: TOOLS.find((t) => t[0] === data.tool)[2] }) : "";
   }

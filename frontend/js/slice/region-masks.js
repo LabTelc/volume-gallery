@@ -1,4 +1,4 @@
-// The slices of regions grown through the volume (Tools > Measure & regions; the server keeps their masks), for drawing them in the
+// The slices of regions grown through the volume (Tools > Regions; the server keeps their masks), for drawing them in the
 // slice panes (region-svg.js): each pane asks for the slice it shows; what the server sends is kept (the last few hundred
 // slices), and only one request per region and plane is on its way at a time (the newest slice wanted is fetched next).
 // No DOM: the image of a slice is made by `makeUrl` (tests give a stub).

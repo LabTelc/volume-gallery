@@ -47,7 +47,7 @@ export function mountSegmentMesh(host, views, { dataset, getHistogram, preview3d
     if (q.lo != null) { form.lo = q.lo; form.hi = q.hi; }   // (-Infinity: from the bottom of the data)
     if (q.sigma != null) form.sigma = q.sigma;
   }
-  // the named regions (Tools &gt; Measure & regions) the surface may be kept inside: those the Regions panel has, else asked for
+  // the named regions (Tools &gt; Regions) the surface may be kept inside: those the Regions panel has, else asked for
   let regions = views.regionsData?.loaded ? views.regionsData.list : null;
 
   let options = null;
@@ -191,12 +191,12 @@ export function mountSegmentMesh(host, views, { dataset, getHistogram, preview3d
       : `<div class="filter-note filter-unavailable">${tr("You may not create meshes in this project. Ask an editor to allow it for you.")}</div>`}`;
   }
 
-  /** "Inside region": the surface of the voxels inside one of the named regions only (Tools &gt; Measure & regions). */
+  /** "Inside region": the surface of the voxels inside one of the named regions only (Tools &gt; Regions). */
   function regionSelect() {
     const list = (regions ?? []).filter((r) => r.kind !== "pores" || r.spec.bbox);
     if (!list.length && form.regionId == null) return "";
     if (form.regionId != null && !list.some((r) => r.id === form.regionId)) form.regionId = null;
-    return `<label class="ctl-select-row" title="${tr("Only the voxels inside this region (Tools &gt; Measure & regions): the surface is closed where the region cuts the object")}">
+    return `<label class="ctl-select-row" title="${tr("Only the voxels inside this region (Tools &gt; Regions): the surface is closed where the region cuts the object")}">
         <span class="ctl-row-label ctl-select-label">${tr("Inside region")}</span>
         <select class="ctl-select-input" data-role="seg-within">
           <option value="">${tr("The whole volume")}</option>

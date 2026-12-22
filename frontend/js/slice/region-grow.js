@@ -1,4 +1,4 @@
-// Growing a region from a clicked voxel on one slice (Tools > Measure & regions > Grow): the range of values taken in, found by Otsu's
+// Growing a region from a clicked voxel on one slice (Tools > Regions > Grow): the range of values taken in, found by Otsu's
 // method around the click, and the flood fill of the slice from the click over the values in that range. No DOM: unit-tested.
 // The browser's fill is the preview; the server grows the saved region again from the same recipe (seed, range, connectivity:
 // backend/app/helpers/region_stats.py grow_plane), on the voxels of the slice.

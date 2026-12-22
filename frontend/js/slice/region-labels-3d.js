@@ -1,4 +1,4 @@
-// Regions inside the 3D view (Tools > Measure & regions, "In 3D"): each shown region becomes a label layer of kiln-render, tinted (or
+// Regions inside the 3D view (Tools > Regions, "In 3D"): each shown region becomes a label layer of kiln-render, tinted (or
 // drawn as a surface) in its colour inside the volume rendering. The server makes the label image of any region on the fly
 // (OME-Zarr, GET /api/volumes/{id}/regions/files/{token}/{region}/labels/{version}/..., routers/regions.py); kiln reads it
 // brick by brick with the volume, at the same level of detail.

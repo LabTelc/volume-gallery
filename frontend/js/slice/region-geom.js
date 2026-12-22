@@ -1,4 +1,4 @@
-// Named 3D regions of a volume (Tools > Measure & regions; the server's side is backend/app/routers/regions.py): their shapes, how
+// Named 3D regions of a volume (Tools > Regions; the server's side is backend/app/routers/regions.py): their shapes, how
 // a slice cuts them, how a drag in a pane makes or changes one, their wireframe for the 3D view and their CSV. Pure code,
 // no DOM: unit-tested.
 //

@@ -1,13 +1,12 @@
-// The measurements' and notes' part of the Measure & regions panel (measure-panel.js: its tool bar, then these lists with
-// the Regions panel's between them), and the CSS the measuring tools share. The measurements live in SliceState; this
-// only shows them. Rows look like the regions' (eye, mark, name and value, actions).
+// The lists of the Measure panel (measure-panel.js): measurements and notes; and the rows, lists and CSS they share with the
+// slice regions of the Regions panel (local-regions-ui.js). What is listed lives in SliceState; this only shows it.
 
 import { tn, tr } from "../i18n.js";
 import { deltas, formatLength, measureLabel, measuresCsv, MAX_MEASURES } from "./measure.js";
 import { pathLength, pointsOf } from "./measure-kinds.js";
-import { MAX_ROIS, MAX_ROI_DEPTH, roiCsv, roiIndex } from "./roi.js";
-import { sliceRegionStats, statsSummary, statsTable } from "./stats-catalogue.js";
 import { MAX_NOTES, NOTE_MAX_LENGTH, notesCsv } from "./notes.js";
+import { downloadBlob } from "../export-image.js";
+import { esc } from "./panel-toolbar.js";
 
 const STYLE = `
 .slice-pane[data-measuring="1"], .slice-pane[data-drawing="1"] { cursor: crosshair; }
@@ -55,9 +54,6 @@ export function ensureMeasureStyles() {
   document.head.append(st);
 }
 
-const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-
 // The eye in a row of the list: shows or hides that one measurement, region or note in the panes and the 3D view
 const EYE_OPEN = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const EYE_TITLE = { // [shown, hidden]
@@ -67,18 +63,11 @@ const EYE_TITLE = { // [shown, hidden]
 };
 const EYE_SHUT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19c-6.4 0-10-7-10-7a18.4 18.4 0 0 1 5.1-5.9M9.9 5.2A9.6 9.6 0 0 1 12 5c6.4 0 10 7 10 7a18.5 18.5 0 0 1-2.2 3.2M14.1 14.1a3 3 0 1 1-4.2-4.2M2 2l20 20"/></svg>`;
 const MARKS = { line: "\u2194", angle: "\u2220", path: "\u223f" };   // (a distance, an angle, a path: the mark before the name)
-const eyeButton = (item, what) => `<button type="button" class="measure-eye" data-act="vis" aria-pressed="${item.hidden ? "false" : "true"}"
+export const eyeButton = (item, what) => `<button type="button" class="measure-eye" data-act="vis" aria-pressed="${item.hidden ? "false" : "true"}"
   title="${EYE_TITLE[what][item.hidden ? 1 : 0]}" aria-label="${item.hidden ? tr("Show") : tr("Hide")}">${item.hidden ? EYE_SHUT : EYE_OPEN}</button>`;
-const hiddenClass = (item) => (item.hidden ? " is-hidden" : "");
+export const hiddenClass = (item) => (item.hidden ? " is-hidden" : "");
 
-const toggleRow = (role, label, checked, title) => `
-  <label class="ctl-toggle-row" title="${esc(title)}">
-    <span class="ctl-row-label ctl-toggle-label">${label}</span>
-    <input type="checkbox" class="ctl-toggle-input" data-role="${role}" ${checked ? "checked" : ""}>
-    <span class="ctl-toggle-track"></span>
-  </label>`;
-
-/** What each measuring tool's clicks do (the panel's hint line). */
+/** What the clicks of each of the ruler's tools do (the hint line of the Measure panel, and of the Regions panel for the slice regions). */
 export const MEASURE_HINTS = {
   line: tr("Click two points to measure between them. In a slice pane click (or press, drag and release); in the 3D view click — dragging still rotates."),
   angle: tr("Click a point on the first arm, then the vertex, then a point on the second arm. The angle is measured in physical units."),
@@ -91,40 +80,67 @@ export const MEASURE_HINTS = {
 export const MEASURE_COMMON_HINT = tr("Drag a point to move it, Delete removes the selected one, M turns the ruler on and off.");
 
 /**
- * The lists of the Measure & regions panel, drawn into `root`: Measurements, then `regionsSlot` (where the panel mounts the
- * regions), the slice regions kept in this viewer, Notes, and the footer (3D points, CSV, Clear all).
- * @param {HTMLElement} root
- * @param {{views: import("./slice-views.js").SliceViews, canSaveRegions?: boolean, importRois?: (rois: object[]) => void}} o
- *   canSaveRegions: slice regions are saved with the volume (the Regions part): those a link or saved view brought (roi=)
- *   are listed with "Save as regions" (importRois); otherwise (a share-link guest, the desktop viewer) slice regions are
- *   drawn and kept here, in the viewer, as before
- * @returns {{unmount: () => void, regionsSlot: HTMLElement}}
+ * Draws a list again when its data changes, but not while a field in it is being typed in (the field would lose the focus):
+ * then it is drawn when the field is left. Returns paint(role, draw, {force}); draw gets the element with that data-role.
  */
-export function mountMeasureLists(root, { views, canSaveRegions = false, importRois = null }) {
+export function listPainter(section) {
+  const waiting = new Map();
+  function paint(role, draw, { force = false } = {}) {
+    const box = section.querySelector(`[data-role="${role}"]`);
+    const typing = box.contains(document.activeElement) && document.activeElement.tagName === "INPUT";
+    if (typing && !force) { waiting.set(role, draw); return; }
+    waiting.delete(role);
+    draw(box);
+  }
+  section.addEventListener("focusout", () => setTimeout(() => { for (const [role, draw] of [...waiting]) paint(role, draw); }, 0));
+  return paint;
+}
+
+/** The row of a shape made by several clicks (a path, a polygon), shown while it is being made. */
+export const pendingRowHtml = (finish) => `
+      <div class="measure-actions" data-role="pending-row" hidden>
+        <button type="button" class="ctl-mini-btn" data-role="finish">${finish}</button>
+        <button type="button" class="ctl-mini-btn" data-role="undo-point">${tr("Undo point")}</button>
+        <button type="button" class="ctl-mini-btn" data-role="cancel-pending">${tr("Cancel")}</button>
+      </div>`;
+
+/** Wires that row: shown while `kind` is being made; `finish` needs `need` points. Returns its redraw function. */
+export function wirePendingRow(section, st, { kind, need, finish }) {
+  const $ = (role) => section.querySelector(`[data-role="${role}"]`);
+  $("finish").addEventListener("click", finish);
+  $("undo-point").addEventListener("click", () => st.undoPending());
+  $("cancel-pending").addEventListener("click", () => st.setPending(null));
+  return () => {
+    $("pending-row").hidden = !(st.pendingPts.length && st.measureKind === kind);
+    $("finish").disabled = st.pendingPts.length < need;
+  };
+}
+
+/** A file name for a CSV of the volume. */
+export const csvName = (views, what) => `${(views.dataset?.title || "volume").replace(/[^\w.-]+/g, "_")}_${what}.csv`;
+
+/** The unit lengths are given in, as the panels say it. */
+export const unitText = (st) => (st.unit ? st.unit : tr("micrometres (the voxel spacing is taken to be in micrometres)"));
+
+/**
+ * The lists of the Measure panel, drawn into `root`: Measurements, Notes, and the footer (3D points, Clear all).
+ * @param {HTMLElement} root
+ * @param {{views: import("./slice-views.js").SliceViews}} o
+ * @returns {() => void} unmount
+ */
+export function mountMeasureLists(root, { views }) {
   ensureMeasureStyles();
   const st = views.state;
   const section = document.createElement("div");
   section.className = "measure-lists";
   const count = (role) => `<span class="mr-count" data-role="${role}">0</span>`;
-  section.innerHTML = `
-      <div class="measure-actions" data-role="pending-row" hidden>
-        <button type="button" class="ctl-mini-btn" data-role="finish">${tr("Finish")}</button>
-        <button type="button" class="ctl-mini-btn" data-role="undo-point">${tr("Undo point")}</button>
-        <button type="button" class="ctl-mini-btn" data-role="cancel-pending">${tr("Cancel")}</button>
-      </div>
+  section.innerHTML = `${pendingRowHtml(tr("Finish path"))}
       <section class="mr-section">
         <div class="mr-head"><span class="mr-title">${tr("Measurements")}</span>${count("count-measures")}
-          <span class="mr-head-actions" title="${canSaveRegions ? tr("The measurements and notes as CSV, with the column names of the regions' CSV") : tr("The measurements, slice regions and notes as CSV, with the column names of the regions' CSV")}">
+          <span class="mr-head-actions" title="${tr("The measurements and notes as CSV, with the column names of the regions' CSV")}">
             <button type="button" class="ctl-mini-btn" data-role="measure-copy">${tr("Copy CSV")}</button>
             <button type="button" class="ctl-mini-btn" data-role="measure-csv">${tr("Download CSV")}</button></span></div>
         <div class="measure-list" data-role="measure-list"></div>
-      </section>
-      <section class="mr-section" data-role="regions-slot"></section>
-      <section class="mr-section" data-role="sec-rois">
-        <div class="mr-head" title="${canSaveRegions ? tr("Slice regions that came with a link or saved view: kept in this viewer only until they are saved") : tr("Regions drawn on one slice (with a thickness in slices), kept in this viewer: with the link and saved views")}">
-          <span class="mr-title">${canSaveRegions ? tr("Slice regions from the link") : tr("Slice regions")}</span>${count("count-rois")}
-          ${canSaveRegions ? `<span class="mr-head-actions"><button type="button" class="ctl-mini-btn" data-role="roi-save-btn" title="${tr("Save them with the volume as regions: shared, with their statistics. One saved before is not saved twice")}">${tr("Save as regions")}</button></span>` : ""}</div>
-        <div class="measure-list" data-role="roi-list"></div>
       </section>
       <section class="mr-section">
         <div class="mr-head"><span class="mr-title">${tr("Notes")}</span>${count("count-notes")}
@@ -141,7 +157,7 @@ export function mountMeasureLists(root, { views, canSaveRegions = false, importR
             <option value="surface">${tr("On the volume (approximate)")}</option>
             <option value="planes">${tr("On the slice planes (exact)")}</option>
           </select>
-          <button type="button" class="ctl-mini-btn danger" data-role="measure-clear" title="${canSaveRegions ? tr("Delete every measurement and note of this viewer (the saved regions stay)") : tr("Delete every measurement, slice region and note of this viewer (the saved regions stay)")}">${tr("Clear all")}</button>
+          <button type="button" class="ctl-mini-btn danger" data-role="measure-clear" title="${tr("Delete every measurement and note of this viewer (the regions stay)")}">${tr("Clear all")}</button>
         </label>
         <div class="measure-status" data-role="measure-status"></div>
       </section>`;
@@ -151,17 +167,8 @@ export function mountMeasureLists(root, { views, canSaveRegions = false, importR
   const unit = () => st.unit ?? "micrometer";
   const iso = { x: 1, y: 1, z: 1 };
 
-  // A list is drawn again when its data changes, but not while a field in it is being typed in (the field would lose the
-  // focus): it is drawn when the field is left.
-  const lists = new Map();
-  function paint(role, draw, { force = false } = {}) {
-    const box = $(role);
-    const typing = box.contains(document.activeElement) && document.activeElement.tagName === "INPUT";
-    if (typing && !force) { lists.set(role, draw); return; }
-    lists.delete(role);
-    draw(box);
-  }
-  section.addEventListener("focusout", () => setTimeout(() => { for (const [role, draw] of [...lists]) paint(role, draw); }, 0));
+  const paint = listPainter(section);
+  const drawPending = wirePendingRow(section, st, { kind: "path", need: 2, finish: () => st.finishPath() });
 
   function drawMeasures(box) {
     const rows = st.measures.map((m) => {
@@ -179,32 +186,6 @@ export function mountMeasureLists(root, { views, canSaveRegions = false, importR
     box.innerHTML = rows.join("") || `<div class="measure-empty">${tr("None yet.")}</div>`;
   }
 
-  function statsBlock(r) {
-    const e = st.roiStats.get(r.id);
-    if (!e) return `<div class="roi-msg">${tr("Measuring…")}</div>`;
-    if (e.busy) return `<div class="roi-msg">${tr("Measuring… {done} of {total} slices", { done: e.done ?? 0, total: e.total ?? r.thickness })}</div>`;
-    if (e.error) return `<div class="roi-msg err">${esc(e.error)}</div>`;
-    // (the catalogue's table, as the Regions panel's: count, size, values, then the shape's outline)
-    const s = sliceRegionStats(e.stats, unit());
-    return statsTable(s, { unit: unit(), notes: s.notes });
-  }
-
-  function drawRois(box) {
-    const rows = st.rois.map((r) => {
-      const e = st.roiStats.get(r.id)?.stats;
-      const head = e ? statsSummary(sliceRegionStats(e), unit()) : "…";   // (as a region's: mean · size)
-      return `<div class="measure-row roi ${r.id === st.roiSel ? "sel" : ""}${hiddenClass(r)}" data-id="${r.id}">
-        ${eyeButton(r, "region")}<span class="measure-mark" aria-hidden="true">▭</span>
-        <button type="button" class="measure-main" data-act="select"><span class="measure-name">${esc(r.name)}</span><span class="measure-sub">${tr("{toUpperCase} slice {x}{x2} · {head}", { toUpperCase: r.plane.toUpperCase(), x: roiIndex(r) + 1, x2: r.thickness > 1 ? ` ± ${Math.floor(r.thickness / 2)}` : "", head: esc(head) })}</span></button>
-        <button type="button" data-act="goto" title="${tr("Go to this slice")}">⌖</button>
-        <button type="button" data-act="redo" title="${tr("Measure again")}">↻</button>
-        <button type="button" data-act="del" title="${tr("Delete this region")}">✕</button>
-        <label class="roi-depth" title="${tr("How many slices the region reaches through, centred on its own (1: just this slice)")}">${tr("Thickness")} <input type="number" min="1" max="${MAX_ROI_DEPTH}" step="1" value="${r.thickness}" data-act="thickness"> ${tr("slices")}</label>
-        ${statsBlock(r)}</div>`;
-    });
-    box.innerHTML = rows.join("") || `<div class="measure-empty">${tr("None yet. Choose Rectangle, Ellipse or Polygon and draw in a slice pane.")}</div>`;
-  }
-
   function drawNotes(box) {
     const rows = st.notes.map((n) => `<div class="measure-row note ${n.id === st.noteSel ? "sel" : ""}${hiddenClass(n)}" data-id="${n.id}">
         ${eyeButton(n, "note")}<span class="measure-mark" aria-hidden="true">✎</span>
@@ -215,29 +196,19 @@ export function mountMeasureLists(root, { views, canSaveRegions = false, importR
   }
 
   function renderTop() {
-    const kind = st.measureKind;
     $("notes-show").checked = st.showNotes;
     $("pick3d").value = st.measure3dMode;
-    const pendingRow = $("pending-row");
-    const making = st.pendingPts.length > 0 && (kind === "path" || kind === "polygon");
-    pendingRow.hidden = !making;
-    const need = kind === "path" ? 2 : 3;
-    $("finish").disabled = st.pendingPts.length < need;
-    $("finish").textContent = kind === "polygon" ? tr("Close polygon") : tr("Finish path");
-    $("measure-clear").disabled = !(st.measures.length || st.rois.length || st.notes.length);
-    $("measure-copy").disabled = $("measure-csv").disabled = $("measure-clear").disabled;
-    if (canSaveRegions) $("sec-rois").hidden = !st.rois.length;   // (only those a link brought, until they are saved)
+    drawPending();
+    const none = !(st.measures.length || st.notes.length);
+    for (const role of ["measure-clear", "measure-copy", "measure-csv"]) $(role).disabled = none;
     $("count-measures").textContent = String(st.measures.length);
-    $("count-rois").textContent = String(st.rois.length);
     $("count-notes").textContent = String(st.notes.length);
-    const tail = st.measures.length >= MAX_MEASURES ? tr(" Limit of {MAX_MEASURES} measurements reached.", { MAX_MEASURES }) : st.rois.length >= MAX_ROIS ? tr(" Limit of {MAX_ROIS} slice regions reached.", { MAX_ROIS }) : st.notes.length >= MAX_NOTES ? tr(" Limit of {MAX_NOTES} notes reached.", { MAX_NOTES }) : "";
-    const units = tr("Lengths in {x}. Region statistics are of the stored voxel values.", { x: unit() === "micrometer" && !st.unit ? tr("micrometres (the voxel spacing is taken to be in micrometres)") : unit() });
-    $("measure-status").textContent = `${views.measure3d?.status ? views.measure3d.status + ". " : ""}${units}${tail}`;
+    const tail = st.measures.length >= MAX_MEASURES ? tr(" Limit of {MAX_MEASURES} measurements reached.", { MAX_MEASURES }) : st.notes.length >= MAX_NOTES ? tr(" Limit of {MAX_NOTES} notes reached.", { MAX_NOTES }) : "";
+    $("measure-status").textContent = `${views.measure3d?.status ? views.measure3d.status + ". " : ""}${tr("Lengths in {x}.", { x: unitText(st) })}${tail}`;
   }
   const renderMeasures = () => { renderTop(); paint("measure-list", drawMeasures); };
-  const renderRois = () => { renderTop(); paint("roi-list", drawRois); };
   const renderNotes = (force = false) => { renderTop(); paint("note-list", drawNotes, { force }); };
-  const renderAll = () => { renderTop(); paint("measure-list", drawMeasures); paint("roi-list", drawRois); paint("note-list", drawNotes); };
+  const renderAll = () => { renderMeasures(); paint("note-list", drawNotes); };
   renderAll();
 
   function rowOf(e, role) {
@@ -245,12 +216,7 @@ export function mountMeasureLists(root, { views, canSaveRegions = false, importR
     return row && $(role).contains(row) ? row : null;
   }
 
-  $("roi-save-btn")?.addEventListener("click", () => importRois?.(st.rois.map((r) => ({ ...r }))));
   $("notes-show").addEventListener("change", (e) => st.setShowNotes(e.target.checked));
-  $("finish").addEventListener("click", () => { if (st.measureKind === "path") st.finishPath(); else st.finishPolygon(); });
-  $("undo-point").addEventListener("click", () => st.undoPending());
-  $("cancel-pending").addEventListener("click", () => st.setPending(null));
-
   $("measure-list").addEventListener("click", (e) => {
     const row = rowOf(e, "measure-list");
     const btn = e.target.closest("button");
@@ -262,29 +228,6 @@ export function mountMeasureLists(root, { views, canSaveRegions = false, importR
     else if (btn.dataset.act === "vis") st.setMeasureHidden(id, !m.hidden);
     else if (btn.dataset.act === "goto") { const p = pointsOf(m)[m.kind === "angle" ? 1 : 0]; st.setCursor({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }, "measure"); st.selectMeasure(id); }
     else st.selectMeasure(id);
-  });
-
-  $("roi-list").addEventListener("click", (e) => {
-    const row = rowOf(e, "roi-list");
-    const btn = e.target.closest("button");
-    if (!row || !btn) return;
-    const id = Number(row.dataset.id);
-    const r = st.rois.find((q) => q.id === id);
-    if (!r) return;
-    if (btn.dataset.act === "del") st.removeRoi(id);
-    else if (btn.dataset.act === "vis") st.setRoiHidden(id, !r.hidden);
-    else if (btn.dataset.act === "redo") { st.roiStats.delete(id); views.scheduleRoi(id, 0); renderRois(); }
-    else if (btn.dataset.act === "goto") {
-      const c = r.pts[0];
-      st.setCursor({ x: Math.floor(c.x), y: Math.floor(c.y), z: Math.floor(c.z) }, "measure");
-      st.selectRoi(id);
-    } else st.selectRoi(id);
-  });
-  $("roi-list").addEventListener("change", (e) => {
-    const row = rowOf(e, "roi-list");
-    if (!row || e.target.dataset.act !== "thickness") return;
-    st.setRoiThickness(Number(row.dataset.id), e.target.value);
-    renderRois();
   });
 
   $("note-list").addEventListener("click", (e) => {
@@ -319,7 +262,6 @@ export function mountMeasureLists(root, { views, canSaveRegions = false, importR
   const csvText = () => {
     const parts = [];
     if (st.measures.length) parts.push(measuresCsv(st.measures, st.spacing, unit()));
-    if (st.rois.length) parts.push(roiCsv(st.rois, (id) => st.roiStats.get(id)?.stats, unit()));
     if (st.notes.length) parts.push(notesCsv(st.notes));
     return parts.join("\n\n");
   };
@@ -329,12 +271,7 @@ export function mountMeasureLists(root, { views, canSaveRegions = false, importR
     try { await navigator.clipboard.writeText(csv); btn.textContent = tr("Copied!"); } catch (_) { window.prompt(tr("Copy the measurements"), csv); btn.textContent = tr("Copy CSV"); }
     setTimeout(() => { btn.textContent = tr("Copy CSV"); }, 1500);
   });
-  $("measure-csv").addEventListener("click", () => {
-    const url = URL.createObjectURL(new Blob([csvText()], { type: "text/csv" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: `${(views.dataset?.title || "volume").replace(/[^\w.-]+/g, "_")}_measurements.csv` });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  });
+  $("measure-csv").addEventListener("click", () => downloadBlob(new Blob([csvText()], { type: "text/csv" }), csvName(views, "measurements")));
 
   const offs = [
     st.on("measure", renderMeasures),
@@ -342,12 +279,11 @@ export function mountMeasureLists(root, { views, canSaveRegions = false, importR
     st.on("measurekind", renderAll),
     st.on("measure3d", renderTop),
     st.on("measure3d-status", renderTop),
-    st.on("roi", renderRois),
     st.on("notes", (e) => {
       if (e.kind === "text") return; // typed here: the field already shows it
       renderNotes(e.kind === "added");
       if (e.kind === "added" || e.kind === "edit") $("note-list").querySelector(`.measure-row[data-id="${st.noteEdit}"] input`)?.focus();
     }),
   ];
-  return { unmount: () => { offs.forEach((off) => off()); section.remove(); }, regionsSlot: $("regions-slot") };
+  return () => { offs.forEach((off) => off()); section.remove(); };
 }
