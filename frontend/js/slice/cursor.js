@@ -7,7 +7,7 @@ import {
 } from "./geometry.js";
 import { MAX_MEASURES, decodeMeasures, encodeMeasures, roundPoint } from "./measure.js";
 import { KINDS, MAX_PATH_POINTS, POINTS_NEEDED, endIndex, makeMeasure } from "./measure-kinds.js";
-import { MAX_ROIS, MAX_ROI_DEPTH, MAX_ROI_POINTS, decodeRois, encodeRois, makeRoi, movedPoints } from "./roi.js";
+import { MAX_ROIS, MAX_ROI_POINTS, decodeRois, encodeRois, makeRoi, movedPoints } from "./roi.js";
 import { MAX_NOTES, cleanNoteText, decodeNotes, encodeNotes } from "./notes.js";
 
 /** What the ruler tool can do: measure a distance, an angle or a path; draw a slice region (on one slice); pin a note. */
@@ -682,7 +682,7 @@ export class SliceState {
   /** How many slices a slice region reaches through (its thickness; 1 = its own slice), centred on it. */
   setRoiThickness(id, thickness) {
     const r = this.rois.find((q) => q.id === id);
-    const d = Math.min(MAX_ROI_DEPTH, Math.max(1, Math.round(Number(thickness)) || 1));
+    const d = Number.isFinite(Number(thickness)) ? Math.max(1, Math.round(Number(thickness))) : 1;
     if (!r || d === r.thickness) return;
     r.thickness = d;
     this.roiStats.delete(id);

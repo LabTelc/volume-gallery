@@ -1127,8 +1127,9 @@ export const api = {
         });
     },
     // Pores (Tools > Pores): an analysis is a region of kind "pores" (listRegions, deleteRegion, ...). startPores resolves with
-    // it, queued; getPores with {region_id, summary, histogram, profile}; poreRows with a page of the table {total, offset,
-    // rows: [{id, voxels, volume, diameter, center, mean, axes, edge}]}; poresCsv with {url} of the whole table.
+    // it, queued; getPores with {region_id, summary, histogram, profile, thickness, spatial}; poreRows with a page of the table
+    // {total, offset, rows: [{id, voxels, volume, diameter, center, mean, axes, edge, ...}]}, with `table` "throats" of the pore
+    // network's {id, a, b, area, inscribed, length, center}; poresCsv with {url} of a whole table; poresMethods with {porespy}.
     startPores(volumeId, body) {
         return request(`/api/volumes/${volumeId}/pores`, {
             method: "POST",
@@ -1139,11 +1140,14 @@ export const api = {
     getPores(volumeId, regionId) {
         return request(`/api/volumes/${volumeId}/pores/${regionId}`);
     },
-    poreRows(volumeId, regionId, {sort = "id", descending = false, offset = 0, limit = 50} = {}) {
-        return request(`/api/volumes/${volumeId}/pores/${regionId}/rows?sort=${sort}&descending=${descending}&offset=${offset}&limit=${limit}`);
+    poresMethods(volumeId) {
+        return request(`/api/volumes/${volumeId}/pores/methods`);
     },
-    poresCsv(volumeId, regionId) {
-        return request(`/api/volumes/${volumeId}/pores/${regionId}/csv`, {method: "POST"});
+    poreRows(volumeId, regionId, {table = "pores", sort = "id", descending = false, offset = 0, limit = 50} = {}) {
+        return request(`/api/volumes/${volumeId}/pores/${regionId}/${table === "throats" ? "throats" : "rows"}?sort=${sort}&descending=${descending}&offset=${offset}&limit=${limit}`);
+    },
+    poresCsv(volumeId, regionId, table = "pores") {
+        return request(`/api/volumes/${volumeId}/pores/${regionId}/csv?table=${table}`, {method: "POST"});
     },
     // Where the regions' label images are (OME-Zarr, for the 3D view): {labels: a URL with a token in it, expires_in_minutes}.
     regionFiles(volumeId) {

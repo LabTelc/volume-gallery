@@ -27,6 +27,7 @@ docker compose up -d --build
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+pip install -r requirements-pores.txt   # optional: splitting pores, pore networks, local thickness (PoreSpy)
 export VG_DATA_DIR=../data
 export VG_SECRET_KEY=$(python -c "import secrets; print(secrets.token_hex(32))")
 export VG_ADMIN_PASSWORD='pick-a-password'  # only used to create the first admin

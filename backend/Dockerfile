@@ -182,8 +182,12 @@ RUN rm -rf /tmp/vendor_downloads
 
 WORKDIR /app
 
-COPY backend/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY backend/requirements.txt backend/requirements-pores.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -r requirements-pores.txt
+# PoreSpy (requirements-pores.txt) compiles code with Numba and keeps it: the containers run as a user without a home
+# directory, and without a folder to write to the import fails.
+ENV NUMBA_CACHE_DIR=/tmp/numba-cache \
+    MPLCONFIGDIR=/tmp/matplotlib
 
 COPY backend/app ./app
 # The bundled pages and scripts (the vendor directories above are not part of it: the Potree and 3DHOP

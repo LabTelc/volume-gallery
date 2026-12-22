@@ -36,7 +36,6 @@ export const KIND_LABELS = { box: tr("Box"), ellipsoid: tr("Ellipsoid"), cylinde
 export const kindLabel = (r) => (r.kind === "grown" ? (r.spec?.mode === "3d" ? tr("Grown in 3D") : tr("Grown on slice")) : KIND_LABELS[r.kind] ?? r.kind);
 /** The tools of the panel: what a drag in a pane makes. */
 export const DRAW_TOOLS = { box: "box", sphere: "ellipsoid", cylinder: "cylinder", rectangle: "rectangle", ellipse: "ellipse" };   // (polygon: click by click)
-export const MAX_THICKNESS = 201;
 export const MAX_POLYGON_POINTS = 32;
 export const AXES = ["x", "y", "z"];
 export const MIN_HALF = 0.5;
@@ -62,7 +61,7 @@ export function sliceBounds(spec) {
   return [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
 }
 
-/** As the server stores it: points to 1/100 of a voxel, a whole slice, 1..MAX_THICKNESS slices (a rectangle and an ellipse
+/** As the server stores it: points to 1/100 of a voxel, a whole slice, one slice or more (a rectangle and an ellipse
  * keep their two corners as lowest and highest). */
 export function cleanSlice(spec, kind) {
   let pts = spec.points.map(([u, v]) => [r2(u), r2(v)]);
@@ -70,7 +69,7 @@ export function cleanSlice(spec, kind) {
     const [u0, u1, v0, v1] = sliceBounds({ points: pts });
     pts = [[u0, v0], [u1, v1]];
   }
-  return { plane: spec.plane, index: Math.floor(spec.index), thickness: Math.min(MAX_THICKNESS, Math.max(1, Math.round(spec.thickness || 1))), points: pts };
+  return { plane: spec.plane, index: Math.floor(spec.index), thickness: Math.max(1, Math.round(spec.thickness || 1)), points: pts };
 }
 
 /** The outline of a slice region in its plane: [[u, v], ...] (an ellipse as `segments` points). */
@@ -168,8 +167,7 @@ function sliceWithFace(spec, kind, a, side, value) {
   if (a === k.n) {   // the thickness: one end moves, the other stays
     let [n0, n1] = sliceRange(spec);
     if (side < 0) n0 = Math.min(Math.round(value), n1 - 1); else n1 = Math.max(Math.round(value), n0 + 1);
-    const thickness = Math.min(MAX_THICKNESS, n1 - n0);
-    if (side < 0) n0 = n1 - thickness;
+    const thickness = n1 - n0;
     return cleanSlice({ ...spec, index: n0 + Math.floor((thickness - 1) / 2), thickness }, kind);
   }
   // in the plane: the region stretched between the other side and the new one (a polygon's corners with it)

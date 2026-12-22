@@ -1,4 +1,5 @@
 -r requirements.txt
+-r requirements-pores.txt
 
 # Test runner. httpx is what FastAPI's TestClient talks through.
 pytest>=9.2.0,<10

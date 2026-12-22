@@ -580,13 +580,19 @@ class RegionShape(BaseModel):
     label: Optional[int] = None                               # imported: the value of its voxels in the file
     source: Optional[str] = None                              # imported: the file's name
     index: Optional[float] = None                             # slice regions: the slice (level 0, along the plane's normal)
-    thickness: Optional[int] = Field(default=None, ge=1, le=201)   # slice regions: how many slices, centred on `index`
+    thickness: Optional[int] = Field(default=None, ge=1)   # slice regions: how many slices, centred on `index`
     points: Optional[List[List[float]]] = Field(default=None, max_length=64)   # slice regions: [u, v] each
     sigma: Optional[float] = None                             # pores: the smoothing before the threshold (voxels of `level`)
     min_voxels: Optional[int] = None                          # pores: smaller voids are not counted
     edge: Optional[Literal["drop", "keep"]] = None            # pores: voids that reach the edge of what is analysed
     region_id: Optional[int] = None                           # pores: only inside this region (its name as it was then)
     region_name: Optional[str] = None
+    split: Optional[bool] = None                              # pores: what else was asked for (PoresWrite)
+    split_radius: Optional[int] = None
+    shape: Optional[bool] = None
+    network: Optional[bool] = None
+    thickness_map: Optional[bool] = None
+    spatial: Optional[bool] = None
     pores: Optional[int] = None                               # pores: how many were found
     porosity: Optional[float] = None                          # pores: 0..1
 
@@ -696,6 +702,43 @@ class PoresWrite(BaseModel):
     connectivity: Literal[6, 26] = 26
     edge: Literal["drop", "keep"] = "drop"
     region_id: Optional[int] = None
+    split: bool = False               # cut the voids where they are narrow (SNOW): a pore is then a part of a void
+    split_radius: int = 4             # ... with centres at least so many voxels apart (2..12)
+    shape: bool = False               # surface and sphericity of each pore
+    network: bool = False             # the throats between the split pores
+    thickness_map: bool = False       # the local thickness (the largest sphere inside the void at each place)
+    spatial: bool = False             # the two-point correlation and the porosity by the size of the sample
+
+
+class PoresMethods(BaseModel):
+    """What this server can do beyond finding the pores."""
+    porespy: bool                     # split, network, thickness_map and spatial
+
+
+class PoresThickness(BaseModel):
+    diameter: List[float]
+    volume: List[float]               # the void volume of each
+
+
+class PoresCorrelation(BaseModel):
+    distance: List[float]
+    probability: List[float]
+
+
+class PoresRev(BaseModel):
+    size: List[float]                 # the side of the cubes
+    mean: List[float]                 # their porosity: the mean, and where the middle 90 % of them are
+    low: List[float]
+    high: List[float]
+
+
+class PoresSpatial(BaseModel):
+    """Measured in the largest box without the air around the sample; long scans are thinned out (`voxel_size`)."""
+    box: List[int]                    # voxels of `voxel_size`, x y z
+    voxel_size: float
+    porosity: float
+    correlation: PoresCorrelation
+    rev: PoresRev
 
 
 class PoresSummary(BaseModel):
@@ -713,6 +756,13 @@ class PoresSummary(BaseModel):
     diameter_min: Optional[float] = None      # equivalent diameters: of the sphere of the same volume
     diameter_median: Optional[float] = None
     diameter_max: Optional[float] = None
+    voids: Optional[int] = None               # split: how many voids the pores were cut from
+    surface: Optional[float] = None
+    sphericity_median: Optional[float] = None
+    throats: Optional[int] = None
+    throats_mean: Optional[float] = None      # per pore
+    throat_median: Optional[float] = None     # the diameter of the largest sphere that passes
+    thickness_mean: Optional[float] = None
     voxel_size: List[float]
     unit: Optional[str] = None
 
@@ -733,6 +783,8 @@ class PoresRead(BaseModel):
     summary: PoresSummary
     histogram: PoresHistogram
     profile: PoresProfile
+    thickness: Optional[PoresThickness] = None
+    spatial: Optional[PoresSpatial] = None
 
 
 class PoreRow(BaseModel):
@@ -744,12 +796,34 @@ class PoreRow(BaseModel):
     mean: float
     axes: List[float]                 # of the ellipsoid with the same second moments, longest first
     edge: bool
+    void: Optional[int] = None        # split: the void it is a part of
+    area: Optional[float] = None
+    sphericity: Optional[float] = None
+    inscribed: Optional[float] = None         # the diameter of the largest sphere inside
+    thickness: Optional[float] = None         # the mean local thickness
+    throats: Optional[int] = None
 
 
 class PoreRows(BaseModel):
     total: int
     offset: int
     rows: List[PoreRow]
+
+
+class ThroatRow(BaseModel):
+    id: int
+    a: int                            # the two pores it joins
+    b: int
+    area: float
+    inscribed: float
+    length: float                     # between the pores' centroids
+    center: List[float]               # in voxel coordinates of level 0
+
+
+class ThroatRows(BaseModel):
+    total: int
+    offset: int
+    rows: List[ThroatRow]
 
 
 class RegionMask(BaseModel):

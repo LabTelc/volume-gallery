@@ -68,6 +68,8 @@ datas = [
 ]
 binaries = []
 excludes = ["tkinter", "pytest", "IPython", "matplotlib"]
+# The server's pore tools (backend/requirements-pores.txt), should they be installed where this is built
+excludes += ["porespy", "numba", "llvmlite", "vtk", "vtkmodules", "pyvista", "pandas", "edt", "cc3d"]
 if FULL:
     datas.append((str(BUILD / "tools"), "tools"))
     # pymeshlab carries its own Qt and MeshLab plugins, loaded at run time: take the whole package.

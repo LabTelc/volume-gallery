@@ -1586,10 +1586,16 @@ a.child-row:hover { background: var(--row-hover); }
 .pores-grid { stroke: var(--line); stroke-width: 1; }
 .pores-bar { fill: var(--accent); }
 .pores-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.pores-band { fill: var(--accent); opacity: 0.18; }
+.pores-level { stroke: var(--text-dim); stroke-width: 1; stroke-dasharray: 4 3; }
+.pores-more { margin: 4px 0; }
+.pores-more > summary { cursor: pointer; font-size: 12px; color: var(--text); }
 .pores-hit circle { fill: var(--accent); stroke: var(--panel); stroke-width: 2; opacity: 0; }
 .pores-hit:hover circle { opacity: 1; }
 .pores-hit:hover .pores-bar { opacity: 0.75; }
 .pores-hit[data-z] { cursor: pointer; }
+.pores-tabs { display: flex; gap: 4px; }
+.pores-tabs .ctl-mini-btn[aria-pressed="true"] { color: var(--text); border-color: var(--accent); }
 .pores-scroll { max-height: 32vh; overflow: auto; }
 .pores-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .pores-table th { position: sticky; top: 0; background: var(--panel); text-align: right; padding: 0; }

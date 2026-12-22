@@ -33,7 +33,7 @@ The pores of an analysis (kind "pores", routers/pores.py) are one region of this
 not counted by the limit; only their name, colour, description and visibility change here.
 
 A region grown through the volume (spec "mode": "3d") is grown by a "region_grow" task (the Queue page; the limits on
-readers' tasks apply) at the level in its spec (at most VG_REGION_GROW_VOXELS voxels); its mask is kept beside the volume's
+readers' tasks apply) at the level in its spec (at most VG_REGION_GROW_VOXELS voxels, when that is set); its mask is kept beside the volume's
 files (helpers/region_grow.py) and GET .../mask?plane=xy&index=k gives its slices. A new range grows it again.
 """
 import json
@@ -108,7 +108,7 @@ def _clean_shape(volume: Volume, kind: str, spec: RegionShape) -> Tuple[str, Opt
         stats = None
         if region_stats.is_3d(kind, clean):
             w, h, d = region_stats.level_dims(meta, clean["level"])
-            if w * h * d > settings.REGION_GROW_VOXELS:
+            if settings.REGION_GROW_VOXELS and w * h * d > settings.REGION_GROW_VOXELS:
                 raise ValueError(f"Level {clean['level']} has {w * h * d:,} voxels, more than the {settings.REGION_GROW_VOXELS:,} a region "
                                  "may be grown in: choose a coarser level")
         elif kind == region_stats.GROWN:
@@ -583,7 +583,7 @@ def region_label_file(volume_id: int, token: str, region_id: int, version: str, 
 
 
 def _export_limit(voxels: int) -> None:
-    if voxels > settings.REGION_GROW_VOXELS:
+    if settings.REGION_GROW_VOXELS and voxels > settings.REGION_GROW_VOXELS:
         raise HTTPException(status_code=413, detail=f"The file would hold {voxels:,} voxels, more than the "
                             f"{settings.REGION_GROW_VOXELS:,} of one export: choose a coarser level")
 
@@ -749,7 +749,7 @@ IMPORT_CHUNK = 4 * 1024 * 1024
 
 def import_max_bytes() -> int:
     """The largest label file taken: the voxels one import may have, at 4 bytes each, and its header."""
-    return settings.REGION_GROW_VOXELS * 4 + 64 * 1024 * 1024
+    return settings.REGION_IMPORT_VOXELS * 4 + 64 * 1024 * 1024
 
 
 @router.post("/import", response_model=TaskRead)

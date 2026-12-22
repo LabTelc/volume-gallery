@@ -22,7 +22,7 @@ import math
 import re
 from typing import List, Optional, Tuple
 
-from .region_stats import (AXES, MAX_POLYGON_POINTS, MAX_THICKNESS, PLANES, SHAPE_KINDS, SLICE_KINDS, clean_rotation)
+from .region_stats import (AXES, MAX_POLYGON_POINTS, PLANES, SHAPE_KINDS, SLICE_KINDS, clean_rotation)
 from .tiff_export import _UNIT_CM, level_spacing
 
 FORMAT = "volume-gallery-object"
@@ -90,8 +90,8 @@ def _factors(doc: dict, meta: dict) -> Tuple[List[float], bool]:
     return [ratio / s if s > 0 else 1.0 for s in here], False
 
 
-def _spec(obj: dict, k: List[float]) -> Tuple[dict, bool]:
-    """(the shape as stored, whether its thickness was cut to the most a slice region may have)."""
+def _spec(obj: dict, k: List[float]) -> dict:
+    """The shape as stored."""
     kind = obj["kind"]
     if kind in SHAPE_KINDS:
         at = _numbers(obj.get("position"), 3, "Its position")
@@ -106,7 +106,7 @@ def _spec(obj: dict, k: List[float]) -> Tuple[dict, bool]:
             spec["axis"] = obj.get("axis") or "z"
             if spec["axis"] not in AXES:
                 raise ValueError("The axis of a cylinder is x, y or z")
-        return spec, False
+        return spec
     plane = obj.get("plane")
     if not isinstance(plane, str) or plane not in PLANES:
         raise ValueError("Its plane must be xy, xz or yz")
@@ -125,10 +125,9 @@ def _spec(obj: dict, k: List[float]) -> Tuple[dict, bool]:
         if max(p[a] for p in pts) - min(p[a] for p in pts) < 0.01:
             top = max(range(len(pts)), key=lambda i: points[i][a])
             pts[top][a] = round(pts[top][a] + 0.01, 2)
-    want = max(1, round(thick))
-    t = min(MAX_THICKNESS, want)
+    t = max(1, round(thick))
     first = math.floor(middle - t / 2 + 0.5 + 1e-6)          # (whole slices: the nearest)
-    return {"plane": plane, "index": first + (t - 1) // 2, "thickness": t, "points": pts}, want > t
+    return {"plane": plane, "index": first + (t - 1) // 2, "thickness": t, "points": pts}
 
 
 def read_objects(data: bytes, meta: dict) -> Tuple[List[dict], List[str]]:
@@ -154,11 +153,9 @@ def read_objects(data: bytes, meta: dict) -> Tuple[List[dict], List[str]]:
             raise ValueError(f"Object {i} of the file is of an unknown kind")
         name = " ".join(_text(obj.get("name"), 120).split()) or f"Object {i}"
         try:
-            spec, cut = _spec(obj, k)
+            spec = _spec(obj, k)
         except ValueError as exc:
             raise ValueError(f"Object {i} ({name}): {exc}")
-        if cut:
-            notes.append(f"{name}: its thickness was cut to {MAX_THICKNESS} slices, the most a slice region may have")
         color: Optional[str] = obj.get("color")
         out.append({"kind": obj["kind"], "spec": spec, "name": name, "description": _text(obj.get("description"), 4000),
                     "color": color.lower() if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color) else None})

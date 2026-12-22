@@ -1301,11 +1301,14 @@ class TestSliceRegions:
         from app.helpers import region_voxels as rv
         spec = rs.clean_spec("rectangle", {"plane": "xy", "index": 1, "thickness": 7, "points": [[0, 0], [5, 5]]}, (W, H, D))
         assert rv.voxels_of(src_dir, "rectangle", spec).box(0)[4:] == (0, 5)     # (slices -2..4: 0..4 are there)
+        for index in (0, 1, D - 1):                                              # (as thick as one likes: the whole volume)
+            spec = rs.clean_spec("rectangle", {"plane": "xy", "index": index, "thickness": 10 ** 12, "points": [[0, 0], [5, 5]]}, (W, H, D))
+            assert rv.voxels_of(src_dir, "rectangle", spec).box(0)[4:] == (0, D)
         for kind, bad, msg in [
             ("polygon", {"plane": "xy", "index": 1, "points": [[0, 0], [5, 5]]}, "3 to"),
             ("rectangle", {"plane": "xy", "index": 1, "points": [[0, 0], [5, 5], [6, 6]]}, "two opposite corners"),
             ("rectangle", {"plane": "xy", "index": D, "points": [[0, 0], [5, 5]]}, "slice is outside"),
-            ("ellipse", {"plane": "xy", "index": 1, "thickness": 500, "points": [[0, 0], [5, 5]]}, "thickness"),
+            ("ellipse", {"plane": "xy", "index": 1, "thickness": -3, "points": [[0, 0], [5, 5]]}, "thickness"),
             ("rectangle", {"plane": "xy", "index": 1, "points": [[200, 0], [205, 5]]}, "outside the volume"),
             ("ellipse", {"plane": "ab", "index": 1, "points": [[0, 0], [5, 5]]}, "plane"),
         ]:

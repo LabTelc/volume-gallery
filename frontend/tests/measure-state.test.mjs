@@ -136,7 +136,7 @@ test("regions: limits, moving a corner discards its statistics, the depth is kep
   assert.equal(s.roiStats.has(id), false);
   assert.equal(s.rois[0].pts[1].x, 4.5); // stays on its slice
   s.setRoiThickness(id, 100000);
-  assert.equal(s.rois[0].thickness, 201);
+  assert.equal(s.rois[0].thickness, 100000);
   s.setRoiThickness(id, "abc");
   assert.equal(s.rois[0].thickness, 1);
   for (let i = 0; i < 20; i++) s.addRoi("rect", "xy", [P(0, 0, 0), P(1, 1, 0)]);

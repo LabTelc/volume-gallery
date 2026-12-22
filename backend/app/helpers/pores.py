@@ -20,6 +20,10 @@ The level is streamed in slabs of a few slices, so memory depends on the size of
    (region_grow.seam_pairs, scipy.sparse.csgraph) into voids, which are numbered from the largest (1).
 2. Each slab is labelled again (the same labels); the pores' numbers are written and their voxels measured.
 
+On request (`split`, `shape`, `network`, `thickness_map`, `spatial`; pore_blocks.py, most of it with PoreSpy) more passes follow over
+the label image: they split the voids where they are narrow, so that a pore is a part of a void, and measure more of them. A
+split image is numbered and measured by one more pass over the slabs.
+
 All pores of an analysis are ONE region (kind "pores") whose voxels carry numbers, so a hundred thousand of them are one row, one
 layer in the 3D view and one entry in the list; the limit of regions per volume does not count them. The folder,
 `<volume>/regions/<id>.pores/`:
@@ -27,8 +31,10 @@ layer in the 3D view and one entry in the list; the limit of regions per volume 
     labels<L>.bin, labels<L>.npy   the label image at level L (the analysed level and every coarser one, by nearest voxel):
                                    zlib-compressed chunks of CHUNK (z, y, x) uint32, and the (offset, size) of each; a chunk
                                    without a pore has size 0
-    table.npy                      one row per pore (TABLE_DTYPE); row i is pore i + 1
-    info.json                      the settings, the summary, the size histogram and the porosity along Z
+    table.npy                      one row per pore (TABLE_DTYPE and the EXTRA columns asked for); row i is pore i + 1
+    throats.npy                    `network`: one row per two pores that touch (pore_blocks.THROAT_DTYPE)
+    info.json                      the settings, the summary, the size histogram, the porosity along Z, and what `thickness_map` and
+                                   `spatial` found
 """
 import json
 import math
@@ -41,6 +47,7 @@ from typing import Callable, Dict, Iterator, List, Optional, Tuple
 
 import numpy as np
 
+from . import pore_blocks
 from .region_grow import _join_offsets, seam_pairs
 from .region_stats import PLANES, _result, _scale, level_dims
 from .region_voxels import RegionVoxels
@@ -64,7 +71,14 @@ TABLE_DTYPE = np.dtype([
     ("a", "<f4"), ("b", "<f4"), ("c", "<f4"),       # the axes of the ellipsoid with the same second moments, longest first
     ("edge", "?"),                                  # reaches the edge of what was analysed
 ])
-SORT_KEYS = ("id",) + TABLE_DTYPE.names
+EXTRA = {                       # more columns, by what asks for them
+    "split": [("void", "<i4"), ("inscribed", "<f4")],       # the void it was cut from; the largest sphere inside (diameter)
+    "shape": [("area", "<f4"), ("sphericity", "<f4")],
+    "network": [("throats", "<i4")],                        # how many pores it touches
+    "thickness_map": [("inscribed", "<f4"), ("thickness", "<f4")],     # the mean local thickness
+}
+METHODS = ("split", "shape", "network", "thickness_map", "spatial")
+NEED_PORESPY = ("split", "network", "thickness_map", "spatial")
 
 
 class PoresError(ValueError):
@@ -112,7 +126,35 @@ def clean_spec(spec: dict, meta: dict) -> dict:
            "connectivity": connectivity, "edge": edge}
     if lo is not None:
         out["lo"] = round(lo, 6)
+    out.update({k: True for k in METHODS if spec.get(k)})
+    if out.get("network") and not out.get("split"):
+        raise ValueError("A pore network needs the pores split")
+    if any(out.get(k) for k in NEED_PORESPY):
+        if not pore_blocks.available():
+            raise ValueError("Splitting, networks, local thickness and spatial statistics need PoreSpy, which this server does not have")
+        if not pore_blocks.equal_sides(level_spacing(meta, level)):
+            raise ValueError("Splitting, networks, local thickness and spatial statistics need voxels of equal width, height and depth")
+    if out.get("split"):
+        try:
+            radius = int(spec.get("split_radius") or 4)
+        except (TypeError, ValueError):
+            raise ValueError("The settings of a pore analysis must be numbers")
+        low, high = pore_blocks.SPLIT_RADIUS
+        if not low <= radius <= high:
+            raise ValueError(f"The distance between pore centres is {low} to {high} voxels")
+        out["split_radius"] = radius
     return out
+
+
+def table_dtype(spec: dict) -> np.dtype:
+    """The columns of the table of an analysis."""
+    names, out = set(TABLE_DTYPE.names), list(TABLE_DTYPE.descr)
+    for method, columns in EXTRA.items():
+        for column in columns if spec.get(method) else ():
+            if column[0] not in names:
+                names.add(column[0])
+                out.append(column)
+    return np.dtype(out)
 
 
 # ------------------------------------------------------------------------------------------------ writing labels
@@ -280,6 +322,11 @@ class _Slabs:
             void &= inside
         return raw, inside, void
 
+    def values(self, a: int, b: int) -> np.ndarray:
+        """The stored values of slices a..b of the box."""
+        x0, x1, y0, y1 = self.box[:4]
+        return self.reader.read(a, b)[:, y0 - self.ry[0]:y1 - self.ry[0], x0 - self.rx[0]:x1 - self.rx[0]]
+
     def edge(self, a: int, b: int, inside: Optional[np.ndarray]) -> np.ndarray:
         """The analysed voxels of slices a..b with a side on a voxel that is not analysed (or on the end of the volume)."""
         x0, x1, y0, y1, z0, z1 = self.box
@@ -327,6 +374,24 @@ def _axes(count: np.ndarray, sums: np.ndarray, spacing: Tuple[float, float, floa
         c = (sums[:, k] / count - mean[:, i] * mean[:, j] + (1 / 12 if i == j else 0)) * scale[i] * scale[j]
         cov[:, i, j] = cov[:, j, i] = c
     return 2 * np.sqrt(5 * np.maximum(np.linalg.eigvalsh(cov)[:, ::-1], 0)) if len(count) else np.zeros((0, 3))
+
+
+def _split_pass(slabs: _Slabs, pieces: "PoreStoreLabels", number: np.ndarray, n: int, box, writer: _LabelWriter,
+                tick: Callable[[float], None]) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Writes the split pores with their numbers: (voxels, sums as _measure, whether it reaches the edge) of each of the `n`."""
+    count, sums, edge = np.zeros(n + 1, np.int64), np.zeros((n + 1, 10)), np.zeros(n + 1, bool)
+    x0, x1, y0, y1 = slabs.box[:4]
+    wanted = np.arange(n + 1) > 0
+    parts = [(max(a, box[4]), min(b, box[5])) for a, b in slabs.parts if a < box[5] and b > box[4]]
+    for k, (a, b) in enumerate(parts):
+        numbers = number[pieces.labels(slabs.level, (x0, x1), (y0, y1), (a, b))]
+        count += np.bincount(numbers.ravel(), minlength=n + 1)
+        sums += _measure(numbers, wanted, slabs.values(a, b), a)
+        edge[numbers[slabs.edge(a, b, slabs.inside(a, b))]] = True
+        for i in range(b - a):
+            writer.add(a + i, numbers[i])
+        tick((k + 1) / len(parts))
+    return count[1:], sums[1:], edge[1:]
 
 
 def diameters(voxels: np.ndarray, voxel_volume: float) -> np.ndarray:
@@ -380,11 +445,13 @@ def analyse(
     slabs = _Slabs(vol_dir, meta, spec, within, threads)
     writer: Optional[_LabelWriter] = None
     done = False
-    steps = 2 * len(slabs.parts)
+    split, extra = bool(spec.get("split")), any(spec.get(k) for k in ("split", "shape", "network", "thickness_map"))
+    first = 0.35 if extra else 1.0       # (the share of the work of the first two passes, roughly)
+    last = 0.85 if split else 1.0
 
-    def tick(k: int) -> None:
+    def tick(share: float) -> None:
         if progress:
-            progress(k, steps)
+            progress(int(1000 * share), 1000)
 
     try:
         # 1. the pieces of each slab, and which of them are one void. Node 0 is nothing; the nodes of a slab follow those of
@@ -423,7 +490,7 @@ def analyse(
                 raise PoresError(f"The range breaks into more than {MAX_PIECES:,} pieces: it is mostly noise. Smooth the data more, "
                                  "lower the threshold, or choose a coarser level")
             del raw, inside, void, labels
-            tick(k + 1)
+            tick(first * (k + 1) / (2 * len(slabs.parts)))
 
         count = np.concatenate(counts)
         edge = np.concatenate(edges)
@@ -454,10 +521,17 @@ def analyse(
         p_count, p_sums = v_count[order], np.zeros((len(order), 10))
         shutil.rmtree(out_dir, ignore_errors=True)
         out_dir.mkdir(parents=True)
-        writer = _LabelWriter(out_dir, meta, level, slabs.box)
+        voids_dir = out_dir / "voids" if split else out_dir
+        voids_dir.mkdir(exist_ok=True)
+        writer = _LabelWriter(voids_dir, meta, level, slabs.box)
         acc = Accumulator()
         in_pores, analysed = np.zeros(z1 - z0, dtype=np.int64), np.zeros(z1 - z0, dtype=np.int64)
         low, high = [x1, y1, z1], [0, 0, 0]
+        step = 1       # (for `spatial`, every step-th voxel along each axis)
+        while spec.get("spatial") and math.prod(-(-n // step) for n in (x1 - x0, y1 - y0, z1 - z0)) > pore_blocks.SPATIAL_VOXELS:
+            step += 1
+        void_at: List[np.ndarray] = []
+        room_at: List[np.ndarray] = []
         for k, (a, b) in enumerate(slabs.parts):
             raw, inside, void = slabs.read(a, b)
             labels, _n = ndimage.label(void, structure=structure)
@@ -465,7 +539,7 @@ def analyse(
             number_of = node_number[node]
             numbers = number_of[labels]
             mine = np.flatnonzero(number_of)
-            if len(mine):       # (a pore may have several pieces in one slab)
+            if len(mine) and not split:       # (a pore may have several pieces in one slab)
                 np.add.at(p_sums, number_of[mine] - 1, _measure(labels, number_of > 0, raw, a)[mine])
             left_out = node_outside[node]
             for i in range(b - a):
@@ -481,18 +555,58 @@ def analyse(
                     high = [max(high[0], x0 + int(xs[-1]) + 1), max(high[1], y0 + int(ys[-1]) + 1), max(high[2], z + 1)]
                     acc.add(raw[i][hit])
                 writer.add(z, mine)
+                if spec.get("spatial") and (z - z0) % step == 0:
+                    thin = (slice(None, None, step),) * 2
+                    room_z = np.ones(hit[thin].shape, bool) if inside is None else inside[i][thin].copy()
+                    if drop:
+                        room_z &= ~left_out[labels[i][thin]]
+                    void_at.append(hit[thin].copy())
+                    room_at.append(room_z)
             node_of[k] = None
             del raw, inside, void, labels, numbers
-            tick(len(slabs.parts) + k + 1)
+            tick(first * (len(slabs.parts) + k + 1) / (2 * len(slabs.parts)))
 
-        table = np.zeros(len(order), dtype=TABLE_DTYPE)
-        if len(order):
+        writer.close(True)
+        writer = None
+        found = None
+        p_edge, voids_found = v_edge[order], len(order)
+        if extra and len(order):
+            whole = PoreStoreLabels(voids_dir)
+            box = (low[0], high[0], low[1], high[1], low[2], high[2])
+            levels = [(int(v["lod"]), level_dims(meta, int(v["lod"])), _scale(meta, int(v["lod"]))[0] / scale[0])
+                      for v in _levels(meta) if int(v["lod"]) >= level]
+            pieces_dir = out_dir / "pieces"
+            pieces = None
+            if split:
+                pieces_dir.mkdir()
+                pieces = _LevelWriter(pieces_dir, level, slabs.dims, box[:4])
+            try:
+                found = pore_blocks.refine(
+                    whole, spec, level=level, levels=levels, dims=slabs.dims, box=box, spacing=spacing, scale=scale, count=p_count,
+                    writer=pieces.add if split else None, threads=threads, tick=lambda v: tick(first + (last - first) * v), error=PoresError)
+            finally:
+                if pieces is not None:
+                    pieces.close(True)
+            if split:
+                writer = _LabelWriter(out_dir, meta, level, slabs.box)
+                p_count, p_sums, p_edge = _split_pass(slabs, PoreStoreLabels(pieces_dir), found.number, len(found.voxels), box, writer,
+                                                      lambda v: tick(last + (1 - last) * v))
+                writer.close(True)
+                writer = None
+        elif split:      # (nothing to split: the empty image is the result)
+            for f in voids_dir.iterdir():
+                f.replace(out_dir / f.name)
+        for left in ("voids", "pieces"):
+            shutil.rmtree(out_dir / left, ignore_errors=True)
+
+        table = np.zeros(len(p_count), dtype=table_dtype(spec))
+        if len(table):
             table["voxels"] = p_count
             table["mean"] = p_sums[:, 0] / p_count
-            for name, i, first, s in (("z", 1, 0, scale[2]), ("y", 2, y0, scale[1]), ("x", 3, x0, scale[0])):
-                table[name] = (p_sums[:, i] / p_count + first + 0.5) * s
+            for name, i, start, s in (("z", 1, 0, scale[2]), ("y", 2, y0, scale[1]), ("x", 3, x0, scale[0])):
+                table[name] = (p_sums[:, i] / p_count + start + 0.5) * s
             table["a"], table["b"], table["c"] = _axes(p_count, p_sums, spacing).T
-            table["edge"] = v_edge[order]
+            table["edge"] = p_edge
         voxel = float(np.prod(spacing))
         d = diameters(table["voxels"], voxel)
         pore_voxels, all_voxels = int(in_pores.sum()), int(analysed.sum())
@@ -506,13 +620,38 @@ def analyse(
             "diameter_min": float(d.min()) if len(d) else None,
             "voxel_size": [float(v) for v in spacing], "unit": str(meta["unit"]) if meta.get("unit") else None,
         }
+        info = {}
+        if found is not None:
+            for name in ("void", "inscribed", "area", "thickness"):
+                if name in table.dtype.names and getattr(found, name) is not None:
+                    table[name] = getattr(found, name)
+            if "sphericity" in table.dtype.names:
+                table["sphericity"] = pore_blocks.sphericity(table["voxels"] * voxel, table["area"])
+                summary.update(surface=float(table["area"].astype(np.float64).sum()), sphericity_median=float(np.median(table["sphericity"])))
+            if found.throats is not None:
+                throats = found.throats
+                a, b = throats["a"] - 1, throats["b"] - 1
+                place = np.stack([table[n] * v for n, v in zip("xyz", level_spacing(meta, 0))], axis=1)
+                throats["length"] = np.linalg.norm(place[a] - place[b], axis=1)
+                table["throats"] = np.bincount(np.r_[a, b], minlength=len(table))
+                np.save(out_dir / "throats.npy", throats)
+                summary.update(throats=len(throats), throats_mean=float(table["throats"].mean()),
+                               throat_median=float(np.median(throats["inscribed"])) if len(throats) else None)
+            if found.thickness_counts is not None:
+                radii = found.thickness_counts
+                r = np.nonzero(radii)[0]
+                info["thickness"] = {"diameter": [float(2 * k * spacing[0]) for k in r], "volume": [float(radii[k] * voxel) for k in r]}
+                summary["thickness_mean"] = float(2 * spacing[0] * (radii * np.arange(len(radii))).sum() / radii.sum())
+        if split:
+            summary["voids"] = voids_found
+        if spec.get("spatial"):
+            info["spatial"] = pore_blocks.spatial(np.stack(void_at), np.stack(room_at), step * spacing[0], threads)
+            del void_at, room_at
         bbox = None
         if len(table):
             bbox = [[int(math.floor(low[a] * scale[a] + 1e-9)), int(math.ceil(high[a] * scale[a] - 1e-9))] for a in range(3)]
-        info = {"version": 1, "bbox": bbox, "spacing0": [float(v) for v in level_spacing(meta, 0)], "chunk": list(CHUNK), "level": level, "spec": spec, "summary": summary,
+        info = {**info, "version": 2, "bbox": bbox, "spacing0": [float(v) for v in level_spacing(meta, 0)], "chunk": list(CHUNK), "level": level, "spec": spec, "summary": summary,
                 "histogram": _histogram(table["voxels"], voxel), "profile": _profile(z0, in_pores, analysed, scale[2])}
-        writer.close(True)
-        writer = None
         np.save(out_dir / "table.npy", table)
         (out_dir / "info.json").write_text(json.dumps(info), encoding="utf-8")
         done = True
@@ -528,16 +667,11 @@ def analyse(
 
 # --------------------------------------------------------------------------------------------------- reading them
 
-class PoreStore:
-    """A pore folder. Files are opened for each read, so a folder can be deleted while a store of it is kept."""
+class PoreStoreLabels:
+    """A stored label image. Files are opened for each read, so a folder can be deleted while a store of it is kept."""
 
     def __init__(self, folder: Path):
         self.folder = Path(folder)
-        try:
-            self.info = json.loads((self.folder / "info.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raise ValueError("The pores have not been found yet")
-        self.level = int(self.info["level"])
         self._index: Dict[int, np.ndarray] = {}
 
     def index(self, level: int) -> np.ndarray:
@@ -545,9 +679,6 @@ class PoreStore:
         if got is None:
             got = self._index[level] = np.load(self.folder / f"labels{level}.npy")
         return got
-
-    def table(self) -> np.ndarray:
-        return np.load(self.folder / "table.npy")
 
     def labels(self, level: int, x: Tuple[int, int], y: Tuple[int, int], z: Tuple[int, int]) -> np.ndarray:
         """The pores' numbers in a part of a stored level (uint32, z y x; 0: no pore)."""
@@ -573,6 +704,26 @@ class PoreStore:
                     dst.append(slice(a - r[0], b - r[0]))
                 out[tuple(dst)] = chunk[tuple(src)]
         return out
+
+
+class PoreStore(PoreStoreLabels):
+    """A pore folder."""
+
+    def __init__(self, folder: Path):
+        super().__init__(folder)
+        try:
+            self.info = json.loads((self.folder / "info.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise ValueError("The pores have not been found yet")
+        self.level = int(self.info["level"])
+
+    def table(self) -> np.ndarray:
+        return np.load(self.folder / "table.npy")
+
+    def throats(self) -> np.ndarray:
+        """The throats of the pore network (none when the analysis had no network)."""
+        path = self.folder / "throats.npy"
+        return np.load(path) if path.is_file() else np.zeros(0, pore_blocks.THROAT_DTYPE)
 
 
 class PoreVoxels(RegionVoxels):
@@ -624,8 +775,8 @@ class PoreVoxels(RegionVoxels):
 
 
 def rows(table: np.ndarray, *, sort: str = "id", descending: bool = False, offset: int = 0, limit: int = 100) -> Tuple[np.ndarray, np.ndarray]:
-    """(numbers, rows) of a page of the table, sorted by one of SORT_KEYS."""
-    if sort not in SORT_KEYS:
+    """(numbers, rows) of a page of the table (or of the throats), sorted by "id" or one of its columns."""
+    if sort != "id" and sort not in table.dtype.names:
         raise ValueError(f"The pores cannot be sorted by {sort!r}")
     ids = np.arange(1, len(table) + 1)
     if sort != "id":
@@ -643,13 +794,29 @@ def csv_lines(store: PoreStore) -> Iterator[str]:
     unit = summary.get("unit") or "unit"
     sp0 = store.info["spacing0"]
     voxel = float(np.prod(summary["voxel_size"]))
-    yield (f"pore,voxels,volume_{unit}3,equivalent_diameter_{unit},x_{unit},y_{unit},z_{unit},mean_value,"
-           f"axis_a_{unit},axis_b_{unit},axis_c_{unit},at_edge\n")
     table = store.table()
+    more = [(name, head) for name, head in (
+        ("area", f"surface_{unit}2"), ("sphericity", "sphericity"), ("inscribed", f"inscribed_diameter_{unit}"),
+        ("thickness", f"mean_thickness_{unit}"), ("throats", "throats"), ("void", "void")) if name in table.dtype.names]
+    yield (f"pore,voxels,volume_{unit}3,equivalent_diameter_{unit},x_{unit},y_{unit},z_{unit},mean_value,"
+           f"axis_a_{unit},axis_b_{unit},axis_c_{unit},at_edge{''.join(',' + head for _n, head in more)}\n")
     for a in range(0, len(table), 5000):
         part = table[a:a + 5000]
         d = diameters(part["voxels"], voxel)
         yield "".join(
             f"{a + i + 1},{r['voxels']},{r['voxels'] * voxel:.7g},{d[i]:.6g},{r['x'] * sp0[0]:.7g},{r['y'] * sp0[1]:.7g},"
-            f"{r['z'] * sp0[2]:.7g},{r['mean']:.6g},{r['a']:.5g},{r['b']:.5g},{r['c']:.5g},{int(r['edge'])}\n"
+            f"{r['z'] * sp0[2]:.7g},{r['mean']:.6g},{r['a']:.5g},{r['b']:.5g},{r['c']:.5g},{int(r['edge'])}"
+            f"{''.join(f',{r[name]:.6g}' for name, _h in more)}\n"
             for i, r in enumerate(part))
+
+
+def throat_csv_lines(store: PoreStore) -> Iterator[str]:
+    """The throats as CSV text: the two pores each joins (their numbers in the pores' own CSV), and its size."""
+    unit = store.info["summary"].get("unit") or "unit"
+    sp0 = store.info["spacing0"]
+    yield f"throat,pore_1,pore_2,area_{unit}2,inscribed_diameter_{unit},length_{unit},x_{unit},y_{unit},z_{unit}\n"
+    throats = store.throats()
+    for a in range(0, len(throats), 5000):
+        yield "".join(
+            f"{a + i + 1},{r['a']},{r['b']},{r['area']:.6g},{r['inscribed']:.6g},{r['length']:.6g},{r['x'] * sp0[0]:.7g},"
+            f"{r['y'] * sp0[1]:.7g},{r['z'] * sp0[2]:.7g}\n" for i, r in enumerate(throats[a:a + 5000]))

@@ -27,7 +27,7 @@ jobs:
       - name: pip-audit
         run: |
           pip install pip-audit
-          pip-audit -r backend/requirements.txt
+          pip-audit -r backend/requirements.txt -r backend/requirements-pores.txt
       - name: npm audit
         working-directory: frontend
         run: npm audit --audit-level=high

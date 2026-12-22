@@ -7,9 +7,13 @@ an account and can see the volume starts one; the limits on readers' tasks apply
     POST /api/volumes/{volume_id}/pores                     start one (PoresWrite); the region comes back, queued
     GET  /api/volumes/{volume_id}/pores/{id}                what was found: summary, sizes, porosity along Z
     GET  /api/volumes/{volume_id}/pores/{id}/rows           the pores, a page at a time (?sort=voxels&descending=true)
-    POST /api/volumes/{volume_id}/pores/{id}/csv            a link to all of them as a CSV file (good for a few minutes)
+    GET  /api/volumes/{volume_id}/pores/{id}/throats        the throats of the pore network, a page at a time
+    POST /api/volumes/{volume_id}/pores/{id}/csv            a link to all of them as a CSV file (?table=throats: the throats;
+                                                            good for a few minutes)
+    GET  /api/volumes/{volume_id}/pores/methods             whether this server can split pores and so on (PoreSpy)
 """
 import json
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -19,11 +23,11 @@ from .. import audit, jobs, processing
 from ..config import settings
 from ..database import get_session
 from ..deps import get_current_user
-from ..helpers import pores, region_stats, region_voxels
+from ..helpers import pore_blocks, pores, region_stats, region_voxels
 from ..helpers.slices import SliceError
 from ..helpers.tiff_export import read_meta
 from ..models import ProcessingTask, User, VolumeRegion
-from ..schemas import PoreRow, PoreRows, PoresRead, PoresWrite, RegionExportUrl, RegionRead
+from ..schemas import PoreRow, PoreRows, PoresMethods, PoresRead, PoresWrite, RegionExportUrl, RegionRead, ThroatRow, ThroatRows
 from ..security import create_file_token
 from .regions import (EXPORT_KIND, _base, _clean_name, _download_name, _file_target, _read, _ready_volume, _region, require_account)
 from .volumes import _require_download
@@ -89,11 +93,18 @@ def start_analysis(
     return _read(session, user, row)
 
 
+@router.get("/methods", response_model=PoresMethods)
+def get_methods(volume_id: int, session: Session = Depends(get_session), user: User = Depends(get_current_user)):
+    _ready_volume(session, user, volume_id)
+    return PoresMethods(porespy=pore_blocks.available())
+
+
 @router.get("/{region_id}", response_model=PoresRead)
 def get_analysis(volume_id: int, region_id: int, session: Session = Depends(get_session), user: User = Depends(get_current_user)):
     volume = _ready_volume(session, user, volume_id)
     info = _store(volume.slug, _region(session, volume_id, region_id)).info
-    return PoresRead(region_id=region_id, summary=info["summary"], histogram=info["histogram"], profile=info["profile"])
+    return PoresRead(region_id=region_id, summary=info["summary"], histogram=info["histogram"], profile=info["profile"],
+                     thickness=info.get("thickness"), spatial=info.get("spatial"))
 
 
 @router.get("/{region_id}/rows", response_model=PoreRows)
@@ -110,26 +121,46 @@ def get_rows(
         raise HTTPException(status_code=400, detail=str(exc))
     x, y, z = store.info["summary"]["voxel_size"]
     d = pores.diameters(rows["voxels"], x * y * z)
+    more = [n for n in ("void", "area", "sphericity", "inscribed", "thickness", "throats") if n in table.dtype.names]
     return PoreRows(total=len(table), offset=offset, rows=[
         PoreRow(id=int(i), voxels=int(r["voxels"]), volume=float(r["voxels"]) * x * y * z, diameter=float(dd),
                 center=[float(r["x"]), float(r["y"]), float(r["z"])], mean=float(r["mean"]),
-                axes=[float(r["a"]), float(r["b"]), float(r["c"])], edge=bool(r["edge"]))
+                axes=[float(r["a"]), float(r["b"]), float(r["c"])], edge=bool(r["edge"]), **{n: r[n].item() for n in more})
         for i, r, dd in zip(ids, rows, d)])
 
 
+@router.get("/{region_id}/throats", response_model=ThroatRows)
+def get_throats(
+    volume_id: int, region_id: int, sort: str = "id", descending: bool = False, offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=1000), session: Session = Depends(get_session), user: User = Depends(get_current_user),
+):
+    volume = _ready_volume(session, user, volume_id)
+    table = _store(volume.slug, _region(session, volume_id, region_id)).throats()
+    try:
+        ids, rows = pores.rows(table, sort=sort, descending=descending, offset=offset, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return ThroatRows(total=len(table), offset=offset, rows=[
+        ThroatRow(id=int(i), a=int(r["a"]), b=int(r["b"]), area=float(r["area"]), inscribed=float(r["inscribed"]),
+                  length=float(r["length"]), center=[float(r["x"]), float(r["y"]), float(r["z"])]) for i, r in zip(ids, rows)])
+
+
 @router.post("/{region_id}/csv", response_model=RegionExportUrl)
-def csv_link(volume_id: int, region_id: int, request: Request, session: Session = Depends(get_session), user: User = Depends(get_current_user)):
+def csv_link(volume_id: int, region_id: int, request: Request, table: Literal["pores", "throats"] = "pores", session: Session = Depends(get_session), user: User = Depends(get_current_user)):
     volume = _ready_volume(session, user, volume_id)
     _require_download(user)
     store = _store(volume.slug, _region(session, volume_id, region_id))
+    if table == "throats" and "throats" not in store.info["summary"]:
+        raise HTTPException(status_code=404, detail="This analysis has no pore network")
     token = create_file_token(subject=user.username, user=user, asset_id=volume_id, kind=EXPORT_KIND)
-    return RegionExportUrl(url=f"{_base(request)}/api/volumes/{volume_id}/pores/files/{token}/{region_id}/pores.csv",
+    return RegionExportUrl(url=f"{_base(request)}/api/volumes/{volume_id}/pores/files/{token}/{region_id}/{table}.csv",
                            voxels=store.info["summary"]["pore_voxels"])
 
 
-@router.get("/files/{token}/{region_id}/pores.csv")
-def csv_file(volume_id: int, token: str, region_id: int):
+@router.get("/files/{token}/{region_id}/{table}.csv")
+def csv_file(volume_id: int, token: str, region_id: int, table: Literal["pores", "throats"]):
     volume, (row,) = _file_target(token, volume_id, EXPORT_KIND, region_id)
     store = _store(volume.slug, row)
-    return StreamingResponse(pores.csv_lines(store), media_type="text/csv; charset=utf-8",
-                             headers={"Content-Disposition": _download_name(f"{volume.title} - {row.name}", "csv")})
+    lines, name = (pores.throat_csv_lines, f"{row.name} throats") if table == "throats" else (pores.csv_lines, row.name)
+    return StreamingResponse(lines(store), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": _download_name(f"{volume.title} - {name}", "csv")})

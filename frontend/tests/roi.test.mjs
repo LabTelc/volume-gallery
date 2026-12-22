@@ -175,7 +175,7 @@ test("URL form: round trip, and bad entries are dropped", () => {
   assert.deepEqual(back.map((r) => [r.kind, r.plane, r.thickness]), [["rect", "xy", 5], ["polygon", "xz", 1], ["ellipse", "yz", 1]]);
   assert.deepEqual(back[0].pts, list[0].pts);
   for (const bad of ["", "r:xy,1,1,2,3", "r:ab,1,1,2,3,4,5,6", "g:xy,1,1,2,3,4,5,6", "r:xy,1,1,2,3,4,5,99", "z:xy,1,1,2,3,4,5,6", "r:xy,1,1,2,3,4,5,x"]) assert.deepEqual(decodeRois(bad, dims), [], bad);
-  assert.equal(decodeRois("r:xy,999,1,2,3,4,5,3", dims)[0].thickness, 201);
+  assert.equal(decodeRois("r:xy,999,1,2,3,4,5,3", dims)[0].thickness, 999);
 });
 
 test("CSV of regions: statistics where they are known", () => {
