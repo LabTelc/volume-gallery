@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { curveSvg, groupCharts } from "../js/slice/stats-charts.js";
 import {
-  CATALOGUE, csvCells, csvHeader, formatStat, keysIn, regionCsvKeys, setCatalogue, sliceCsvKeys, sliceRegionStats, statsRows, statsSummary,
+  CATALOGUE, GROUPS, csvCells, csvHeader, formatStat, keysIn, regionCsvKeys, setCatalogue, sliceCsvKeys, sliceRegionStats, statsRows, statsSummary,
 } from "../js/slice/stats-catalogue.js";
 
 test("the built-in catalogue has the server's keys in its order (helpers/stats.py)", () => {
@@ -47,8 +48,36 @@ test("the server's catalogue replaces the built-in one; a malformed one does not
   assert.equal(CATALOGUE, before);
   setCatalogue([...before, { key: "p90", label: "P90", title: "", kind: "value", scope: "all", default: false }]);
   try {
-    assert.ok(regionCsvKeys().includes("p90"));
+    assert.ok(!regionCsvKeys().includes("p90") && !sliceCsvKeys().includes("p90"));      // (only where it was computed)
+    assert.ok(regionCsvKeys([undefined, { p90: 4 }]).includes("p90"));
   } finally {
     setCatalogue(before);
   }
+});
+
+test("statistics beyond the basic ones are shown by group, with units of their own", () => {
+  const before = CATALOGUE;
+  setCatalogue([...before, { key: "surface_to_volume", label: "S/V", title: "", kind: "per_length", scope: "all", default: false, group: "shape" },
+    { key: "euler", label: "Euler number", title: "", kind: "count", scope: "all", default: false, group: "shape" }]);
+  try {
+    const stats = { values: { count: 5, mean: 2, surface_to_volume: 0.25, euler: -3 } };
+    assert.deepEqual(statsRows(stats, { unit: "micrometer", group: "shape" }).map(([k, v]) => [k, v]), [["S/V", "0.25 / \u00b5m"], ["Euler number", "-3"]]);
+    assert.deepEqual(statsRows(stats, { group: "basic" }).map(([k]) => k), ["Voxels", "Mean"]);
+    assert.deepEqual(csvHeader(["surface_to_volume"], "millimeter"), ["surface_to_volume (1/millimeter)"]);
+  } finally {
+    setCatalogue(before);
+  }
+  assert.deepEqual(GROUPS.map((g) => g.key), ["intensity", "reference", "sharpness", "texture", "frequency", "shape", "spatial"]);   // (as helpers/stats.py)
+});
+
+test("the curves of the statistics", () => {
+  const stats = { curves: { power_spectrum: { x: [0.01, 0.02, 0.05], y: [1000, 0, 10] }, autocorrelation: { x: [0, 5, 10], y: [1, 0.2, -0.1] }, radial_profile: { x: [0.1, 0.5, 0.9], y: [7, 7, 7] } } };
+  const [power, acf] = groupCharts("frequency", stats);
+  assert.equal(power[2].match(/class="pores-hit"/g).length, 2);      // (no logarithm of 0)
+  assert.match(power[2], /<title>100 \u00b5m: 1000<\/title>/);
+  assert.match(acf[2], /1\/e/);
+  assert.equal(groupCharts("spatial", stats).length, 1);
+  assert.deepEqual([groupCharts("shape", stats), groupCharts("frequency", {})], [[], []]);
+  for (const [, , svg] of [power, acf, ...groupCharts("spatial", stats)]) assert.ok(!/NaN|undefined|Infinity/.test(svg));
+  assert.equal(curveSvg({ x: [1], y: [1], xText: String, label: "" }), "");
 });

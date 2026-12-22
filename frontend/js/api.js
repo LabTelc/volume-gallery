@@ -1119,11 +1119,13 @@ export const api = {
     deleteRegion(volumeId, regionId) {
         return request(`/api/volumes/${volumeId}/regions/${regionId}`, {method: "DELETE"});
     },
-    computeRegionStats(volumeId, regionId, level = 0) {
+    // (`groups`: which statistics besides the basic ones, js/slice/stats-catalogue.js GROUPS; `referenceId`: the region that
+    // SNR and CNR compare with)
+    computeRegionStats(volumeId, regionId, level = 0, {groups = [], referenceId = null} = {}) {
         return request(`/api/volumes/${volumeId}/regions/${regionId}/stats`, {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({level}),
+            body: JSON.stringify({level, groups, reference_id: referenceId}),
         });
     },
     // Pores (Tools > Pores): an analysis is a region of kind "pores" (listRegions, deleteRegion, ...). startPores resolves with

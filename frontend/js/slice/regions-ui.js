@@ -20,7 +20,8 @@
 // TIFF) or all of them as OME-Zarr labels; "Create mesh…" opens Create mesh inside the region. "In 3D" draws the shown
 // regions inside the 3D rendering (region-labels-3d.js).
 import { locale, lowerLabel, tn, tr } from "../i18n.js";
-import { loadCatalogue, statsTable } from "./stats-catalogue.js";
+import { groupCharts } from "./stats-charts.js";
+import { GROUPS, loadCatalogue, statsRows, statsTable } from "./stats-catalogue.js";
 import { EYE_OPEN, EYE_SHUT } from "./measure-ui.js";
 import { api, escapeHtml } from "../api.js";
 import { downloadBlob } from "../export-image.js";
@@ -83,7 +84,7 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
   let importTask = data.importTask ?? null;   // the last import asked for here: {id, status, ...}
   let importTimer = 0;
   let exportFormat = data.exportFormat ?? "nrrd";
-  loadCatalogue(api);   // (the server's statistics catalogue: its labels and titles; the built-in copy until then)
+  loadCatalogue(api).then(() => { if (!destroyed) drawStats(); });   // (the server's statistics catalogue: its labels and titles; the built-in copy until then)
 
   host.innerHTML = `<div class="regions-tool">
     <div class="filter-note" data-role="msg" hidden></div>
@@ -350,14 +351,15 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
     compute(r.id, 0);
   }
 
-  async function compute(id, level) {
+  /** `more`: {groups, referenceId} of the statistics besides the basic ones. */
+  async function compute(id, level, more = {}) {
     const r = regionOf(id);
     if (!r) return;
     r.stats_state = "running";
     drawList();
     drawStats();
     try {
-      replace(await api.computeRegionStats(volumeId, id, level));
+      replace(await api.computeRegionStats(volumeId, id, level, more));
       say("");
     } catch (err) {
       const q = regionOf(id);
@@ -676,13 +678,42 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
     return shapeFields(r);
   }
 
+  /** The groups that were computed, each under its name: its remark, its table, its charts. */
+  function groupsHtml(s) {
+    const unit = s.unit || "micrometer";
+    return GROUPS.map(({ key, label, note }) => {
+      if (!statsRows(s, { unit, group: key }).length) return "";
+      const against = key === "reference" && s.settings?.reference ? tr("Against “{name}”.", { name: s.settings.reference.name }) : "";
+      const charts = groupCharts(key, s, unit).map(([heading, remark, svg]) => `<div class="pores-head"><span class="ctl-eyebrow">${heading}</span><span class="filter-note">${remark}</span></div>${svg}`).join("");
+      return `<details class="stats-group" data-group="${key}" ${data.shutGroups?.has(key) ? "" : "open"}><summary>${label}</summary>
+        ${against || note ? `<div class="filter-note">${escapeHtml([against, note].filter(Boolean).join(" "))}</div>` : ""}
+        ${statsTable(s, { unit, group: key, className: "region-stats" })}${charts}</details>`;
+    }).join("");
+  }
+
+  /** What to compute besides the basic statistics, and the region SNR and CNR are taken against. */
+  function moreHtml(r, busy) {
+    const chosen = (data.groups ??= new Set());
+    const others = data.list.filter((q) => q.id !== r.id && q.kind !== "pores");
+    if (!others.some((q) => q.id === data.referenceId)) data.referenceId = others[0]?.id ?? null;
+    if (!others.length) chosen.delete("reference");
+    return `<details class="pores-more" data-role="more-stats" ${data.moreStats ? "open" : ""}><summary>${chosen.size ? tr("More statistics ({n} chosen)", { n: chosen.size }) : tr("More statistics")}</summary>
+      ${GROUPS.map(({ key, label, title }) => `<label class="ctl-toggle-row" title="${key === "reference" && !others.length ? tr("Needs another region to compare with") : title}">
+        <span class="ctl-row-label ctl-toggle-label">${label}</span>
+        <input type="checkbox" class="ctl-toggle-input" data-stats-group="${key}" ${chosen.has(key) ? "checked" : ""} ${busy || (key === "reference" && !others.length) ? "disabled" : ""}>
+        <span class="ctl-toggle-track"></span></label>${key === "reference" && chosen.has(key) ? `<label class="ctl-select-row"><span class="ctl-row-label">${tr("Compare with")}</span>
+        <select class="ctl-select-input" data-role="reference" ${busy ? "disabled" : ""}>${others.map((q) => `<option value="${q.id}" ${q.id === data.referenceId ? "selected" : ""}>${escapeHtml(q.name)}</option>`).join("")}</select></label>` : ""}`).join("")}
+      <div class="filter-note">${tr("They take about ten times as long; a large region at full resolution takes minutes, on the Queue page.")}</div>
+    </details>`;
+  }
+
   function statsHtml(r) {
     const s = r.stats;
     let body;
     if (r.stats_state === "ready" && s) {
       const when = new Date(s.computed_at).toLocaleString(locale());
-      body = statsTable(s, { unit: s.unit || "micrometer", className: "region-stats",
-        extra: [[tr("Level"), levelLabel(s.level), tr("The resolution level the statistics were computed at")], [tr("Computed"), when]] });
+      body = statsTable(s, { unit: s.unit || "micrometer", className: "region-stats", group: "basic",
+        extra: [[tr("Level"), levelLabel(s.level), tr("The resolution level the statistics were computed at")], [tr("Computed"), when]] }) + groupsHtml(s);
     } else if (r.stats_state === "failed") {
       body = `<div class="filter-note filter-unavailable">${escapeHtml(r.stats_error || tr("The statistics could not be computed"))}</div>`;
     } else if (STATE_TEXT[r.stats_state]) {
@@ -693,7 +724,7 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
     }
     const busy = r.stats_state === "queued" || r.stats_state === "running";
     const levels = Math.max(0, Number(dataset.levels) || 0);
-    const controls = canAdd && r.kind !== "pores" && !(is3d(r) && !r.spec.bbox) ? `<div class="filter-row region-compute">
+    const controls = canAdd && r.kind !== "pores" && !(is3d(r) && !r.spec.bbox) ? `${moreHtml(r, busy)}<div class="filter-row region-compute">
         <select class="ctl-select-input" data-role="level" title="${tr("The resolution the statistics are computed at (coarser: faster)")}" ${busy ? "disabled" : ""}>
           ${Array.from({ length: levels + 1 }, (_, l) => `<option value="${l}" ${l === data.level ? "selected" : ""}>${escapeHtml(levelLabel(l))}</option>`).join("")}
         </select>
@@ -845,7 +876,7 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
       st.setCursor({ x, y, z }, "regions");
     } else if (act === "pores" && r) window.dispatchEvent(new CustomEvent("vg:open-tool", { detail: { tool: "pores" } }));
     else if (act === "delete" && r) remove(r.id);
-    else if (act === "compute" && r) compute(r.id, data.level);
+    else if (act === "compute" && r) compute(r.id, data.level, { groups: [...(data.groups ?? [])], referenceId: data.groups?.has("reference") ? data.referenceId : null });
     else if (act === "export" && r) exportRegion(r.id);
     else if (act === "mesh" && r) meshOf(r);
     else if (act === "import-ok") { importTask = data.importTask = null; drawImport(); }
@@ -861,6 +892,14 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
   const onChangeEvent = (e) => {
     if (e.target.dataset.role === "show-all") { data.showAll = e.target.checked; publish(); return; }
     if (e.target.dataset.role === "level") { data.level = Number(e.target.value); return; }
+    if (e.target.dataset.role === "reference") { data.referenceId = Number(e.target.value); return; }
+    const group = e.target.dataset.statsGroup;
+    if (group) {
+      if (e.target.checked) data.groups.add(group); else data.groups.delete(group);
+      drawStats();
+      host.querySelector(`[data-stats-group="${group}"]`)?.focus();
+      return;
+    }
     if (e.target.dataset.role === "export-level") { data.exportLevel = Number(e.target.value); return; }
     if (e.target.dataset.role === "export-all-format") { data.exportAllFormat = e.target.value; return; }
     if (e.target.dataset.role === "export-format") { exportFormat = data.exportFormat = e.target.value; $("export-level-box").hidden = exportFormat === "object"; return; }
@@ -874,6 +913,12 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
     if (e.key === "Escape" && data.tool) { e.stopPropagation(); setTool(null); }
     if (e.key === "Enter" && e.target.matches('input[data-field]')) e.target.blur();
   };
+  const onToggle = (e) => {   // (what is folded stays so when the statistics are drawn again)
+    if (e.target.dataset?.role === "more-stats") data.moreStats = e.target.open;
+    const group = e.target.dataset?.group;
+    if (group) { data.shutGroups ??= new Set(); if (e.target.open) data.shutGroups.delete(group); else data.shutGroups.add(group); }
+  };
+  host.addEventListener("toggle", onToggle, true);   // (it does not bubble)
   host.addEventListener("click", onClick);
   host.addEventListener("change", onChangeEvent);
   host.addEventListener("keydown", onKey);
@@ -898,6 +943,7 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
     views.regionsTool = null;
     clearTimeout(pollTimer);
     clearTimeout(importTimer);
+    host.removeEventListener("toggle", onToggle, true);
     host.removeEventListener("click", onClick);
     host.removeEventListener("change", onChangeEvent);
     host.removeEventListener("keydown", onKey);

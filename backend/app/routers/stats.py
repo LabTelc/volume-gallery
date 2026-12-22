@@ -1,8 +1,8 @@
 """Statistics of voxels, for every kind of region (helpers/stats.py holds the catalogue and the accumulator).
 
-    GET  /api/stats/catalogue           the statistics there are: key, label, title, kind (how a value is shown), scope
+    GET  /api/stats/catalogue           the statistics there are: key, label, title, kind (how a value is shown), group, scope
                                         (all, or slice: worked out from a slice region's shape), default
-    POST /api/volumes/{id}/stats        {selection, level, keys}: the statistics of a saved region ({"region_id"}: stored in
+    POST /api/volumes/{id}/stats        {selection, level, keys, groups, reference_id}: the statistics of a saved region ({"region_id"}: stored in
                                         it, as POST .../regions/{id}/stats; a large one by a task) or of a shape given here
                                         ({"kind": "box" | "ellipsoid" | "cylinder", "spec": {...}}: computed in the request,
                                         stored nowhere; larger than VG_REGION_SYNC_VOXELS: 413, save it as a region)
@@ -24,7 +24,7 @@ from ..helpers.tiff_export import read_meta
 from ..models import User
 from ..schemas import RegionStats, StatsCatalogue, StatsRequest, StatsResponse
 from ..utils import get_utc_now
-from .regions import _read, _ready_volume, _region, require_account, stats_for_row
+from .regions import _read, _ready_volume, _region, reference_of, require_account, stats_for_row
 
 router = APIRouter(tags=["stats"])
 
@@ -43,7 +43,7 @@ def volume_stats(
     sel = body.selection
     if sel.region_id is not None:
         row = _region(session, volume_id, sel.region_id)
-        stats_for_row(session, request, background_tasks, user, volume, row, body.level, body.keys)
+        stats_for_row(session, request, background_tasks, user, volume, row, body.level, body.keys, body.groups, body.reference_id)
         session.refresh(row)
         read = _read(session, user, row)
         if read.stats_state == "failed":
@@ -54,20 +54,22 @@ def volume_stats(
     if sel.kind is None or sel.spec is None:
         raise HTTPException(status_code=400, detail="Give a saved region (region_id) or a shape (kind and spec)")
     try:
-        keys = stats_helper.keys_of(body.keys)
+        keys = stats_helper.keys_of(body.keys, groups=body.groups)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    reference = reference_of(session, volume, keys, body.reference_id)
     vol_dir = settings.VOLUMES_DIR / volume.slug
     try:
         meta = read_meta(vol_dir)
         spec = region_stats.clean_spec(sel.kind, sel.spec.model_dump(exclude_none=True), region_stats.level_dims(meta, 0))
         voxels = region_stats.voxels_in_box(meta, sel.kind, spec, body.level)
-        if voxels > settings.REGION_SYNC_VOXELS:
+        most = settings.REGION_SYNC_VOXELS // stats_helper.cost(keys)
+        if voxels > most:
             raise HTTPException(status_code=413, detail=f"The shape's box has {voxels:,} voxels at level {body.level}, more than "
-                                f"{settings.REGION_SYNC_VOXELS:,} computed at once: save it as a region (its statistics are then "
+                                f"{most:,} computed at once: save it as a region (its statistics are then "
                                 "computed by a task) or choose a coarser level")
         started = time.monotonic()
-        result = region_stats.compute(vol_dir, sel.kind, spec, level=body.level, keys=keys)
+        result = region_stats.compute(vol_dir, sel.kind, spec, level=body.level, keys=keys, reference=reference)
     except SliceError as exc:
         raise HTTPException(status_code=409, detail=f"The volume's files cannot be read: {exc}")
     except ValueError as exc:

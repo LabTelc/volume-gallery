@@ -356,11 +356,29 @@ def inside(kind: str, spec: dict, ux: np.ndarray, uy: np.ndarray, uz: np.ndarray
 def compute(
     vol_dir: Path, kind: str, spec: dict, *, level: int = 0, threads: int = 4,
     progress: Optional[Callable[[int, int], None]] = None, mask_path: Optional[Path] = None, keys: Optional[Sequence[str]] = None,
+    reference: Optional[dict] = None,
 ) -> dict:
     """The statistics `keys` (helpers/stats.py; None: the default ones) of the voxels of `level` inside the shape (spec as
-    clean_spec made it), as stats.result. ValueError when the shape covers no voxel of the level."""
+    clean_spec made it), as stats.result. ValueError when the shape covers no voxel of the level. `reference` ({id, name, kind,
+    spec, mask_path}): another region of the volume that the "reference" statistics compare with."""
     started = time.monotonic()
     meta = read_meta(vol_dir)
+    if keys is not None and stats.groups_of(keys):
+        from .region_voxels import stats_of, voxels_of
+        if "reference" in stats.groups_of(keys):
+            if not reference:
+                raise ValueError("Choose the region to compare with")
+            keys = sorted({*keys, "mean"})
+        out = stats_of(vol_dir, voxels_of(vol_dir, kind, spec, mask_path, meta, level=level), level, threads=threads, progress=progress, keys=keys)
+        if "reference" in stats.groups_of(keys):
+            try:
+                other = compute(vol_dir, reference["kind"], reference["spec"], level=level, threads=threads,
+                                mask_path=reference.get("mask_path"), keys=["mean", "sd"])
+            except ValueError as exc:
+                raise ValueError(f"The region to compare with cannot be measured: {exc}") from exc
+            stats.against(out, other, reference["name"], reference["id"])
+            out["seconds"] = round(time.monotonic() - started, 3)
+        return out
     if has_mask(kind, spec) or spec.get("rotation") or kind in SLICE_KINDS:
         from .region_voxels import stats_of, voxels_of
         return stats_of(vol_dir, voxels_of(vol_dir, kind, spec, mask_path, meta), level, threads=threads, progress=progress, keys=keys)

@@ -45,7 +45,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
-from typing import List, Optional, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -378,19 +378,33 @@ def compute_stats(
     POST /api/volumes/{id}/stats with {"selection": {"region_id": ...}}: routers/stats.py.)"""
     volume = _ready_volume(session, user, volume_id)
     row = _region(session, volume_id, region_id)
-    stats_for_row(session, request, background_tasks, user, volume, row, body.level, body.keys)
+    stats_for_row(session, request, background_tasks, user, volume, row, body.level, body.keys, body.groups, body.reference_id)
     session.refresh(row)
     return _read(session, user, row)
 
 
+def reference_of(session: Session, volume: Volume, keys: Sequence[str], reference_id: Optional[int]) -> Optional[dict]:
+    """The region that SNR and CNR compare with, as region_stats.compute takes it; None when they are not asked for."""
+    if "reference" not in stats_helper.groups_of(keys):
+        return None
+    if reference_id is None:
+        raise HTTPException(status_code=400, detail="Choose the region to compare with")
+    row = _region(session, volume.id, reference_id)
+    if row.kind == region_stats.PORES:
+        raise HTTPException(status_code=400, detail="Pores cannot be the region to compare with")
+    return {"id": row.id, "name": row.name, "kind": row.kind, "spec": json.loads(row.spec),
+            "mask_path": region_grow.mask_path(settings.VOLUMES_DIR / volume.slug, row.id)}
+
+
 def stats_for_row(session: Session, request: Request, background_tasks: BackgroundTasks, user: User, volume: Volume,
-                  row: VolumeRegion, level: int, keys: Optional[List[str]]) -> None:
-    """The statistics `keys` of a saved region at `level`: into its row now (small), or by a region_stats task (large;
+                  row: VolumeRegion, level: int, keys: Optional[List[str]], groups: Sequence[str] = (), reference_id: Optional[int] = None) -> None:
+    """The statistics `keys` and those of `groups` of a saved region at `level`: into its row now (small), or by a region_stats task (large;
     row.stats_task_id). Nothing when a task is already on its way."""
     try:
-        keys = stats_helper.keys_of(keys)
+        keys = stats_helper.keys_of(keys, groups=groups)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    reference = reference_of(session, volume, keys, reference_id)
     if settings.READ_ONLY:
         raise HTTPException(status_code=403, detail="This edition of the gallery is read-only")
     if row.kind == region_stats.PORES:
@@ -411,9 +425,9 @@ def stats_for_row(session: Session, request: Request, background_tasks: Backgrou
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    if voxels <= settings.REGION_SYNC_VOXELS:
+    if voxels * stats_helper.cost(keys) <= settings.REGION_SYNC_VOXELS:
         try:
-            result = region_stats.compute(vol_dir, row.kind, spec, level=level, mask_path=mask, keys=keys)
+            result = region_stats.compute(vol_dir, row.kind, spec, level=level, mask_path=mask, keys=keys, reference=reference)
         except SliceError as exc:
             raise HTTPException(status_code=409, detail=f"The volume's files cannot be read: {exc}")
         except ValueError as exc:
@@ -430,7 +444,8 @@ def stats_for_row(session: Session, request: Request, background_tasks: Backgrou
     task = ProcessingTask(
         kind=processing.KIND_REGION_STATS, volume_id=volume.id, volume_slug=volume.slug, volume_title=volume.title,
         created_by=user.id, progress_total=1,
-        params=json.dumps({"region_id": row.id, "region_name": row.name, "kind": row.kind, "spec": row.spec, "level": level, "keys": keys}),
+        params=json.dumps({"region_id": row.id, "region_name": row.name, "kind": row.kind, "spec": row.spec, "level": level, "keys": keys,
+                           "reference": {**reference, "mask_path": str(reference["mask_path"])} if reference else None}),
     )
     processing.add_log(task, f"Queued: statistics of region “{row.name}” at level {level} ({voxels:,} voxels in its bounding box)")
     session.add(task)

@@ -15,7 +15,10 @@ export function formatValue(v) {
   return Number.isInteger(v) ? String(v) : String(+v.toPrecision(5));
 }
 
-/** key, label, title, kind (count | value | length | area | volume), scope (all | slice), default: as helpers/stats.py. */
+/**
+ * key, label, title, kind (count | value | length | area | volume | per_length), scope (all | slice), default, group (none:
+ * "basic"): as helpers/stats.py. Here only the basic ones; the server's catalogue brings the rest.
+ */
 export let CATALOGUE = [
   { key: "count", label: tr("Voxels"), title: tr("The number of voxels inside (a voxel is inside when its centre is)"), kind: "count", scope: "all", default: true },
   { key: "area", label: tr("Area"), title: tr("The area on the region's slice"), kind: "area", scope: "slice", default: true },
@@ -27,6 +30,22 @@ export let CATALOGUE = [
   { key: "median", label: tr("Median"), title: tr("The median of the values inside (from a regular subsample above 2 million voxels)"), kind: "value", scope: "all", default: true },
   { key: "perimeter", label: tr("Perimeter"), title: tr("The length of the region's outline on its slice"), kind: "length", scope: "slice", default: true },
   { key: "equivalent_diameter", label: tr("Equiv. ⌀"), title: tr("The diameter of the circle of the same area"), kind: "length", scope: "slice", default: true },
+];
+/** What can be computed besides the basic statistics: the server's groups, their names, what is in them, and what to mind. */
+export const GROUPS = [
+  { key: "intensity", label: tr("Distribution"), title: tr("Robust means, spreads, skewness, kurtosis, entropy, percentiles, energy"),
+    note: tr("Means, spreads and percentiles depend on the scanner's offset and gain: compare them only between scans calibrated alike. Skewness, kurtosis, entropy and the tail ratio do not depend on them.") },
+  { key: "reference", label: tr("SNR and CNR"), title: tr("Signal and contrast to noise, against another region, such as the air or an even material"),
+    note: tr("SNR depends on the scanner's offset; CNR does not.") },
+  { key: "sharpness", label: tr("Sharpness and gradients"), title: tr("Gradients, Laplacian variance, local spreads"),
+    note: tr("In the values' own units, so they grow with the scanner's gain; noise raises all of them.") },
+  { key: "texture", label: tr("Texture"), title: tr("GLCM, run lengths, zones, dependence and tone differences (as pyradiomics)"),
+    note: tr("In 32 grey levels from the region's smallest to its largest value, so a few extreme voxels change them. Compare only at the same voxel size.") },
+  { key: "frequency", label: tr("Frequencies"), title: tr("Power spectrum, autocorrelation, wavelets"),
+    note: tr("The sizes of the structures; noise adds to the finest.") },
+  { key: "shape", label: tr("Shape"), title: tr("Surface, sphericity, extents, axes, inertia, Euler number"), note: "" },
+  { key: "spatial", label: tr("Spatial pattern"), title: tr("Centre of mass, core and rim, likeness of neighbours (Moran's I, Geary's C)"),
+    note: tr("Core and rim: by distance from the centre, in the region's own proportions.") },
 ];
 const byKey = () => Object.fromEntries(CATALOGUE.map((s) => [s.key, s]));
 
@@ -42,6 +61,7 @@ export function loadCatalogue(api) {
   return loading;
 }
 
+const UNIT_SIGNS = { nanometer: "nm", micrometer: "\u00b5m", millimeter: "mm", centimeter: "cm", meter: "m" };
 const POWER = { length: 1, area: 2, volume: 3 };
 
 /** One value as shown: a count with thousands separators, a data value with 5 significant digits, sizes with a fitting unit. */
@@ -49,6 +69,7 @@ export function formatStat(key, value, unit = "micrometer") {
   if (value === null || value === undefined || !Number.isFinite(value)) return "\u2014";
   const kind = byKey()[key]?.kind ?? "value";
   if (kind === "count") return Math.round(value).toLocaleString("en");
+  if (kind === "per_length") return `${formatValue(value)} / ${UNIT_SIGNS[unit || "micrometer"] ?? unit}`;
   if (POWER[kind]) return formatPower(value, unit || "micrometer", POWER[kind]);
   return formatValue(value);
 }
@@ -61,11 +82,11 @@ export function keysIn(values) {
 /**
  * The statistics as [label, text, title] rows, in catalogue order: mean and SD as one row ("Mean ± SD") and min and max as
  * one ("Min – Max") when both are there. `notes` adds text after a value ({ area: " (one slice)" }); a value from a
- * subsample (exact[key] false) is marked "(approx.)".
+ * subsample (exact[key] false) is marked "(approx.)". `group`: only that group's.
  */
-export function statsRows({ values, exact = {} }, { unit, notes = {} } = {}) {
+export function statsRows({ values, exact = {} }, { unit, notes = {}, group = null } = {}) {
   const cat = byKey();
-  const keys = keysIn(values);
+  const keys = keysIn(values).filter((k) => !group || (cat[k].group ?? "basic") === group);
   const has = (k) => keys.includes(k);
   const text = (k) => `${formatStat(k, values[k], unit)}${exact[k] === false ? ` (${tr("approx.")})` : ""}${notes[k] ?? ""}`;
   const rows = [];
@@ -82,8 +103,8 @@ export function statsRows({ values, exact = {} }, { unit, notes = {} } = {}) {
 const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** The statistics table (a <dl class="roi-stats">); `extra` rows ([label, text]) go after them (level, when computed). */
-export function statsTable(stats, { unit, notes, extra = [], className = "" } = {}) {
-  const rows = [...statsRows(stats, { unit, notes }), ...extra];
+export function statsTable(stats, { unit, notes, group, extra = [], className = "" } = {}) {
+  const rows = [...statsRows(stats, { unit, notes, group }), ...extra];
   return `<dl class="roi-stats${className ? ` ${className}` : ""}">${rows.map(([k, v, t]) => `<dt${t ? ` title="${esc(t)}"` : ""}>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
 }
 
@@ -97,7 +118,7 @@ export function statsSummary({ values } = {}, unit) {
 /** CSV header cells of the statistics `keys` (count is "voxels"; sizes say their unit: "volume (micrometer^3)"). */
 export function csvHeader(keys, unit = "micrometer") {
   const cat = byKey();
-  return keys.map((k) => (k === "count" ? tr("voxels") : POWER[cat[k]?.kind] > 1 ? `${k} (${unit}^${POWER[cat[k].kind]})` : POWER[cat[k]?.kind] ? `${k} (${unit})` : k));
+  return keys.map((k) => (k === "count" ? tr("voxels") : POWER[cat[k]?.kind] > 1 ? `${k} (${unit}^${POWER[cat[k].kind]})` : cat[k]?.kind === "per_length" ? `${k} (1/${unit})` : POWER[cat[k]?.kind] ? `${k} (${unit})` : k));
 }
 
 /** CSV cells of `values` for `keys` (empty where there is none; at most 7 significant digits, counts whole). */
@@ -109,9 +130,12 @@ export function csvCells(values, keys) {
   });
 }
 
-/** The statistics keys a CSV of slice regions has, and one of regions in 3D (every key of that scope, in catalogue order). */
-export const sliceCsvKeys = () => CATALOGUE.map((s) => s.key);
-export const regionCsvKeys = () => CATALOGUE.filter((s) => s.scope === "all").map((s) => s.key);
+/**
+ * The statistics keys a CSV of slice regions has, and one of saved regions: every basic one, in catalogue order, and for saved
+ * regions the others that were computed for one of them (`all`: their `values`).
+ */
+export const sliceCsvKeys = () => CATALOGUE.filter((s) => s.default !== false).map((s) => s.key);
+export const regionCsvKeys = (all = []) => CATALOGUE.filter((s) => s.scope === "all" && (s.default !== false || all.some((v) => v?.[s.key] !== undefined))).map((s) => s.key);
 
 /**
  * A slice region's statistics (describeRoi's result, measured in the browser) as a statistics object with the

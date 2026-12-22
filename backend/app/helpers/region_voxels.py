@@ -216,8 +216,9 @@ class SliceVoxels(RegionVoxels):
         return {"area": area, "perimeter": perimeter, "equivalent_diameter": 2 * math.sqrt(area / math.pi)}
 
 
-def voxels_of(vol_dir: Path, kind: str, spec: dict, mask_file: Optional[Path] = None, meta: Optional[dict] = None) -> RegionVoxels:
-    """The region as voxels. ValueError when its mask is not there (a region grown in 3D that has not been grown yet)."""
+def voxels_of(vol_dir: Path, kind: str, spec: dict, mask_file: Optional[Path] = None, meta: Optional[dict] = None,
+              level: int = 0) -> RegionVoxels:
+    """The region as voxels (`level`: the one a region grown on a slice is grown at). ValueError when its mask is not there (a region grown in 3D that has not been grown yet)."""
     from .region_grow import Mask, open_mask
     vol_dir = Path(vol_dir)
     meta = meta or read_meta(vol_dir)
@@ -230,8 +231,8 @@ def voxels_of(vol_dir: Path, kind: str, spec: dict, mask_file: Optional[Path] = 
         if mask_file is None or not Path(mask_file).is_file():
             raise ValueError("The region has not been grown yet" if kind == GROWN else "The region's mask is missing")
         return MaskVoxels(meta, open_mask(Path(mask_file)))
-    if kind == GROWN:   # (on one slice: grown again at full resolution, a mask one voxel thick)
-        g = grow_plane(vol_dir, spec, 0)
+    if kind == GROWN:   # (on one slice: grown again, at full resolution unless told otherwise, a mask one voxel thick)
+        g = grow_plane(vol_dir, spec, level)
         iu, iv, n = PLANES[spec["plane"]]
         mask2d = g["mask"]                               # (v, u)
         shape = [1, 1, 1]
@@ -244,7 +245,7 @@ def voxels_of(vol_dir: Path, kind: str, spec: dict, mask_file: Optional[Path] = 
             vol = mask2d[:, None, :]                     # rows z, columns x
         else:
             vol = mask2d[:, :, None]                     # rows z, columns y
-        return MaskVoxels(meta, Mask.from_bool(vol, origin, 0, g["scale"]))
+        return MaskVoxels(meta, Mask.from_bool(vol, origin, level, g["scale"]))
     if kind in SLICE_KINDS:
         return SliceVoxels(meta, kind, spec)
     return ShapeVoxels(meta, kind, spec)
@@ -269,7 +270,10 @@ def stats_of(vol_dir: Path, rv: RegionVoxels, level: int, *, threads: int = 4,
     started = time.monotonic()
     x0, x1, y0, y1, z0, z1 = rv.box(level)
     acc = Accumulator(keys)
-    if x1 > x0 and y1 > y0 and z1 > z0:
+    more = None
+    if stats.groups_of(acc.keys):
+        more = stats.compute(vol_dir, rv, level, level_dims(rv.meta, level), acc, threads=threads, progress=progress)
+    elif x1 > x0 and y1 > y0 and z1 > z0:
         reader = _Reader(VolumeSlicesKiln(Path(vol_dir), level), x0, x1, y0, y1, threads=threads)
         try:
             parts = slabs(z0, z1, (x1 - x0) * (y1 - y0))
@@ -282,6 +286,10 @@ def stats_of(vol_dir: Path, rv: RegionVoxels, level: int, *, threads: int = 4,
         finally:
             reader.close()
     res = _result(rv.meta, level, acc, started)
+    if more:
+        res["values"].update(more.pop("values"))
+        res["exact"].update(more.pop("exact"))
+        res.update(more)
     if isinstance(rv, SliceVoxels):   # (area, outline: the slice-only statistics of the catalogue)
         extra = {k: v for k, v in rv.geometry(level, acc.count).items() if k in acc.keys}
         res["values"].update(extra)

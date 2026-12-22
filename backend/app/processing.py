@@ -435,7 +435,7 @@ def _run_region_stats(session: Session, task: ProcessingTask, progress: Callable
         from .helpers.region_grow import mask_path
         vol_dir = settings.VOLUMES_DIR / volume.slug
         result = region_stats.compute(vol_dir, region.kind, json.loads(region.spec), level=level, progress=progress,
-                                      mask_path=mask_path(vol_dir, region.id), keys=params.get("keys"))
+                                      mask_path=mask_path(vol_dir, region.id), keys=params.get("keys"), reference=params.get("reference"))
     except (ValueError, SliceError) as exc:
         raise TaskError(str(exc)) from exc
     region = current()

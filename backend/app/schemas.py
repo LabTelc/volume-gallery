@@ -636,7 +636,25 @@ class RegionExportUrl(BaseModel):
 
 class RegionStatsRequest(BaseModel):
     level: int = Field(default=0, ge=0, le=64)      # the level the statistics are computed at (0: full resolution)
-    keys: Optional[List[str]] = Field(default=None, max_length=64)   # which (GET /api/stats/catalogue); None: the default ones
+    keys: Optional[List[str]] = Field(default=None, max_length=200)  # which (GET /api/stats/catalogue); None: the default ones
+    groups: List[str] = Field(default=[], max_length=16)             # and every one of these groups (the catalogue's)
+    reference_id: Optional[int] = None                               # the region the "reference" group compares with
+
+
+class StatsCurve(BaseModel):
+    x: List[float]
+    y: List[float]
+
+
+class StatsReference(BaseModel):
+    id: Optional[int] = None
+    name: str
+
+
+class StatsSettings(BaseModel):
+    groups: List[str] = []                       # beyond the basic ones
+    gray_levels: Optional[int] = None            # textures: the steps the values were put in
+    reference: Optional[StatsReference] = None   # what SNR and CNR were taken against
 
 
 class RegionStats(BaseModel):
@@ -651,15 +669,19 @@ class RegionStats(BaseModel):
     unit: Optional[str] = None
     computed_at: str
     seconds: Optional[float] = None
+    # power_spectrum (cycles per unit of length), autocorrelation (by distance), radial_profile (0 centre, 1 outermost)
+    curves: Dict[str, StatsCurve] = {}
+    settings: Optional[StatsSettings] = None
 
 
 class StatDef(BaseModel):
     key: str
     label: str
     title: str
-    kind: Literal["count", "value", "length", "area", "volume"]
+    kind: Literal["count", "value", "length", "area", "volume", "per_length"]
     scope: Literal["all", "slice"]
     default: bool
+    group: str = "basic"
 
 
 class StatsCatalogue(BaseModel):
@@ -677,7 +699,9 @@ class StatsSelection(BaseModel):
 class StatsRequest(BaseModel):
     selection: StatsSelection
     level: int = Field(default=0, ge=0, le=64)
-    keys: Optional[List[str]] = Field(default=None, max_length=64)
+    keys: Optional[List[str]] = Field(default=None, max_length=200)
+    groups: List[str] = Field(default=[], max_length=16)
+    reference_id: Optional[int] = None
 
 
 class StatsResponse(BaseModel):

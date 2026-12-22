@@ -75,8 +75,8 @@ export function settingsLine(spec, levelText) {
   ].join(" \u00b7 ");
 }
 
-const W = 340, LEFT = 40, RIGHT = 8;
-const f1 = (v) => v.toFixed(1);
+export const W = 340, LEFT = 40, RIGHT = 8;     // (the charts' size: stats-charts.js too)
+export const f1 = (v) => v.toFixed(1);
 
 /** The top of an axis: 1, 2 or 5 times a power of ten, at or above the largest value. */
 export function niceTop(v) {

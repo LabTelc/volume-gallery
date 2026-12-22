@@ -590,7 +590,7 @@ const q = (s) => `"${String(s ?? "").replace(/"/g, '""')}"`;
 export function regionsCsv(list) {
   const unit = list.find((r) => r.stats?.unit)?.stats.unit ?? "unit";
   // (the columns of the slice regions' CSV where they mean the same: id, name, kind, plane, voxels, volume, mean)
-  const keys = regionCsvKeys();      // (the catalogue's: voxels, volume, mean, sd, min, max, median)
+  const keys = regionCsvKeys(list.map((r) => r.stats?.values));   // (voxels, volume, mean, sd, min, max, median, and what else was computed)
   const rows = [["id", "name", "kind", "plane", "axis", "center_x", "center_y", "center_z", "size_x", "size_y", "size_z", "level", ...csvHeader(keys, unit),
     "seed", "range", "turn_x", "turn_y", "turn_z", "description"]];
   for (const r of list) {
