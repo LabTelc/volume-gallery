@@ -1,4 +1,4 @@
-// The saved regions of a volume as the slice panes and the 3D view draw them, whichever panel is open: the Measure & regions
+// The saved regions of a volume as the slice panes and the 3D view draw them, whichever panel is open: the Regions
 // panel (regions-ui.js) and the Pores panel (pores-ui.js) share one list. It lives on the SliceViews object (`regionsData`),
 // so it outlives the panels, and the regions stay drawn after they close.
 import { api } from "../api.js";

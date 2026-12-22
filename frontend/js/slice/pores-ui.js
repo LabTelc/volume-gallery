@@ -143,7 +143,7 @@ export function mountPores(host, views, { dataset, getHistogram, readOnly = fals
         <span class="ctl-row-label">${tr("Smallest")}</span>
         <input type="number" class="ctl-select-input" data-role="min" min="1" step="1" value="${form.minVoxels}"><span class="region-unit">${tr("voxels")}</span></label>
       <div class="filter-note" data-role="min-text">${escapeHtml(minText())}</div>
-      ${regions.length ? `<label class="ctl-select-row" title="${tr("Look for pores only inside this region (Tools > Measure & regions)")}">
+      ${regions.length ? `<label class="ctl-select-row" title="${tr("Look for pores only inside this region (Tools > Regions)")}">
         <span class="ctl-row-label">${tr("Inside")}</span>
         <select class="ctl-select-input" data-role="region"><option value="">${tr("The whole volume")}</option>
           ${regions.map((r) => `<option value="${r.id}" ${r.id === form.regionId ? "selected" : ""}>${escapeHtml(r.name)}</option>`).join("")}</select></label>` : ""}
@@ -274,7 +274,7 @@ export function mountPores(host, views, { dataset, getHistogram, readOnly = fals
       <div data-role="table"></div>` : ""}
       <div class="filter-row region-actions">
         ${s.pores ? `<button type="button" class="ctl-mini-btn" data-act="csv" title="${tr("Every pore with its volume, position, mean value and axes")}">${tr("Download CSV")}</button>` : ""}
-        <button type="button" class="ctl-mini-btn" data-act="regions" title="${tr("Name, colour, how it is drawn in 3D, and export of the numbered pores as NRRD: Tools > Measure & regions")}">${tr("Colour and export…")}</button>
+        <button type="button" class="ctl-mini-btn" data-act="regions" title="${tr("Name, colour, how it is drawn in 3D, and export of the numbered pores as NRRD: Tools > Regions")}">${tr("Colour and export…")}</button>
         ${del}
       </div>`;
     drawTable();
@@ -435,7 +435,7 @@ export function mountPores(host, views, { dataset, getHistogram, readOnly = fals
     else if (act === "delete" && r) remove(r);
     else if (act === "regions" && r) {
       data.selected = r.id;
-      window.dispatchEvent(new CustomEvent("vg:open-tool", { detail: { tool: "measure" } }));
+      window.dispatchEvent(new CustomEvent("vg:open-tool", { detail: { tool: "regions" } }));
     } else if (act === "csv" && r) {
       try { startDownload(await api.poresCsv(volumeId, r.id)); } catch (err) { say(String(err?.message ?? err)); }
     }
