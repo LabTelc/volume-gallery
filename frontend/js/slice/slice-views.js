@@ -22,6 +22,8 @@ import { LOCK_MESSAGE, LOCK_MESSAGE_MS } from "./filter-lock.js";
 import { Overlay3D } from "./overlay-3d.js";
 import { hitHandle, paneMeasureSvg, pointFromPane, roundPoint } from "./measure.js";
 import { paneNotesSvg, paneRoiSvg } from "./annotation-svg.js";
+import { paneRegionSvg } from "./region-svg.js";
+import { MAX_POLYGON_POINTS, moved, polygonFrom, shapeFromDrag, turned, withFace, withPoint } from "./region-geom.js";
 import { KINDS, shown } from "./measure-kinds.js";
 import { PLANE_KEYS } from "./roi.js";
 import { computeRoiStats } from "./roi-compute.js";
@@ -127,7 +129,7 @@ export class Pane {
         <span class="slice-title" style="color:${AXIS_COLORS[info.normal]}" title="${info.label} plane (scroll to move it along ${info.normal.toUpperCase()}; drag a crosshair line to turn the planes)">${info.label}</span>
         <span class="slice-sub"></span>
         <span class="slice-btns">
-          <button type="button" data-act="measure" title="Measure distances (M): click two points" aria-pressed="false">\ud83d\udccf</button>
+          <button type="button" data-act="measure" title="Measure (M): the ruler, and the Measure &amp; regions panel (distances, angles, paths, regions and notes)" aria-pressed="false">\ud83d\udccf</button>
           <button type="button" data-act="reset" title="Reset zoom and pan (R)">\u21ba</button>
           <button type="button" data-act="max" title="Maximize / restore (double-click)">\u2922</button>
         </span>
@@ -155,6 +157,7 @@ export class Pane {
     this.ro.observe(el);
     ensureMeasureStyles();
     this.bindEdgeHelper(); // (first, and in the capture phase: while it waits it takes the pointer from everything else)
+    this.bindRegionInput(); // (also in the capture phase: a region's handle, or drawing a new region, comes before the cursor)
     this.bindInput();
     this.bindTouch();
     this.showTouchTool();
@@ -487,8 +490,13 @@ export class Pane {
         statsOf: (id) => st.roiStats.get(id)?.stats,
       }) : { svg: "", handles: [] };
       const notes = st.showNotes ? paneNotesSvg({ ...common, notes: st.notes.filter(shown), selected: st.noteSel }) : { svg: "", handles: [] };
+      const polyDraft = this.polyDraft && st.regionEdit?.tool === "polygon" ? { open: true, pts: this.polyDraft.pts.map((q) => [q[PLANE_KEYS[this.axis].u], q[PLANE_KEYS[this.axis].v]]) } : null;
+      const regions = this.alongOwnAxis && (st.regions.length || this.regionDraft || polyDraft || st.regionGrow) ? paneRegionSvg({
+        ...common, regions: st.regions, selected: st.regionSel, editing: !!st.regionEdit, draft: this.regionDraft ?? polyDraft, grow: st.regionGrow, sliceMask: st.regionSliceMask,
+      }) : { svg: "", handles: [] };
+      this.regionHandles = regions.handles;
       this.handles = [...meas.handles, ...roi.handles, ...notes.handles];
-      parts.push(roi.svg, meas.svg, notes.svg);
+      parts.push(regions.svg, roi.svg, meas.svg, notes.svg);
     }
     this.svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
     this.svg.innerHTML = parts.join("");
@@ -565,6 +573,12 @@ export class Pane {
     return best;
   }
 
+  /** A point (voxel coordinates) in pane pixels. */
+  toScreen(p) {
+    const st = this.state, cp = st.paneGeom(this.axis).project(p);
+    return planeToPixel(cp.a, cp.b, this.size.width, this.size.height, this.absView(), this.ppv(), st.flips[this.axis]);
+  }
+
   /** The cursor in pane pixels. */
   cursorPx() {
     const st = this.state, cp = st.paneGeom(this.axis).project(st.pos);
@@ -632,12 +646,145 @@ export class Pane {
     el.addEventListener("pointercancel", (e) => { if (e.pointerId === id) { id = null; this.views.filter?.cancelEdgeDrag?.(); } }, { capture: true });
   }
 
+  /**
+   * Presses for the named regions (Tools > Measure & regions, while its panel is open): on a handle of a region (select it; move it or
+   * one of its faces), or anywhere while a drawing tool is chosen (drag out a new region). Everything else goes on to the
+   * other handlers. Mouse, pen and touch alike.
+   */
+  bindRegionInput() {
+    const el = this.el;
+    let id = null;
+    const take = (e, phase) => {
+      if (phase === "down") {
+        if (id !== null || e.button !== 0 || e.shiftKey || e.target.closest(".slice-head, .slice-tools")) return;
+        const { x, y } = this.local(e);
+        if (!this.regionDown(x, y, e.pointerType === "touch" ? 18 : 9)) return;
+        id = e.pointerId;
+        el.setPointerCapture(id);
+        el.focus({ preventScroll: true });
+      } else {
+        if (e.pointerId !== id) return;
+        const { x, y } = this.local(e);
+        if (phase === "move") this.regionMove(x, y, e.shiftKey);
+        else { id = null; this.regionUp(phase === "cancel"); }
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    el.addEventListener("pointerdown", (e) => take(e, "down"), { capture: true });
+    el.addEventListener("pointermove", (e) => take(e, "move"), { capture: true });
+    el.addEventListener("pointerup", (e) => take(e, "up"), { capture: true });
+    el.addEventListener("pointercancel", (e) => take(e, "cancel"), { capture: true });
+  }
+
+  /** A press for the regions: true when it is theirs (see bindRegionInput). */
+  regionDown(x, y, tolerance) {
+    const st = this.state, edit = st.regionEdit;
+    if (!edit || st.layout === "filter") return false;
+    const hit = this.alongOwnAxis ? hitHandle(this.regionHandles ?? [], x, y, tolerance) : null;
+    if (hit) {
+      const r = st.regions.find((q) => q.id === hit.id);
+      edit.onSelect(hit.id);
+      this.rdrag = r?.editable && r.kind !== "grown" && r.kind !== "mask" ? { ...hit, kind: r.kind, spec0: r.spec, start: this.measurePoint(x, y), sx: x, sy: y, moved: false, spec: null } : { what: "none" };
+      return true;
+    }
+    if (!edit.tool) return false;
+    if (!this.alongOwnAxis) {
+      this.flashHud("Regions are drawn on the slices of the stack: reset the orientation first", 3000);
+      return true;
+    }
+    if (edit.tool === "polygon") { this.polygonClick(x, y, tolerance); this.rdrag = { what: "none" }; return true; }
+    this.rdrag = { what: edit.tool === "grow" ? "seed" : "draw", start: this.measurePoint(x, y), sx: x, sy: y, moved: false };
+    return true;
+  }
+
+  /**
+   * A click with the Polygon tool: a corner (on the slice of the first one; Shift is not needed), or, on the first corner once
+   * there are three, the polygon closed and made. Enter makes it too, Backspace takes the last corner back, Esc drops it.
+   */
+  polygonClick(x, y, tolerance) {
+    const p = this.measurePoint(x, y), n = PLANE_KEYS[this.axis].n;
+    const d = this.polyDraft;
+    if (d && (d.axis !== this.axis || Math.floor(p[n]) !== Math.floor(d.pts[0][n]))) {
+      this.flashHud("A polygon lies on one slice: finish it there (Enter) or press Esc", 3000);
+      return;
+    }
+    if (d && d.pts.length >= 3) {
+      const first = this.toScreen(d.pts[0]);
+      if (first && Math.hypot(first.x - x, first.y - y) <= tolerance) { this.finishPolygonRegion(); return; }
+    }
+    if (!d) this.polyDraft = { axis: this.axis, pts: [p] };
+    else if (d.pts.length < MAX_POLYGON_POINTS) d.pts.push(p);
+    else this.flashHud(`At most ${MAX_POLYGON_POINTS} corners: click the first one or press Enter`, 2500);
+    if (this.polyDraft.pts.length === 1) this.flashHud("Click the corners; click the first one again (or Enter) to close the polygon", 3500);
+    this.views.requestRender();
+  }
+
+  finishPolygonRegion() {
+    const d = this.polyDraft, edit = this.state.regionEdit;
+    this.polyDraft = null;
+    if (d && d.pts.length >= 3 && edit) edit.onCreate(...Object.values(polygonFrom(d.axis, d.pts)));
+    else if (d) this.flashHud("A polygon needs three corners at least", 2500);
+    this.views.requestRender();
+  }
+
+  regionMove(x, y, shift = false) {
+    const d = this.rdrag, st = this.state, edit = st.regionEdit;
+    if (!d || d.what === "none" || d.what === "seed" || !edit) return;
+    if (!d.moved && Math.hypot(x - d.sx, y - d.sy) <= 3) return;   // (a click is not a drag)
+    d.moved = true;
+    const p = this.measurePoint(x, y);
+    const keys = PLANE_KEYS[this.axis];
+    if (d.what === "draw") {
+      const snap = (q) => (edit.tool === "box" ? { x: Math.round(q.x), y: Math.round(q.y), z: q.z, [keys.n]: q[keys.n] } : q);
+      this.regionDraft = shapeFromDrag(edit.tool, this.axis, snap(d.start), snap(p), st.spacing);
+      this.views.requestRender();
+      return;
+    }
+    if (d.what === "center") {
+      d.spec = moved(d.spec0, { [keys.u]: Math.round(p[keys.u] - d.start[keys.u]), [keys.v]: Math.round(p[keys.v] - d.start[keys.v]) }, d.kind);
+    } else if (d.what === "turn") {
+      // the angle the pointer went round the centre, physically, in whole degrees (Shift: steps of 15)
+      const c = d.spec0.center, sp = st.spacing, iu = { x: 0, y: 1, z: 2 }[keys.u], iv = { x: 0, y: 1, z: 2 }[keys.v];
+      const ang = (q) => Math.atan2((q[keys.v] - c[iv]) * sp[keys.v], (q[keys.u] - c[iu]) * sp[keys.u]);
+      let deg = ((ang(p) - ang(d.start)) * 180) / Math.PI;
+      const step = shift ? 15 : 1;
+      deg = Math.round(deg / step) * step;
+      // from u towards v is a turn about +n when (u, v, n) is right-handed (XY, YZ), about -n otherwise (XZ)
+      const hand = this.axis === "xz" ? -1 : 1;
+      d.spec = turned(d.spec0, keys.n, (hand * deg * Math.PI) / 180, d.kind);
+    } else if (d.what === "point") {
+      d.spec = withPoint(d.spec0, d.i, p[keys.u], p[keys.v]);
+    } else {
+      d.spec = withFace(d.spec0, d.a, d.side, Math.round(p[d.a]), d.kind);
+    }
+    edit.onChange(d.id, d.spec, false);
+  }
+
+  regionUp(cancelled) {
+    const d = this.rdrag, st = this.state, edit = st.regionEdit;
+    this.rdrag = null;
+    const draft = this.regionDraft;
+    this.regionDraft = null;
+    if (!d || !edit) { this.views.requestRender(); return; }
+    if (d.what === "seed") {
+      if (!cancelled) edit.onSeed?.(this.axis, d.start);
+    } else if (d.what === "draw") {
+      if (!cancelled && draft) edit.onCreate(draft.kind, draft.spec);
+      else if (!cancelled && !d.moved) this.flashHud("Drag to draw the region (Esc: stop drawing)", 2500);
+    } else if (d.what !== "none" && d.moved && d.spec) {
+      edit.onChange(d.id, cancelled ? d.spec0 : d.spec, true);
+    }
+    this.views.requestRender();
+  }
+
   bindInput() {
     const el = this.el;
     const st = () => this.state;
     let spaceDown = false;
 
-    el.addEventListener("contextmenu", (e) => e.preventDefault());
+    const noMenu = (e) => e.preventDefault();
+    el.addEventListener("contextmenu", noMenu);
 
     el.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "touch" || e.target.closest(".slice-head, .slice-tools")) return; // touch: see bindTouch()
@@ -655,7 +802,7 @@ export class Pane {
       }
       const { x, y } = this.local(e);
       const line = e.button === 0 && !e.shiftKey && !spaceDown ? this.lineAt(x, y) : null;
-      const mode = line ? "rotate" : e.button === 1 || (e.button === 0 && (e.shiftKey || spaceDown)) ? "pan" : e.button === 0 ? "cursor" : null;
+      const mode = line ? "rotate" : e.button === 1 || e.button === 2 || (e.button === 0 && (e.shiftKey || spaceDown)) ? "pan" : e.button === 0 ? "cursor" : null;
       const off = mode === "cursor" ? this.grabCursor(x, y) : null; // (the cursor follows the pointer from where it was grabbed)
       if (!mode || (mode === "cursor" && !off)) return;
       if (!this.allow(mode === "rotate" ? "rotate-drag" : mode === "cursor" ? "cursor-drag" : "pan")) { e.preventDefault(); return; }
@@ -663,6 +810,7 @@ export class Pane {
       el.setPointerCapture(e.pointerId);
       this.drag = { mode, id: e.pointerId, x, y, off, rot: mode === "rotate" ? this.startRotate(x, y) : null };
       if (mode === "rotate") this.el.style.cursor = "grabbing";
+      if (e.button === 2) window.addEventListener("contextmenu", noMenu, true); // (Windows opens it on release: maybe outside the pane)
       st().beginInteraction();
     });
 
@@ -696,6 +844,7 @@ export class Pane {
       if (!this.drag || this.drag.id !== e.pointerId) return;
       const was = this.drag.mode;
       this.drag = null;
+      setTimeout(() => window.removeEventListener("contextmenu", noMenu, true)); // (the menu's event comes right after this one)
       if (was === "rotate") { const p = this.local(e); this.el.style.cursor = ""; this.setHotLine(this.lineAt(p.x, p.y)); }
       st().endInteraction();
     };
@@ -745,6 +894,14 @@ export class Pane {
       else if (k === "i") s.setInvert(!s.invert);
       else if ((k === "l" || k === "L") && filterLayout) this.views.toggleFilterLock();
       else if (k === "m" && !filterLayout) s.setMeasuring(!s.measuring);
+      else if (this.polyDraft && s.regionEdit?.tool === "polygon" && (k === "Enter" || k === "Escape" || k === "Backspace")) {
+        if (k === "Enter") this.finishPolygonRegion();
+        else if (k === "Escape" || this.polyDraft.pts.length <= 1) this.polyDraft = null;
+        else this.polyDraft.pts.pop();
+        this.views.requestRender();
+      }
+      else if (k === "Escape" && s.regionEdit?.tool) s.regionEdit.onCancel();
+      else if ((k === "Delete" || k === "Backspace") && s.regionEdit && s.regionSel !== null && s.regions.find((r) => r.id === s.regionSel)?.editable) s.regionEdit.onDelete(s.regionSel);
       else if (k === "Escape" && (s.pending || s.measuring)) { if (s.pending) s.setPending(null); else s.setMeasuring(false); this.rubber = null; }
       else if (k === "Enter" && this.measuringHere && (s.measureKind === "path" || s.measureKind === "polygon")) { if (s.measureKind === "path") s.finishPath(); else s.finishPolygon(); this.rubber = null; }
       else if (k === "Backspace" && s.pendingPts.length) s.undoPending();
@@ -877,7 +1034,7 @@ export class Pane {
     else if (d.kind === "roi-draw") {
       const draft = this.draft;
       this.draft = null;
-      if (d.moved && draft && st.addRoi(draft.shape, draft.axis, draft.pts) === null) this.flashHud("At most 12 regions: delete one first", 2500);
+      if (d.moved && draft && st.addRoi(draft.shape, draft.axis, draft.pts) === null) this.flashHud("At most 12 slice regions: delete one first", 2500);
     } else if (!d.moved && d.kind === "pending" && st.measureKind === "path" && d.end === st.pendingPts.length - 1 && st.pendingPts.length >= 2) st.finishPath(); // a click on the last point ends the path
     else if (!d.moved && d.kind === "poly-pending" && d.end === 0 && st.pendingPts.length >= 3) st.finishPolygon(); // a click on the first point closes the polygon
     if (!st.pending) this.rubber = null;
@@ -1133,6 +1290,13 @@ export class SliceViews {
       state.on("measure", () => { if (!state.pending) for (const p of Object.values(this.panes)) p.rubber = null; this.requestRender(); }),
       state.on("measurekind", () => { for (const p of Object.values(this.panes)) { p.rubber = null; p.draft = null; } this.requestRender(); }),
       state.on("notes", () => this.requestRender()),
+      state.on("regions", () => {
+        for (const p of Object.values(this.panes)) {
+          p.el.dataset.drawing = state.regionEdit?.tool ? "1" : "0";
+          if (state.regionEdit?.tool !== "polygon") p.polyDraft = null;   // (another tool, or none: the corners clicked so far go)
+        }
+        this.requestRender();
+      }),
       state.on("roi", (e) => { this.requestRender(); this.onRoiEvent(e); }),
       state.on("slab", () => this.recomputeRois()),
       state.on("channel", () => this.recomputeRois()),
@@ -1153,6 +1317,7 @@ export class SliceViews {
   attachViewer(viewer) {
     this.viewer = viewer;
     this.measure3d?.attachViewer(viewer);
+    for (const hook of this._viewerHooks ?? []) hook(viewer);   // (e.g. the regions' label layers, region-labels-3d.js)
     if (!this._loop && !this._disposed) this._loop = requestAnimationFrame(this._viewerLoop);
   }
   detachViewer() {
@@ -1421,7 +1586,7 @@ export class SliceViews {
   // ---------------------------------------------------------- regions of interest
 
   onRoiEvent(e) {
-    if (e.kind === "added" || e.kind === "moved" || e.kind === "depth") this.scheduleRoi(e.id);
+    if (e.kind === "added" || e.kind === "moved" || e.kind === "thickness") this.scheduleRoi(e.id);
     else if (e.kind === "loaded") for (const r of this.state.rois) this.scheduleRoi(r.id, 0);
     else if (e.kind === "removed" || e.kind === "cleared") {
       const live = new Set(this.state.rois.map((r) => r.id));
@@ -1455,7 +1620,7 @@ export class SliceViews {
     this._roiJobs.get(id)?.abort();
     const ac = new AbortController();
     this._roiJobs.set(id, ac);
-    st.setRoiStats(id, { busy: true, done: 0, total: roi.depth });
+    st.setRoiStats(id, { busy: true, done: 0, total: roi.thickness });
     try {
       const stats = await computeRoiStats({
         roi, state: st, client: this.client, channel: st.channel, signal: ac.signal,

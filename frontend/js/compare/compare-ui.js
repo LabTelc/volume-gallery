@@ -104,7 +104,7 @@ export function openComparePicker({ volumes, volumeA = null }) {
 export const COMPARE_ICON = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="2.5" width="5.5" height="11" rx="1"/><rect x="9" y="2.5" width="5.5" height="11" rx="1"/><path d="M8 1v14" stroke-dasharray="1.5 1.5"/></svg>`;
 
 /**
- * The Compare button of a volume's viewer: the comparisons this volume is part of, and (editors) "Compare with
+ * Tools > Compare of a volume's viewer: the comparisons this volume is part of, and (editors) "Compare with
  * another volume…" of its project. `volume`: {id, title, project_id}.
  */
 export async function openVolumeComparisons({ volume, isEditor }) {

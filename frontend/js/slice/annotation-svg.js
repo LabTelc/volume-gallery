@@ -3,18 +3,17 @@
 // regions of its own plane that lie on the slice it shows; a note shows on the slice its point is on.
 
 import { labelSvg, onSlice } from "./measure.js";
-import { formatPower } from "./measure-kinds.js";
 import { planeToPixel } from "./geometry.js";
-import { formatValue, roiOutline } from "./roi.js";
+import { roiOutline } from "./roi.js";
+import { sliceRegionStats, statsSummary } from "./stats-catalogue.js";
 import { shortNote } from "./notes.js";
 
 const OUTLINE = "#000";
 const ROI_COLOR = "#ff9f43", ROI_SELECTED = "#ffd84a", NOTE_COLOR = "#7ac7ff";
 
-/** The one-line statistics under a region's name: its area and mean value (or nothing before they are known). */
+/** The one-line statistics beside a slice region's name: "mean … · area", as a region's (or nothing before they are known). */
 export function roiLine(stats, unit) {
-  if (!stats) return "";
-  return `${formatPower(stats.area, unit, 2)} · mean ${formatValue(stats.mean)}`;
+  return stats ? statsSummary(sliceRegionStats(stats, unit), unit) : "";
 }
 
 /**
@@ -61,7 +60,7 @@ export function paneRoiSvg({ geom, rois, selected = null, draft = null, pendingP
     });
     const top = topOf(outline);
     const line = roiLine(statsOf(roi.id), unit);
-    parts.push(labelSvg(top.x, top.y - 8, line ? `${roi.label}: ${line}` : roi.label, color));
+    parts.push(labelSvg(top.x, top.y - 8, line ? `${roi.name}: ${line}` : roi.name, color));
   }
   if (draft && draft.axis === geom.axis) {
     const outline = roiOutline({ ...draft, id: 0 }, 64).map(px);

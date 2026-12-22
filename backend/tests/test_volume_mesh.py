@@ -233,3 +233,57 @@ class TestTheTask:
         kept = db.get(Mesh, done["params"]["mesh_id"])
         db.refresh(kept)
         assert kept.status == AssetStatus.ready and (settings.MESHES_DIR / kept.slug / "mesh.nxz").exists()
+
+
+# ------------------------------------------------------------------------------------------- inside a region
+
+class TestInsideARegion:
+    def test_a_box_region_cuts_the_sphere_and_closes_it(self, sphere_dir, tmp_path):
+        from app.helpers import region_stats as rs
+        from app.helpers.region_voxels import voxels_of
+        # the half of the sphere below z = 75 (voxels 0..74), as a box region of level 0 coordinates
+        spec = rs.clean_spec("box", {"center": [W / 2, H / 2, 37.5], "half": [W / 2, H / 2, 37.5]}, (W, H, D))
+        rv = voxels_of(sphere_dir, "box", spec)
+        out = tmp_path / "half.ply"
+        result = vm.run_surface(sphere_dir, 0, EDGE, None, out, tmp_path / "scratch", region=rv.box(0), within=rv)
+        verts, faces = read_ply(out)
+        assert open_edges(faces) == 0 and result["pieces"] == 1
+        half = 4 / 3 * np.pi * RADIUS ** 3 / 2 * 2 * 2 * 3
+        assert signed_volume(verts, faces) == pytest.approx(half, rel=0.03)
+        # (the cap lies between the last voxel inside, centre 74.5, and the first outside, centre 75.5)
+        assert 74.5 * 3 < verts[:, 2].max() <= 75.5 * 3 + 1e-3
+
+    def test_a_turned_box_takes_a_slab_through_the_sphere(self, sphere_dir, tmp_path):
+        import math
+        from app.helpers import region_stats as rs
+        from app.helpers.region_voxels import voxels_of
+        # a slab 10 voxels thick through the centre, turned 45 degrees about y
+        q = [math.cos(math.pi / 8), 0.0, math.sin(math.pi / 8), 0.0]
+        spec = rs.clean_spec("box", {"center": list(CENTRE), "half": [5.0, 60.0, 60.0], "rotation": q}, (W, H, D))
+        rv = voxels_of(sphere_dir, "box", spec)
+        result = vm.run_surface(sphere_dir, 0, EDGE, None, tmp_path / "slab.ply", tmp_path / "scratch", region=rv.box(0), within=rv)
+        assert result["pieces"] == 1
+        # the voxels inside both: those of the sphere's threshold that the slab holds
+        inside = rv.layers(0, 0, D, (0, W, 0, H))
+        assert result["inside_voxels"] == int(((_sphere() >= EDGE) & inside).sum()) > 10000
+
+    def test_the_api_cuts_to_a_region_and_says_so(self, client, make_sphere, editor, auth, db, fake_nexus):
+        volume = make_sphere()
+        made = client.post(f"/api/volumes/{volume.id}/regions", json={
+            "name": "Lower half", "kind": "box", "spec": {"center": [W / 2, H / 2, 37.5], "half": [W / 2, H / 2, 37.5]},
+        }, headers=auth(editor))
+        assert made.status_code == 200, made.text
+        rid = made.json()["id"]
+        whole = client.post(f"/api/processing/volume-mesh/{volume.id}/estimate", json={"level": 0, "lo": EDGE}, headers=auth(editor)).json()
+        half = client.post(f"/api/processing/volume-mesh/{volume.id}/estimate", json={"level": 0, "lo": EDGE, "region_id": rid},
+                           headers=auth(editor)).json()
+        assert half["inside_volume"] == pytest.approx(whole["inside_volume"] / 2, rel=0.08)
+        res = ask(client, auth(editor), volume, region_id=rid)
+        assert res.status_code == 200, res.text
+        task = client.get(f"/api/processing/tasks/{res.json()['id']}", headers=auth(editor)).json()
+        assert task["status"] == "ready", task["status_log"]
+        assert any("Only inside region “Lower half”" in line for line in task["status_log"])
+        mesh = db.get(Mesh, task["params"]["mesh_id"])
+        assert "inside region “Lower half”" in mesh.description and json.loads(mesh.derived_spec)["region_id"] == rid
+        # a region of another volume, or none
+        assert ask(client, auth(editor), volume, region_id=rid + 999).status_code == 404

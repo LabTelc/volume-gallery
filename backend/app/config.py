@@ -184,6 +184,13 @@ class Settings:
     # Bookmarks and camera paths one user may keep per volume (0 = no limit). A bookmark carries a small picture
     # (up to 60 kB), so this also bounds how much one user can put in the database.
     MAX_BOOKMARKS_PER_USER: int = max(0, int(os.environ.get("VG_MAX_BOOKMARKS_PER_USER") or "10"))
+    # Named regions of interest of a volume (Tools > Regions): at most so many per volume (0 = no limit), and the
+    # statistics of a region whose bounding box holds at most REGION_SYNC_VOXELS voxels (at the level asked for) are
+    # computed during the request; a larger one is a task on the Queue page.
+    MAX_REGIONS_PER_VOLUME: int = max(0, int(os.environ.get("VG_MAX_REGIONS_PER_VOLUME") or "200"))
+    REGION_SYNC_VOXELS: int = max(0, int(os.environ.get("VG_REGION_SYNC_VOXELS") or "32000000"))
+    # A region grown through the volume is grown at a level of at most this many voxels (the finest such level by default).
+    REGION_GROW_VOXELS: int = max(1, int(os.environ.get("VG_REGION_GROW_VOXELS") or "512000000"))
     MAX_PATHS_PER_USER: int = max(0, int(os.environ.get("VG_MAX_PATHS_PER_USER") or "5"))
 
     # Folder with the DejaVu Sans fonts (DejaVuSans.ttf, -Bold, -Oblique, -BoldOblique, DejaVuSansMono.ttf) used for the PDF

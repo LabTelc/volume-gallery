@@ -26,6 +26,7 @@ remove, remove_result does it), by registering it in RUNNERS and by adding
 an endpoint that creates the task (routers/processing.py). Nothing else needs to change.
 """
 import json
+import os
 import shutil
 import threading
 import time
@@ -40,7 +41,7 @@ from .database import engine
 from . import report_store
 from .helpers import report_pdf, tiff_export
 from .helpers.slices import SliceError
-from .models import AssetStatus, Mesh, ProcessingTask, Project, ProjectAttachment, ProjectImage, ProjectReport, TaskStatus, User, Volume
+from .models import AssetStatus, Mesh, ProcessingTask, Project, ProjectAttachment, ProjectImage, ProjectReport, TaskStatus, User, Volume, VolumeRegion
 from .utils import _now, get_utc_now
 
 KIND_TIFF = "tiff_export"
@@ -48,10 +49,15 @@ KIND_REPORT_PDF = "report_pdf"
 KIND_FILTER_VOLUME = "filter_volume"   # a new volume made by filtering every slice of another (helpers/filter_volume.py)
 KIND_REGISTER = "register_volumes"     # the automatic registration of a comparison (registration.py)
 KIND_VOLUME_MESH = "volume_mesh"       # a new mesh made from the surface of a threshold of a volume (helpers/volume_mesh.py)
+KIND_REGION_STATS = "region_stats"     # the statistics of a large region (helpers/region_stats.py, routers/regions.py)
+KIND_REGION_GROW = "region_grow"       # a region grown through the whole volume, and its mask (helpers/region_grow.py)
+KIND_REGION_IMPORT = "region_import"   # regions made from a label file (helpers/region_import.py)
+REGION_KINDS = (KIND_REGION_STATS, KIND_REGION_GROW, KIND_REGION_IMPORT)
+REGION_COLORS = ("#ffb020", "#4cc9f0", "#f72585", "#7bd389", "#b388ff", "#ff6b6b", "#ffd166", "#06d6a0")   # (as the panel's)
 #: Kinds whose result is not a file to download: the new dataset stays; the task row only records how it was made.
 DATASET_KINDS = (KIND_FILTER_VOLUME, KIND_VOLUME_MESH)
 #: Kinds with no file at all: what they found is kept in the task's params ("result") and does not expire.
-NO_FILE_KINDS = DATASET_KINDS + (KIND_REGISTER,)
+NO_FILE_KINDS = DATASET_KINDS + (KIND_REGISTER,) + REGION_KINDS
 EXPORTS_DIR = "exports"
 ACTIVE = (TaskStatus.queued, TaskStatus.running)
 FORGET_AFTER = timedelta(days=30)   # how long the rows of expired and failed tasks stay in the list
@@ -303,10 +309,21 @@ def _run_volume_mesh(session: Session, task: ProcessingTask, progress: Callable[
         + (f"between {params['lo']:g} and {hi:g}" if hi is not None else f"above {params['lo']:g}")
         + (f", smoothed by {params.get('sigma', 0):g} voxels" if params.get("sigma") else ""))
     raw = scratch / "surface.ply"
+    within = None
+    if params.get("region_id"):
+        from .helpers import region_voxels
+        region = session.get(VolumeRegion, int(params["region_id"]))
+        if region is None or region.volume_id != source.id:
+            raise TaskError(f"The region “{params.get('region_name') or params['region_id']}” the mesh is cut to was deleted")
+        try:
+            within = region_voxels.voxels_of_row(settings.VOLUMES_DIR / source.slug, region)
+        except ValueError as exc:
+            raise TaskError(f"Region “{region.name}”: {exc}") from exc
+        log(f"Only inside region “{region.name}”")
     try:
         result = volume_mesh.run_surface(
             settings.VOLUMES_DIR / source.slug, level, float(params["lo"]), None if hi is None else float(hi), raw, scratch,
-            sigma=float(params.get("sigma") or 0), region=tuple(params["region"]) if params.get("region") else None,
+            sigma=float(params.get("sigma") or 0), region=tuple(params["region"]) if params.get("region") else None, within=within,
             close=bool(params.get("close", True)), min_faces=int(params.get("min_faces") or 0), keep=int(params.get("keep") or 0),
             max_faces=settings.VOLUME_MESH_MAX_FACES, threads=settings.FILTER_THREADS, progress=layer_progress, log=log,
         )
@@ -386,6 +403,106 @@ def _run_register(session: Session, task: ProcessingTask, progress: Callable[[in
                    f"The alignment could not be improved (similarity ({name}) {result['before']:.4f})"))
 
 
+def _run_region_stats(session: Session, task: ProcessingTask, progress: Callable[[int, int], None]) -> None:
+    """The statistics of a region that is too large to compute during a request. They go in the region's
+    row (and in params["result"]); a region changed or deleted meanwhile gets nothing (its shape is not the one measured)."""
+    from .helpers import region_stats
+    from .models import VolumeRegion
+
+    params = params_of(task)
+    region_id = int(params.get("region_id") or 0)
+
+    def current() -> VolumeRegion:
+        row = session.get(VolumeRegion, region_id)
+        if row is not None:
+            session.refresh(row)
+        if row is None or row.volume_id != task.volume_id:
+            raise TaskError("The region was deleted")
+        if row.kind != params.get("kind") or row.spec != params.get("spec"):
+            raise TaskError("The region was changed: compute its statistics again")
+        return row
+
+    region = current()
+    volume = session.get(Volume, task.volume_id)
+    if volume is None or volume.status != AssetStatus.ready:
+        raise TaskError("The volume is not ready")
+    level = int(params.get("level") or 0)
+    add_log(task, f"Region “{region.name}” ({region.kind}) at level {level}")
+    session.add(task)
+    session.commit()
+    try:
+        from .helpers.region_grow import mask_path
+        vol_dir = settings.VOLUMES_DIR / volume.slug
+        result = region_stats.compute(vol_dir, region.kind, json.loads(region.spec), level=level, progress=progress,
+                                      mask_path=mask_path(vol_dir, region.id), keys=params.get("keys"))
+    except (ValueError, SliceError) as exc:
+        raise TaskError(str(exc)) from exc
+    region = current()
+    result["computed_at"] = get_utc_now().isoformat()
+    region.stats = json.dumps(result)
+    session.add(region)
+    params["result"] = result
+    task.params = json.dumps(params)
+    task.result_bytes = 0
+    values = result["values"]
+    mean = f"mean {values['mean']:.6g} of " if values.get("mean") is not None else ""
+    add_log(task, f"Statistics: {mean}{values['count']:,} voxels ({result['seconds']:.1f} s)")
+
+
+def _run_region_grow(session: Session, task: ProcessingTask, progress: Callable[[int, int], None]) -> None:
+    """Grows a region through the whole volume (helpers/region_grow.py): its mask goes beside the volume's files, its bounding
+    box into its spec and its statistics (at the level it was grown at) into its row. A region changed or deleted meanwhile
+    gets nothing."""
+    from .helpers import region_grow
+    from .models import VolumeRegion
+
+    params = params_of(task)
+    region_id = int(params.get("region_id") or 0)
+
+    def current() -> VolumeRegion:
+        row = session.get(VolumeRegion, region_id)
+        if row is not None:
+            session.refresh(row)
+        if row is None or row.volume_id != task.volume_id:
+            raise TaskError("The region was deleted")
+        if row.spec != params.get("spec"):
+            raise TaskError("The region was changed: it is grown again by a new task")
+        return row
+
+    region = current()
+    volume = session.get(Volume, task.volume_id)
+    if volume is None or volume.status != AssetStatus.ready:
+        raise TaskError("The volume is not ready")
+    spec = json.loads(region.spec)
+    level = int(spec.get("level") or 0)
+    add_log(task, f"Region “{region.name}”: values {spec['lo']:g} to {spec['hi']:g} from voxel "
+                  f"{', '.join(str(v) for v in spec['seed'])}, at level {level}")
+    session.add(task)
+    session.commit()
+    vol_dir = settings.VOLUMES_DIR / volume.slug
+    final = region_grow.mask_path(vol_dir, region.id)
+    tmp = final.with_name(f"{region.id}.task{task.id}.npz")
+    try:
+        try:
+            result = region_grow.grow_volume(vol_dir, spec, tmp, level=level, max_voxels=spec.get("max_voxels"), progress=progress)
+        except (ValueError, SliceError) as exc:
+            raise TaskError(str(exc)) from exc
+        region = current()
+        os.replace(tmp, final)
+    finally:
+        tmp.unlink(missing_ok=True)
+    spec["bbox"] = result.pop("bbox")
+    region.spec = json.dumps(spec)
+    result["computed_at"] = get_utc_now().isoformat()
+    region.stats = json.dumps(result)
+    region.stats_task_id = None
+    session.add(region)
+    params["result"] = result
+    task.params = json.dumps(params)
+    task.result_bytes = 0
+    add_log(task, f"Grown: {result['values']['count']:,} voxels, mean {result['values']['mean']:.6g} ({result['seconds']:.1f} s)")
+
+
 def discard_dataset(session: Session, task: ProcessingTask, reason: Optional[str] = None) -> None:
     """What a filtered copy that did not finish leaves behind. With a `reason` (it failed) the volume stays in the
     list as failed, its files removed; without (it was stopped) the volume is deleted as if it had never been made."""
@@ -437,12 +554,150 @@ def _discard_mesh(session: Session, task: ProcessingTask, reason: Optional[str])
     session.add(mesh)
 
 
+def _import_objects(session: Session, task: ProcessingTask, volume: Volume, upload: Path,
+                    progress: Callable[[int, int], None]) -> None:
+    """The shapes of a VG object file (helpers/region_object.py) as regions of the volume, placed by their position and
+    size: nothing is checked against the volume. A slice region gets its statistics, as one drawn in the viewer does."""
+    from .helpers import region_object, region_stats, region_voxels
+    from .helpers.tiff_export import read_meta
+
+    vol_dir = settings.VOLUMES_DIR / volume.slug
+    try:
+        if upload.stat().st_size > region_object.MAX_BYTES:
+            raise ValueError("The file is too large for a VG object")
+        meta = read_meta(vol_dir)
+        objects, notes = region_object.read_objects(upload.read_bytes(), meta)
+    except (ValueError, SliceError) as exc:
+        raise TaskError(str(exc)) from exc
+    _check_region_room(session, volume, len(objects), "object")
+    made = []
+    for i, o in enumerate(objects):
+        row = VolumeRegion(volume_id=volume.id, name=o["name"], kind=o["kind"], spec=json.dumps(o["spec"]),
+                           color=o["color"] or REGION_COLORS[i % len(REGION_COLORS)], description=o["description"],
+                           visible=True, created_by=task.created_by)
+        size = region_stats.voxels_in_box(meta, o["kind"], o["spec"], 0)
+        if not size:
+            notes.append(f"{o['name']} lies outside this volume or between its voxels: it covers none of them")
+        elif region_stats.is_slice(o["kind"]) and size <= settings.REGION_SYNC_VOXELS:
+            result = region_voxels.stats_of(vol_dir, region_voxels.voxels_of(vol_dir, o["kind"], o["spec"], meta=meta), 0)
+            result["computed_at"] = get_utc_now().isoformat()
+            row.stats = json.dumps(result)
+        made.append(row)
+        progress(i + 1, len(objects))
+    session.add_all(made)                          # (after the last progress, which commits: all or none)
+    session.flush()
+    params = params_of(task)
+    params["result"] = {"regions": [r.id for r in made], "level": 0}
+    task.params = json.dumps(params)
+    task.result_bytes = 0
+    for note in notes[:20]:
+        add_log(task, note)
+    add_log(task, f"Made {len(made):,} region{'s' if len(made) != 1 else ''}: " + ", ".join(r.name for r in made[:12])
+            + (" …" if len(made) > 12 else ""))
+
+
+def _check_region_room(session: Session, volume: Volume, found: int, what: str) -> None:
+    if not settings.MAX_REGIONS_PER_VOLUME:
+        return
+    existing = len(session.exec(select(VolumeRegion.id).where(VolumeRegion.volume_id == volume.id)).all())
+    room = settings.MAX_REGIONS_PER_VOLUME - existing
+    if found > room:
+        raise TaskError(f"The file has {found:,} {what}{'s' if found != 1 else ''}; the volume has room for {max(0, room):,} more regions "
+                        f"(at most {settings.MAX_REGIONS_PER_VOLUME:,})")
+
+
+def _run_region_import(session: Session, task: ProcessingTask, progress: Callable[[int, int], None]) -> None:
+    """Makes a region (kind "mask") of each value of an uploaded label file (helpers/region_import.py): its mask beside the
+    volume's files, its statistics at the level the labels have. All or none: a failure leaves no region behind."""
+    from .helpers import region_grow, region_import, region_stats, region_voxels
+    from .helpers.tiff_export import read_meta
+
+    params = params_of(task)
+    upload = Path(str(params.get("path") or ""))
+    filename = str(params.get("filename") or upload.name)
+    volume = session.get(Volume, task.volume_id)
+    try:
+        if volume is None or volume.status != AssetStatus.ready:
+            raise TaskError("The volume is not ready")
+        if not upload.is_file():
+            raise TaskError("The uploaded file is gone: import it again")
+        if region_import.kind_of(filename) == "object":
+            _import_objects(session, task, volume, upload, progress)
+            return
+        vol_dir = settings.VOLUMES_DIR / volume.slug
+        try:
+            meta = read_meta(vol_dir)
+            parts = region_import.open_parts(upload, filename, meta)
+        except (ValueError, SliceError) as exc:
+            raise TaskError(str(exc)) from exc
+        largest = max((p.voxels for p in parts), default=0)   # (one part is in memory at a time)
+        if largest > settings.REGION_GROW_VOXELS:
+            raise TaskError(f"The labels have {largest:,} voxels, more than the {settings.REGION_GROW_VOXELS:,} "
+                            "one import may have: export them at a coarser level of the volume")
+        found = sum(len(p.values) for p in parts)
+        if not found:
+            raise TaskError("The file has no labels: every voxel is 0")
+        _check_region_room(session, volume, found, "label")
+        levels = sorted({p.level for p in parts})
+        add_log(task, f"{found:,} label{'s' if found != 1 else ''} at level {', '.join(map(str, levels))} of the volume")
+        session.add(task)
+        session.commit()
+        stem = region_import._name_of(filename)
+        made, written = [], []
+        total = found * 2
+        step = 0
+        try:
+            for li, part in enumerate(parts):
+                for value, mask in region_import.split(part.load(), part.level, region_stats._scale(meta, part.level),
+                                                       part.values, part.origin):
+                    entry = part.info.get(value, {})
+                    name = (entry.get("name") or (f"{stem} {value}" if found > 1 else stem))[:120]
+                    color = entry.get("color") or REGION_COLORS[len(made) % len(REGION_COLORS)]
+                    spec = {"level": part.level, "bbox": mask.bbox0(), "label": value, "source": filename[:200]}
+                    row = VolumeRegion(volume_id=volume.id, name=name, kind=region_stats.MASK, spec=json.dumps(spec), color=color,
+                                       description=f"Imported from {filename}" + (f" (layer {li + 1}, value {value})" if len(parts) > 1
+                                                                                  else f" (value {value})"),
+                                       visible=True, created_by=task.created_by)
+                    session.add(row)
+                    session.flush()
+                    path = region_grow.mask_path(vol_dir, row.id)
+                    mask.save(path)
+                    written.append(path)
+                    made.append(row)
+                    step += 1
+                    progress(step, total)
+            del parts
+            for row in made:   # (the statistics, at the labels' level)
+                rv = region_voxels.voxels_of_row(vol_dir, row, meta)
+                result = region_voxels.stats_of(vol_dir, rv, json.loads(row.spec)["level"])
+                result["computed_at"] = get_utc_now().isoformat()
+                row.stats = json.dumps(result)
+                session.add(row)
+                step += 1
+                progress(step, total)
+            params["result"] = {"regions": [r.id for r in made], "level": levels[0]}
+            task.params = json.dumps(params)
+            task.result_bytes = 0
+            add_log(task, f"Made {len(made):,} region{'s' if len(made) != 1 else ''}: " + ", ".join(r.name for r in made[:12])
+                    + (" …" if len(made) > 12 else ""))
+        except BaseException:
+            session.rollback()
+            for path in written:
+                path.unlink(missing_ok=True)
+            raise
+    finally:
+        upload.unlink(missing_ok=True)
+
+
 RUNNERS: Dict[str, Callable[[Session, ProcessingTask, Callable[[int, int], None]], None]] = {
     KIND_TIFF: _run_tiff_export,
     KIND_REPORT_PDF: _run_report_pdf,
     KIND_FILTER_VOLUME: _run_filter_volume,
     KIND_REGISTER: _run_register,
     KIND_VOLUME_MESH: _run_volume_mesh,
+    KIND_REGION_STATS: _run_region_stats,
+    KIND_REGION_GROW: _run_region_grow,
+    KIND_REGION_IMPORT: _run_region_import,
 }
 
 
@@ -484,7 +739,7 @@ def run_task(task_id: int) -> None:
             task.finished_at = get_utc_now()
             task.expires_at = None if task.kind in NO_FILE_KINDS else task.finished_at + timedelta(hours=settings.EXPORT_RETENTION_HOURS)
             task.progress_done = task.progress_total = max(task.progress_total, task.progress_done)
-            add_log(task, "Ready" if task.kind == KIND_REGISTER else f"Ready ({fmt_bytes(task.result_bytes or 0)})")
+            add_log(task, "Ready" if task.kind in (KIND_REGISTER,) + REGION_KINDS else f"Ready ({fmt_bytes(task.result_bytes or 0)})")
         except TaskCancelled:
             remove_result(task)
             discard_dataset(session, task)

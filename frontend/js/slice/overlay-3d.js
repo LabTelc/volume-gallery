@@ -11,6 +11,7 @@ import { AXIS_COLORS, lineInBox, planeBoxPolygon } from "./geometry.js";
 import { distance, formatLength, measureLabel, voxelToWorld } from "./measure.js";
 import { KINDS, liveText, pointsOf, shown } from "./measure-kinds.js";
 import { roiOutline } from "./roi.js";
+import { boxSpec, wireframe } from "./region-geom.js";
 import { shortNote } from "./notes.js";
 
 /** Multiplies a column-major 4x4 matrix with a vec4. */
@@ -108,7 +109,7 @@ export class Overlay3D {
   /** Call every frame (cheap): redraws only when the camera, cursor or size changed. */
   update(viewer) {
     const st = this.state;
-    const measuring = st.measures.some(shown) || st.pendingPts.length > 0 || st.rois.some(shown) || (st.showNotes && st.notes.some(shown));
+    const measuring = st.measures.some(shown) || st.pendingPts.length > 0 || st.rois.some(shown) || (st.showNotes && st.notes.some(shown)) || st.regions.length > 0;
     const visible = (st.show3dPlanes || st.show3dCursor || measuring) && (st.layout === "3d" || st.layout === "quad");
     this.svg.style.display = visible ? "" : "none";
     if (!visible || !viewer?.camera) return;
@@ -203,7 +204,19 @@ export class Overlay3D {
       const ring3 = roiOutline(roi, 48).map(world);
       for (let i = 0; i < ring3.length; i++) seg(ring3[i], ring3[(i + 1) % ring3.length], color, false, roi.id === st.roiSel ? 2.2 : 1.5);
       const c = projectPoint(vp, [0, 1, 2].map((k) => ring3.reduce((sum, q) => sum + q[k], 0) / ring3.length), w, h);
-      if (c) text(c[0], c[1], roi.label, color);
+      if (c) text(c[0], c[1], roi.name, color);
+    }
+    // named 3D regions (Tools > Measure & regions): their wireframe, in their colour, the name at the centre
+    for (const r of st.regions) {
+      const sel = r.id === st.regionSel;
+      for (const l of wireframe(r.kind, r.spec, 40, st.spacing)) {
+        const pts = l.pts.map(world);
+        const n = l.closed ? pts.length : pts.length - 1;
+        for (let i = 0; i < n; i++) seg(pts[i], pts[(i + 1) % pts.length], r.color, false, sel ? 2 : 1.2);
+      }
+      const [cx, cy, cz] = boxSpec(r.kind, r.spec).center;
+      const c = projectPoint(vp, world({ x: cx, y: cy, z: cz }), w, h);
+      if (c) text(c[0], c[1], r.name, r.color);
     }
     if (st.showNotes) {
       for (const n of st.notes) {

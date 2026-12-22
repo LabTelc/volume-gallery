@@ -47,7 +47,7 @@ test("a rectangle on a slice: count, area, volume, mean and range of a known ram
 test("a region through several slices reads each of them, centred on its own", async () => {
   const s = make();
   const id = s.addRoi("rect", "xy", [P(0, 0, 10), P(2, 1, 10)]);
-  s.setRoiDepth(id, 3);
+  s.setRoiThickness(id, 3);
   const roi = s.rois[0];
   assert.deepEqual(roiSlices(roi, dims), [9, 10, 11]);
   const client = fakeClient(s);
@@ -65,10 +65,10 @@ test("a region through several slices reads each of them, centred on its own", a
 test("a stack is cut at the faces of the volume", async () => {
   const s = make();
   const id = s.addRoi("rect", "xy", [P(0, 0, 0), P(2, 2, 0)]);
-  s.setRoiDepth(id, 9);
+  s.setRoiThickness(id, 9);
   assert.deepEqual(roiSlices(s.rois[0], dims), [0, 1, 2, 3, 4]);
   const edge = s.addRoi("rect", "xy", [P(0, 0, 19), P(2, 2, 19)]);
-  s.setRoiDepth(edge, 4);
+  s.setRoiThickness(edge, 4);
   assert.deepEqual(roiSlices(s.rois[1], dims), [18, 19]);
 });
 

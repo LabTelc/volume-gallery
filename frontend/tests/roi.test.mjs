@@ -172,10 +172,10 @@ test("URL form: round trip, and bad entries are dropped", () => {
   const text = encodeRois(list);
   const back = decodeRois(text, dims);
   assert.equal(back.length, 3);
-  assert.deepEqual(back.map((r) => [r.shape, r.axis, r.depth]), [["rect", "xy", 5], ["polygon", "xz", 1], ["ellipse", "yz", 1]]);
+  assert.deepEqual(back.map((r) => [r.kind, r.plane, r.thickness]), [["rect", "xy", 5], ["polygon", "xz", 1], ["ellipse", "yz", 1]]);
   assert.deepEqual(back[0].pts, list[0].pts);
   for (const bad of ["", "r:xy,1,1,2,3", "r:ab,1,1,2,3,4,5,6", "g:xy,1,1,2,3,4,5,6", "r:xy,1,1,2,3,4,5,99", "z:xy,1,1,2,3,4,5,6", "r:xy,1,1,2,3,4,5,x"]) assert.deepEqual(decodeRois(bad, dims), [], bad);
-  assert.equal(decodeRois("r:xy,999,1,2,3,4,5,3", dims)[0].depth, 201);
+  assert.equal(decodeRois("r:xy,999,1,2,3,4,5,3", dims)[0].thickness, 201);
 });
 
 test("CSV of regions: statistics where they are known", () => {
@@ -183,7 +183,7 @@ test("CSV of regions: statistics where they are known", () => {
   const csv = roiCsv([roi, makeRoi(2, "ellipse", "xy", [P(0, 0, 2), P(2, 2, 2)])], (id) => (id === 1 ? { count: 4, area: 4, volume: 4, mean: 2.5, sd: 1, min: 1, max: 4, median: 2.5 } : undefined), "micrometer");
   const rows = csv.split("\n");
   assert.equal(rows.length, 3);
-  assert.match(rows[0], /^id,label,shape,plane,slice,slices,voxels,area \(micrometer\^2\)/);
-  assert.match(rows[1], /^1,"Rect 1",rect,xy,2,1,4,4,4,2\.5,1,1,4,2\.5$/);
+  assert.match(rows[0], /^id,name,kind,plane,slice,thickness \(slices\),voxels,area \(micrometer\^2\),volume \(micrometer\^3\),mean/);
+  assert.match(rows[1], /^1,"Rectangle 1",rectangle,xy,2,1,4,4,4,2\.5,1,1,4,2\.5,,$/);   // (perimeter, equivalent diameter: not in these stats)
   assert.match(rows[2], /,,,,,,,,$/);
 });

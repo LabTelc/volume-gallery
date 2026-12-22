@@ -1,12 +1,14 @@
 // The kinds of measurement besides a plain distance: an angle (three points, the middle one is the vertex) and a
 // path (a polyline of two or more points, measured along its length). Pure geometry, no DOM: unit-tested.
 //
-// A measurement is { id, kind, pts, a, b, label, accA, accB, acc } where `pts` are points in continuous voxel
+// A measurement is { id, kind, pts, a, b, name, accA, accB, acc } where `pts` are points in continuous voxel
 // coordinates (see measure.js), `a` / `b` the first and last of them (what the code that only knows distances
 // reads), and `kind` is "line" (two points; the default), "angle" (three) or "path" (2..MAX_PATH_POINTS).
 // All distances and angles are taken in physical units, from the voxel spacing.
 
 export const KINDS = ["line", "angle", "path"];
+/** What the kinds are called (in the panel, in names and in the CSV): a "line" is a distance. */
+export const MEASURE_KIND_LABELS = { line: "Distance", angle: "Angle", path: "Path" };
 export const MAX_PATH_POINTS = 24;
 /** How many points complete a measurement of that kind (a path has no fixed number: it is finished by hand). */
 export const POINTS_NEEDED = { line: 2, angle: 3 };
@@ -50,7 +52,10 @@ export const endToEnd = (pts, spacing) => (pts.length > 1 ? d3(pts[0], pts[pts.l
 /** The lengths of the segments of a polyline, in the units of `spacing`. */
 export const segmentLengths = (pts, spacing) => pts.slice(1).map((p, i) => d3(pts[i], p, spacing));
 
-const UNIT_METRES = { nanometer: 1e-9, micrometer: 1e-6, millimeter: 1e-3, centimeter: 1e-2, meter: 1 };
+const UNIT_METRES = {
+  nanometer: 1e-9, micrometer: 1e-6, millimeter: 1e-3, centimeter: 1e-2, meter: 1,
+  nm: 1e-9, um: 1e-6, "\u00b5m": 1e-6, "\u03bcm": 1e-6, mm: 1e-3, cm: 1e-2, m: 1,   // (the short spellings some files carry)
+};
 
 /**
  * A length (value in `unit`, raised to `power`: 1 length, 2 area, 3 volume) with a fitting unit: 12000 µm² is 0.012 mm²,
@@ -98,13 +103,13 @@ export function liveText(kind, pts, spacing, unit, formatLength) {
   return formatLength(kind === "path" ? pathLength(pts, spacing) : d3(pts[0], pts[pts.length - 1], spacing), unit);
 }
 
-/** A new measurement object (ids and labels are the caller's). Points are copied; `accs` is the accuracy of each point. */
+/** A new measurement object (the id is the caller's; the name is made of the kind and the id). Points are copied; `accs` is the accuracy of each point. */
 export function makeMeasure(id, kind, pts, accs = []) {
   const k = KINDS.includes(kind) ? kind : "line";
   const copy = pts.map((p) => ({ x: p.x, y: p.y, z: p.z }));
   const acc = copy.map((_, i) => accs[i] ?? 0);
   return {
-    id, kind: k, pts: copy, a: copy[0], b: copy[copy.length - 1], label: `${k === "angle" ? "A" : k === "path" ? "P" : "M"}${id}`,
+    id, kind: k, pts: copy, a: copy[0], b: copy[copy.length - 1], name: `${MEASURE_KIND_LABELS[k]} ${id}`,
     accA: acc[0] ?? 0, accB: acc[acc.length - 1] ?? 0, accs: acc, acc: Math.max(0, ...acc),
   };
 }

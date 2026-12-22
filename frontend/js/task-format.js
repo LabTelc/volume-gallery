@@ -53,7 +53,7 @@ export function taskPercent(task) {
   return Math.max(0, Math.min(100, Math.floor((100 * task.progress_done) / task.progress_total)));
 }
 
-const KINDS = { tiff_export: "TIFF stack", filter_volume: "Filtered dataset", register_volumes: "Registration", volume_mesh: "Mesh from volume" };
+const KINDS = { tiff_export: "TIFF stack", filter_volume: "Filtered dataset", register_volumes: "Registration", volume_mesh: "Mesh from volume", region_stats: "Region statistics", region_grow: "Region growing", region_import: "Region import" };
 
 /** What a task is, for a list: "TIFF stack \u00b7 full resolution". */
 export function taskTitle(task) {
@@ -67,7 +67,17 @@ export function taskTitle(task) {
     return `${kind} \u00b7 ${(task.params && task.params.mesh_title) || "mesh"} \u00b7 ${levelLabel(Number(task.params && task.params.level) || 0).toLowerCase()}`;
   }
   if (task.kind === "register_volumes") return `${kind} \u00b7 ${(task.params && task.params.comparison_title) || "comparison"}`;
+  if (task.kind === "region_import") return `${kind} \u00b7 ${(task.params && task.params.filename) || "labels"}`;
+  if (task.kind === "region_stats" || task.kind === "region_grow") {
+    return `${kind} \u00b7 ${(task.params && task.params.region_name) || "region"} \u00b7 ${levelLabel(Number(task.params && task.params.level) || 0).toLowerCase()}`;
+  }
   return kind;
+}
+
+/** A task of a region (Tools > Regions): its statistics, growing it through the volume, or importing regions
+ * from a label volume. No file; params.result has {count, mean, volume, ...} ({regions: [ids], level} for an import). */
+export function isRegionStatsTask(task) {
+  return !!task && (task.kind === "region_stats" || task.kind === "region_grow" || task.kind === "region_import");
 }
 
 /** The automatic registration of a comparison (its result is a transform, offered in the compare view). */

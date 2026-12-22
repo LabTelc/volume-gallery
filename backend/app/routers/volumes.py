@@ -13,7 +13,7 @@ from sqlmodel import Session, select
 
 from ..database import get_session, engine
 from ..models import User, Volume, VolumeAccess, Mesh, AssetStatus, AnimationPath, ViewBookmark, Project
-from ..models import ProcessingTask, Role
+from ..models import ProcessingTask, Role, VolumeRegion
 from ..schemas import VolumeRead, AssetStatusRead, AssetUpdate, AccessGrant, FileAccessUrl, UserRead
 from ..deps import file_token_revoked, get_current_user, require_editor
 from ..security import create_file_token, decode_token
@@ -586,7 +586,7 @@ def delete_volume(
 
 
 def purge_volume(session: Session, volume: Volume) -> None:
-    """Removes everything that belongs to a volume except its row: files, mesh, grants, saved paths and views, processing
+    """Removes everything that belongs to a volume except its row: files, mesh, grants, saved paths and views, regions, processing
     tasks (a task that is still running notices that its row is gone and stops), the comparisons it is part of and the
     entry in its folder. The report
     belongs to the project and stays. The caller deletes the row and commits."""
@@ -599,7 +599,7 @@ def purge_volume(session: Session, volume: Volume) -> None:
                                                           ProcessingTask.kind == processing.KIND_VOLUME_MESH,
                                                           ProcessingTask.status.in_(processing.ACTIVE))).all():
         processing.discard_dataset(session, task)
-    for model in (VolumeAccess, AnimationPath, ViewBookmark, ProcessingTask):
+    for model in (VolumeAccess, AnimationPath, ViewBookmark, VolumeRegion, ProcessingTask):
         for row in session.exec(select(model).where(model.volume_id == volume.id)).all():
             session.delete(row)
     forget_item(session, "volume", volume.id)

@@ -1,4 +1,4 @@
-from typing import Literal, Optional, List
+from typing import Dict, Literal, Optional, List
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from .models import Role, AssetStatus, TaskStatus
@@ -551,6 +551,167 @@ class BookmarkRead(BaseModel):
     created_by_name: Optional[str] = None
 
 
+# ---------- named regions of interest of a volume (routers/regions.py, helpers/region_stats.py) ----------
+
+RegionKind = Literal["box", "ellipsoid", "cylinder", "grown", "mask", "rectangle", "ellipse", "polygon"]
+_HEX_COLOR = r"^#[0-9a-fA-F]{6}$"
+
+
+class RegionShape(BaseModel):
+    """In voxel coordinates of level 0 (voxel i covers [i, i + 1)); see helpers/region_stats.py. A shape has `center` and
+    `half` (and `axis`, a cylinder; `rotation` when turned); a grown region `seed`, `plane`, `lo`, `hi`, `connectivity` (and
+    `bbox`, the server's); an imported one (kind "mask") `level`, `bbox`, `label` and `source`, all the server's; a slice region
+    (rectangle, ellipse, polygon) `plane`, `index` (its slice), `thickness` (slices, centred on it) and `points` ([u, v] in
+    the plane's axes: two opposite corners, or a polygon's corners)."""
+    center: Optional[List[float]] = Field(default=None, min_length=3, max_length=3)
+    half: Optional[List[float]] = Field(default=None, min_length=3, max_length=3)
+    axis: Optional[Literal["x", "y", "z"]] = None    # cylinders
+    seed: Optional[List[float]] = Field(default=None, min_length=3, max_length=3)
+    plane: Optional[Literal["xy", "xz", "yz"]] = None
+    lo: Optional[float] = None
+    hi: Optional[float] = None
+    connectivity: Optional[int] = None
+    bbox: Optional[List[List[int]]] = None
+    mode: Optional[Literal["slice", "3d"]] = None     # grown: on its slice (default) or through the volume
+    level: Optional[int] = Field(default=None, ge=0, le=64)   # grown in 3D: the level it is grown at
+    max_voxels: Optional[int] = Field(default=None, ge=1)     # grown in 3D: stop when it would be larger
+    rotation: Optional[List[float]] = Field(default=None, min_length=4, max_length=4)   # shapes: turned (quaternion w x y z)
+    label: Optional[int] = None                               # imported: the value of its voxels in the file
+    source: Optional[str] = None                              # imported: the file's name
+    index: Optional[float] = None                             # slice regions: the slice (level 0, along the plane's normal)
+    thickness: Optional[int] = Field(default=None, ge=1, le=201)   # slice regions: how many slices, centred on `index`
+    points: Optional[List[List[float]]] = Field(default=None, max_length=64)   # slice regions: [u, v] each
+
+
+class RegionWrite(BaseModel):
+    name: str = Field(max_length=200)
+    kind: RegionKind
+    spec: RegionShape
+    color: str = Field(default="#ffb020", pattern=_HEX_COLOR)
+    description: str = Field(default="", max_length=4000)
+    visible: bool = True
+
+
+class RegionPatch(BaseModel):
+    """Only what is given changes. A new `spec` (or `kind`) makes the statistics out of date: they are cleared."""
+    name: Optional[str] = Field(default=None, max_length=200)
+    kind: Optional[RegionKind] = None
+    spec: Optional[RegionShape] = None
+    color: Optional[str] = Field(default=None, pattern=_HEX_COLOR)
+    description: Optional[str] = Field(default=None, max_length=4000)
+    visible: Optional[bool] = None
+
+
+class RegionExportRequest(BaseModel):
+    # object: the shape itself (.vgobj, its position and size), at no level (one region, or every shape in one file); zarr: every region, as OME-Zarr labels in a ZIP
+    format: Literal["nrrd", "tiff", "object", "zarr"] = "nrrd"
+    level: int = Field(default=0, ge=0, le=64)
+
+
+class RegionFiles(BaseModel):
+    """Where the 3D view reads the regions' label images: `{labels}/{region id}/{version}/` is an OME-Zarr label image."""
+    labels: str
+    expires_in_minutes: int
+
+
+class RegionExportUrl(BaseModel):
+    url: str
+    voxels: int
+    left_out: int = 0       # every region as VG objects: how many have no shape (grown, imported) and are not in the file
+
+
+class RegionStatsRequest(BaseModel):
+    level: int = Field(default=0, ge=0, le=64)      # the level the statistics are computed at (0: full resolution)
+    keys: Optional[List[str]] = Field(default=None, max_length=64)   # which (GET /api/stats/catalogue); None: the default ones
+
+
+class RegionStats(BaseModel):
+    """The statistics of a set of voxels (helpers/stats.py), for every kind of region: `values` by catalogue key (count,
+    volume, mean, sd, min, max, median ...; volume in the volume's unit cubed), `exact` false for one taken from a
+    subsample (the median of a very large region)."""
+    values: Dict[str, Optional[float]]
+    exact: Dict[str, bool] = {}
+    keys: List[str] = []
+    level: int
+    voxel_size: List[float]
+    unit: Optional[str] = None
+    computed_at: str
+    seconds: Optional[float] = None
+
+
+class StatDef(BaseModel):
+    key: str
+    label: str
+    title: str
+    kind: Literal["count", "value", "length", "area", "volume"]
+    scope: Literal["all", "slice"]
+    default: bool
+
+
+class StatsCatalogue(BaseModel):
+    stats: List[StatDef]
+
+
+class StatsSelection(BaseModel):
+    """Which voxels: a saved region (`region_id`), or a shape given here (`kind` box, ellipsoid, cylinder, rectangle, ellipse
+    or polygon and its `spec`, as a region's)."""
+    region_id: Optional[int] = None
+    kind: Optional[Literal["box", "ellipsoid", "cylinder", "rectangle", "ellipse", "polygon"]] = None
+    spec: Optional[RegionShape] = None
+
+
+class StatsRequest(BaseModel):
+    selection: StatsSelection
+    level: int = Field(default=0, ge=0, le=64)
+    keys: Optional[List[str]] = Field(default=None, max_length=64)
+
+
+class StatsResponse(BaseModel):
+    """`ready` with `stats`, or (a saved region too large to compute in the request) `queued` / `running` with the task
+    that computes them into the region (`task_id`; GET the region, or the task, to follow it)."""
+    state: Literal["ready", "queued", "running"]
+    stats: Optional[RegionStats] = None
+    task_id: Optional[int] = None
+    region_id: Optional[int] = None
+
+
+class RegionMask(BaseModel):
+    """A grown region on its slice at `level`: the crop [u0, u0 + width) x [v0, v0 + height) of the slice `index` (along
+    the plane's normal), as run lengths read row by row (v), starting with a run of voxels outside."""
+    plane: str
+    index: int
+    level: int
+    scale: List[float]                              # level-0 voxels per voxel of the level (x, y, z)
+    u0: int
+    v0: int
+    width: int
+    height: int
+    runs: List[int]
+
+
+class RegionRead(BaseModel):
+    id: int
+    volume_id: int
+    name: str
+    kind: RegionKind
+    spec: RegionShape
+    color: str
+    description: str = ""
+    visible: bool = True
+    stats: Optional[RegionStats] = None
+    # "none" (not computed, or the shape changed since), "ready", "queued" / "running" (a task computes them: task_id),
+    # "failed" (stats_error says why)
+    stats_state: Literal["none", "ready", "queued", "running", "failed"] = "none"
+    stats_error: Optional[str] = None
+    task_id: Optional[int] = None
+    progress: Optional[float] = None                # 0..1 while a task runs
+    mine: bool = False
+    can_edit: bool = False
+    created_by_name: Optional[str] = None
+    created_at: str
+    updated_at: str
+
+
 # ---------- administration: share links with statistics, and disk usage ----------
 
 class ShareStatsRead(BaseModel):
@@ -919,6 +1080,7 @@ class VolumeMeshParams(BaseModel):
     hi: Optional[float] = None
     sigma: float = Field(default=0.0, ge=0.0, le=4.0)
     region: Optional[FilterRegion] = None
+    region_id: Optional[int] = None  # only the voxels inside this region of the volume (Tools > Regions)
     close: bool = True
 
 

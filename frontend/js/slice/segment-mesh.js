@@ -84,6 +84,7 @@ export function shortCount(n) {
 export function meshRequestBody(o) {
   const body = { level: o.level, lo: o.lo, hi: upperOrNull(o.hi, o.rangeMax ?? Infinity), sigma: Math.max(0, +o.sigma || 0), close: o.close !== false };
   if (o.region) body.region = o.region;
+  if (o.regionId != null && o.regionId !== "") body.region_id = Number(o.regionId);
   const name = (o.title || "").trim();
   if (name) body.title = name;
   for (const [key, from] of [["min_faces", "minFaces"], ["keep", "keep"], ["smooth", "smooth"], ["target_faces", "targetFaces"]]) {

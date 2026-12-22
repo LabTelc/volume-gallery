@@ -224,13 +224,14 @@ def _march(field: np.ndarray):
 
 
 def surface_layers(vol_dir: Path, level: int, lo: float, hi: Optional[float], *, sigma: float = 0.0,
-                   region: Optional[tuple] = None, close: bool = True, threads: int = 4,
+                   region: Optional[tuple] = None, within=None, close: bool = True, threads: int = 4,
                    on_layer: Callable[[np.ndarray, np.ndarray, int, int], None],
                    progress: Optional[Callable[[int, int], None]] = None) -> dict:
     """Runs marching cubes layer by layer and hands each layer's triangles to on_layer(verts, faces, done, total), with
     the vertices in voxels of the level, (z, y, x), as global indices (the ones on the shared plane already matched to the
     layer before: those of a layer are numbered after all earlier ones, and its faces may use earlier numbers). Returns
-    {inside_voxels, voxels, layers}."""
+    {inside_voxels, voxels, layers}. `within` (a region_voxels.RegionVoxels): only the voxels inside that region count;
+    the surface is closed where the object meets the region's edge."""
     vs = VolumeSlicesKiln(Path(vol_dir), level)
     w, h, d = vs.dims["x"], vs.dims["y"], vs.dims["z"]
     x0, x1, y0, y1, z0, z1 = region or (0, w, 0, h, 0, d)
@@ -257,6 +258,8 @@ def surface_layers(vol_dir: Path, level: int, lo: float, hi: Optional[float], *,
                 h0, h1 = max(0, g0 - halo), min(d, g1 + halo)
                 block = _field(reader.read(h0, h1), lo, hi, sigma)
                 core = block[g0 - h0: g1 - h0, y0 - ry0: y1 - ry0, x0 - rx0: x1 - rx0]
+                if within is not None:
+                    core = np.where(within.layers(level, g0, g1, (x0, x1, y0, y1)), core, OUTSIDE)
                 # (a slice counts once: the plane two layers share is counted by the later one)
                 end = s1 if k == layers - 1 else min(s1, b - pad)
                 if end > s0:
@@ -364,7 +367,7 @@ def write_ply(path: Path, verts: np.ndarray, faces: np.ndarray, comment: str = "
 
 
 def run_surface(vol_dir: Path, level: int, lo: float, hi: Optional[float], out_ply: Path, scratch: Path, *,
-                sigma: float = 0.0, region: Optional[tuple] = None, close: bool = True, min_faces: int = 0, keep: int = 0,
+                sigma: float = 0.0, region: Optional[tuple] = None, within=None, close: bool = True, min_faces: int = 0, keep: int = 0,
                 max_faces: int = 0, threads: int = 4, progress: Optional[Callable[[int, int], None]] = None,
                 log: Callable[[str], None] = lambda _m: None) -> dict:
     """The surface of a level (see the module's description) written to `out_ply`. `progress(done, total)` counts the
@@ -378,14 +381,15 @@ def run_surface(vol_dir: Path, level: int, lo: float, hi: Optional[float], out_p
         files.add(verts, faces)
 
     try:
-        stats = surface_layers(vol_dir, level, lo, hi, sigma=sigma, region=region, close=close, threads=threads,
+        stats = surface_layers(vol_dir, level, lo, hi, sigma=sigma, region=region, within=within, close=close, threads=threads,
                                on_layer=on_layer, progress=progress)
         files.close()
         log(f"Marching cubes: {files.nf:,} triangles, {files.nv:,} vertices")
         verts, faces = files.load()
         files.remove()
         if not len(faces):
-            raise SurfaceAborted("Nothing of the volume is in the threshold range: there is no surface. Change the threshold.")
+            raise SurfaceAborted("Nothing of the volume (or of the region) is in the threshold range: there is no surface. "
+                                 "Change the threshold.")
         verts = _to_physical(verts, stats["pad"], stats["origin"], spacing)
         # (marching cubes winds the triangles of a (z, y, x) array inward; read as (x, y, z) they face outward)
         verts, faces, info = component_filter(verts, faces, min_faces=min_faces, keep=keep)
@@ -419,7 +423,7 @@ def _scale_region(region: Optional[tuple], dims_from, dims_to) -> Optional[tuple
 
 
 def estimate(vol_dir: Path, level: int, lo: float, hi: Optional[float], *, sigma: float = 0.0, region: Optional[tuple] = None,
-             close: bool = True, threads: int = 4) -> dict:
+             within=None, close: bool = True, threads: int = 4) -> dict:
     """What a run at `level` would make, from a run of marching cubes over a coarse level (the finest one whose part of
     the volume has at most SAMPLE_VOXELS voxels; the level itself when it is small enough). The number of triangles grows
     with the area of the surface, by 4 per finer level; the time with the voxels. Returns {sample_level, fraction (of the
@@ -451,7 +455,8 @@ def estimate(vol_dir: Path, level: int, lo: float, hi: Optional[float], *, sigma
         all_faces.append(f)
 
     t0 = time.perf_counter()
-    stats = surface_layers(vol_dir, sample["level"], lo, hi, sigma=s_sigma, region=s_region, close=close, threads=threads, on_layer=on_layer)
+    stats = surface_layers(vol_dir, sample["level"], lo, hi, sigma=s_sigma, region=s_region, within=within, close=close, threads=threads,
+                           on_layer=on_layer)
     seconds = time.perf_counter() - t0
     pieces = 0
     if all_faces:

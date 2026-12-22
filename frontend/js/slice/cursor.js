@@ -10,7 +10,7 @@ import { KINDS, MAX_PATH_POINTS, POINTS_NEEDED, endIndex, makeMeasure } from "./
 import { MAX_ROIS, MAX_ROI_DEPTH, MAX_ROI_POINTS, decodeRois, encodeRois, makeRoi, movedPoints } from "./roi.js";
 import { MAX_NOTES, cleanNoteText, decodeNotes, encodeNotes } from "./notes.js";
 
-/** What the ruler tool can do: measure a distance, an angle or a path; draw a region of interest; pin a note. */
+/** What the ruler tool can do: measure a distance, an angle or a path; draw a slice region (on one slice); pin a note. */
 export const MEASURE_TOOLS = [...KINDS, "rect", "ellipse", "polygon", "note"];
 import { SLAB_DEFAULT_COUNT, SLAB_MAX, SLAB_MODES, slabOn, slabStep } from "./slab.js";
 import { decodeAlpha, decodeTf, defaultAlpha, encodeAlpha, encodeTf, isGrayRamp, isOpaque, normalizeAlpha, normalizeStops, presetStops } from "./transfer-function.js";
@@ -73,6 +73,15 @@ export class SliceState {
     // The preview of "Mesh from volume" (segment-mesh-ui.js): {lo, hi, color, opacity, outline} tints the voxels in the
     // threshold range in every pane except the filtered one; null: off
     this.segment = null;
+    // Named 3D regions (Tools > Measure & regions, regions-ui.js): the visible ones [{id, kind, spec, color, name, editable, stats}],
+    // drawn in the panes and over the 3D view, and the selected one. `regionEdit` is set while the Regions panel is open:
+    // {tool: null | "box" | "sphere" | "cylinder", onCreate(kind, spec), onChange(id, spec, final), onSelect(id),
+    // onCancel(), onDelete(id)}; the panes then offer handles, and draw a new region while a tool is chosen.
+    this.regions = [];
+    this.regionSel = null;
+    this.regionEdit = null;
+    this.regionGrow = null;   // the grow preview (a mask, region-svg.js), while the Regions panel shows one
+    this.regionSliceMask = null;   // (r, axis, t) => the slice of a region grown through the volume (region-masks.js)
     this.linkZoom = false;
     this.showCrosshair = true;
     this.showScaleBar = true; // length reference in each slice pane
@@ -84,7 +93,7 @@ export class SliceState {
     this.slab = { mode: "off", count: SLAB_DEFAULT_COUNT };
     this.interacting = false;
     // Distance measuring. Points are in continuous voxel coordinates (see measure.js); a measurement is
-    // { id, a, b, label, accA, accB, acc }: how far off each end can be (a point picked in the 3D view is only
+    // { id, a, b, name, accA, accB, acc }: how far off each end can be (a point picked in the 3D view is only
     // as exact as the coarse volume it was found in, in voxels; 0 = exact) and the larger of the two.
     this.measures = [];
     this.pendingPts = [];         // the points of the measurement (or the polygon) that is being made
@@ -428,6 +437,22 @@ export class SliceState {
     this.segment = seg && Number.isFinite(seg.lo) ? { ...seg } : null;
     this._emit("option", { name: "segment" });
   }
+  /** The regions shown and the selected one (see the constructor); emits "regions". */
+  setRegions(list, selected = this.regionSel) {
+    this.regions = list;
+    this.regionSel = selected;
+    this._emit("regions");
+  }
+  /** The grow preview (null: none); emits "regions". */
+  setRegionGrow(mask) {
+    this.regionGrow = mask;
+    this._emit("regions");
+  }
+  /** The Regions panel's hooks (null: closed); emits "regions". */
+  setRegionEdit(edit) {
+    this.regionEdit = edit;
+    this._emit("regions");
+  }
   setOption(name, value) {
     this[name] = value;
     this._emit("option", { name });
@@ -524,7 +549,7 @@ export class SliceState {
     return { done: false };
   }
 
-  /** Completes the polygon being made as a region of interest (it needs three points). Returns its id, or null. */
+  /** Completes the polygon being made as a slice region (it needs three points). Returns its id, or null. */
   finishPolygon() {
     if (this.measureKind !== "polygon" || this.pendingPts.length < 3 || !this.pendingAxis) return null;
     const id = this.addRoi("polygon", this.pendingAxis, this.pendingPts);
@@ -647,14 +672,14 @@ export class SliceState {
     this._emit("roi", { kind: "moved", id });
   }
 
-  /** How many slices a region reaches through (1 = its own slice), centred on it. */
-  setRoiDepth(id, depth) {
+  /** How many slices a slice region reaches through (its thickness; 1 = its own slice), centred on it. */
+  setRoiThickness(id, thickness) {
     const r = this.rois.find((q) => q.id === id);
-    const d = Math.min(MAX_ROI_DEPTH, Math.max(1, Math.round(Number(depth)) || 1));
-    if (!r || d === r.depth) return;
-    r.depth = d;
+    const d = Math.min(MAX_ROI_DEPTH, Math.max(1, Math.round(Number(thickness)) || 1));
+    if (!r || d === r.thickness) return;
+    r.thickness = d;
     this.roiStats.delete(id);
-    this._emit("roi", { kind: "depth", id });
+    this._emit("roi", { kind: "thickness", id });
   }
 
   setRoiStats(id, value) {
@@ -847,7 +872,7 @@ export class SliceState {
       this.roiStats.clear();
       for (const r of decodeRois(roi, this.dims)) {
         const id = this._roiId++;
-        const made = makeRoi(id, r.shape, r.axis, r.pts, r.depth);
+        const made = makeRoi(id, r.kind, r.plane, r.pts, r.thickness);
         if (r.hidden) made.hidden = true;
         this.rois.push(made);
       }

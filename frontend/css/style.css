@@ -465,6 +465,7 @@ th { color: var(--text-dim); font-weight: 500; font-size: 0.82em; }
 .help-panel .help-close { background: none; border: 0; color: var(--text-dim); }
 .help-panel .help-close:hover { color: var(--text); }
 .icon-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.icon-btn.active { border-color: var(--accent); color: var(--accent); }   /* (Tools while the Filter layout is on) */
 
 /* --- modal --- */
 .modal-backdrop {
@@ -1509,6 +1510,53 @@ a.child-row:hover { background: var(--row-hover); }
 .row-menu-list button { text-align: left; border: 0; background: transparent; white-space: nowrap; }
 .row-menu-list button:hover { background: var(--panel); }
 .card-actions:has(.row-menu-list:not([hidden])) { opacity: 1; }
+/* the volume viewer's Tools menu (Compare, Filter, Create mesh) */
+.tools-menu-list { min-width: 13em; z-index: 40; }
+.tools-menu-list button { display: flex; align-items: center; gap: 0.6em; padding: 0.45em 0.7em; }
+.tools-menu-list button[hidden] { display: none; }
+.tools-menu-list svg { width: 16px; height: 16px; flex: none; }
+.tools-menu-list [aria-checked="true"] { color: var(--accent); }
+.tools-menu-list [aria-checked="true"]::after { content: "\2713"; margin-left: auto; padding-left: 1em; }
+.segment-tool-panel { font-size: 12px; }
+/* Tools > Regions (js/slice/regions-ui.js) */
+.regions-tool { display: flex; flex-direction: column; gap: 8px; }
+.regions-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.regions-tools .ctl-row-label { margin-right: 2px; }
+.regions-tools-gap { width: 8px; }
+.regions-tools .ctl-mini-btn.on { background: var(--accent); color: #000; border-color: var(--accent); }
+.regions-list { display: flex; flex-direction: column; gap: 3px; max-height: 32vh; overflow-y: auto; }
+.region-row { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border: 1px solid transparent; border-radius: var(--radius); }
+.region-row:hover { background: var(--panel-raised, rgba(255,255,255,.04)); }
+.region-row.sel { border-color: #ffd84a; }
+.region-row.is-hidden .region-main, .region-row.is-hidden .region-swatch { opacity: .45; }
+.region-eye { border: 0; background: none; padding: 0 2px; font-size: 14px; line-height: 1; color: var(--text-dim); cursor: pointer; display: flex; align-items: center; }
+.region-eye[aria-pressed="true"] { color: var(--text); }
+.region-swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
+.region-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; border: 0; background: none; padding: 0; text-align: left; color: inherit; cursor: pointer; }
+.region-name { font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.region-sub { opacity: .7; font-size: .92em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.region-xyz { display: grid; grid-template-columns: 4.6em repeat(3, minmax(0, 1fr)); gap: 4px; align-items: center; margin: 3px 0; }
+.region-xyz input { width: 100%; min-width: 0; }
+.region-axis { flex: 0 0 auto; width: auto; }
+.regions-tool .ctl-select-row { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+.regions-tool .ctl-select-row > .ctl-row-label { flex: 0 0 4.6em; }
+.regions-tool .ctl-select-row > .ctl-select-input { flex: 1 1 0; width: 0; min-width: 0; }
+.regions-tool .ctl-select-row > .region-axis { flex: 0 0 auto; width: auto; }
+.regions-tool input[type="color"] { flex: 0 0 2.2em; width: 2.2em; height: 1.6em; padding: 0; border: none; background: none; }
+.region-desc { display: flex; flex-direction: column; gap: 3px; margin: 4px 0; }
+.region-desc textarea { width: 100%; resize: vertical; font: inherit; }
+.region-compute, .region-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.region-author { margin-left: auto; }
+.regions-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding-top: 6px; }
+.regions-foot .ctl-toggle-row { flex: 1; }
+.regions-foot .ctl-select-row { flex: 1; gap: 8px; margin: 0; }
+.regions-foot .ctl-select-row select { flex: 0 0 auto; width: auto; min-width: 96px; }
+.region-actions select { width: auto; flex: 0 1 auto; }
+.regions-tool .region-range { grid-template-columns: 4.6em repeat(2, minmax(0, 1fr)); }
+.regions-tool .region-tol input[type="range"] { flex: 1 1 0; min-width: 0; }
+.regions-tool .region-tol-val { flex: 0 0 3.6em; text-align: right; font-variant-numeric: tabular-nums; }
+.region-grown-kind { flex: 1 1 0; opacity: .85; }
+.regions-tool .region-unit { flex: 0 0 auto; opacity: .7; }
 
 /* --- Manage page: cards in two columns on a wide (landscape) screen, one column on a narrow one --- */
 .manage-grid { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 1.6em; align-items: start; max-width: 1600px; }
@@ -1534,3 +1582,56 @@ a.child-row:hover { background: var(--row-hover); }
   main:has(.manage-grid) { padding: 1.2em 1.8em; }
   .manage-card { padding: 0.8em 1.1em 1em; margin-bottom: 0.9em; }
 }
+
+/* --- Measure & regions panel (js/slice/measure-panel.js) ------------------------------------------------------------ */
+.measure-panel { display: flex; flex-direction: column; gap: 10px; }
+/* the tool bar: one labelled segmented switch per group, as the layout and theme switches */
+.mr-toolbar { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "measure note" "slice slice" "shape shape"; gap: 8px 10px; }
+.mr-group { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mr-group[data-group="measure"] { grid-area: measure; } .mr-group[data-group="note"] { grid-area: note; }
+.mr-group[data-group="slice"] { grid-area: slice; } .mr-group[data-group="shape"] { grid-area: shape; }
+.mr-group-label { font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); padding-left: 3px; }
+.mr-seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); align-self: flex-start; }
+.mr-seg button {
+  height: 24px; padding: 0 10px; font: inherit; font-size: 12px; line-height: 1; white-space: nowrap;
+  color: var(--text-dim); background: transparent; border: 1px solid transparent; border-radius: 5px; cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.mr-seg button:hover { color: var(--text); background: var(--viewer-hover); }
+.mr-seg button[aria-pressed="true"] {
+  color: var(--accent); background: var(--panel-raised); border-color: var(--line);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+.mr-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .mr-seg button { transition: none; } }
+.mr-hint {
+  font-size: 11.5px; line-height: 1.45; color: var(--text-dim);
+  padding: 5px 9px; border-left: 2px solid var(--accent); border-radius: 0 4px 4px 0; background: var(--row-hover);
+}
+/* the lists: one section each, divided, with a header (title, count, its own actions) */
+.mr-section { border-top: 1px solid var(--line); padding-top: 9px; }
+.mr-section[hidden] { display: none; }
+.mr-head { display: flex; align-items: center; gap: 7px; min-height: 24px; margin-bottom: 5px; }
+.mr-title { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text); }
+.mr-count {
+  min-width: 18px; padding: 1px 6px; font-size: 10px; text-align: center; font-variant-numeric: tabular-nums;
+  color: var(--text-dim); background: var(--panel-raised); border: 1px solid var(--line); border-radius: 999px;
+}
+.mr-head-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.mr-inline-toggle { display: flex; align-items: center; cursor: pointer; gap: 7px; }
+.mr-foot-row { display: flex; align-items: center; gap: 8px; }
+.mr-foot-row .ctl-row-label { flex: none; }
+.mr-foot-row .ctl-select-input { flex: 1 1 0; min-width: 0; width: 0; }
+.measure-panel .measure-list { margin: 0; }
+.measure-panel .measure-empty { font-size: 11.5px; color: var(--text-dim); opacity: 1; padding: 2px 4px 4px; }
+.measure-panel .measure-actions { padding: 0; }
+.measure-panel .measure-status { font-size: 11px; color: var(--text-dim); opacity: 1; padding: 6px 0 0; }
+/* the regions inside it: the selected one's fields as a card under the list, the footers as quiet rows */
+.regions-in-panel .regions-tool { gap: 6px; }
+.regions-in-panel [data-role="detail"]:not(:empty) {
+  padding: 8px 10px; background: var(--row-hover); border: 1px solid var(--line); border-radius: 6px;
+}
+.regions-in-panel .regions-foot { border-top: 0; padding-top: 0; }
+.regions-in-panel [data-role="foot-show"] { display: none; }
+.regions-in-panel .regions-foot + .regions-foot { margin-top: -2px; }
+.ctl-mini-btn.danger:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); }

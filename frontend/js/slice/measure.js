@@ -10,10 +10,13 @@
 // structure (approximate: the accuracy is that of the coarse level; refine the point in a slice pane).
 
 import { clamp, dot3, nearestInPolygon, planeToPixel } from "./geometry.js";
-import { decodeOne, encodeOne, liveText, measureValue, pointsOf } from "./measure-kinds.js";
+import { MEASURE_KIND_LABELS, decodeOne, encodeOne, liveText, measureValue, pointsOf } from "./measure-kinds.js";
 
 export const MAX_MEASURES = 50;
-const UNIT_METRES = { nanometer: 1e-9, micrometer: 1e-6, millimeter: 1e-3, centimeter: 1e-2, meter: 1 };
+const UNIT_METRES = {
+  nanometer: 1e-9, micrometer: 1e-6, millimeter: 1e-3, centimeter: 1e-2, meter: 1,
+  nm: 1e-9, um: 1e-6, "\u00b5m": 1e-6, "\u03bcm": 1e-6, mm: 1e-3, cm: 1e-2, m: 1,   // (the short spellings some files carry)
+};
 const UNIT_SHORT = { nm: 1e-9, "\u00b5m": 1e-6, mm: 1e-3, m: 1 };
 
 // ------------------------------------------------------------------------------------- distances
@@ -85,14 +88,14 @@ export function decodeMeasures(text, dims) {
  * degrees), the length in voxels (lines and paths), and the points in voxel coordinates ("x y z" separated by ";").
  */
 export function measuresCsv(list, spacing, unit) {
-  const rows = [["id", "label", "kind", "value", "unit", "length (voxels)", "points"]];
+  const rows = [["id", "name", "kind", "value", "unit", "length (voxels)", "points"]];
   for (const m of list) {
     const pts = pointsOf(m);
     const v = measureValue(m, spacing, unit, formatLength);
     const kind = v.kind;
     let voxels = "";
     if (kind !== "angle") voxels = +pts.slice(1).reduce((sum, p, i) => sum + voxelDistance(pts[i], p), 0).toPrecision(6);
-    rows.push([m.id, `"${String(m.label ?? "").replace(/"/g, '""')}"`, kind, v.value === null ? "" : +v.value.toPrecision(6), kind === "angle" ? "degrees" : unit ?? "micrometer", voxels, `"${pts.map((p) => `${p.x} ${p.y} ${p.z}`).join("; ")}"`]);
+    rows.push([m.id, `"${String(m.name ?? "").replace(/"/g, '""')}"`, MEASURE_KIND_LABELS[kind].toLowerCase(), v.value === null ? "" : +v.value.toPrecision(6), kind === "angle" ? "degrees" : unit ?? "micrometer", voxels, `"${pts.map((p) => `${p.x} ${p.y} ${p.z}`).join("; ")}"`]);
   }
   return rows.map((r) => r.join(",")).join("\n");
 }

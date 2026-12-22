@@ -43,14 +43,14 @@ test("a measurement made before kinds existed (a and b only) is a line", () => {
 test("measureValue: angle in degrees, path as a length; liveText follows what has been placed", () => {
   const ang = makeMeasure(2, "angle", [P(1, 0, 0), P(0, 0, 0), P(0, 1, 0)]);
   assert.equal(measureValue(ang, iso, "micrometer", fmt).text, "90°");
-  assert.equal(ang.label, "A2");
+  assert.equal(ang.name, "Angle 2");
   assert.deepEqual([ang.a, ang.b], [ang.pts[0], ang.pts[2]]);
   assert.equal(endIndex(ang, "b"), 2);
   assert.equal(endIndex(ang, 1), 1);
   assert.equal(endIndex(ang, 3), -1);
   const path = makeMeasure(3, "path", [P(0, 0, 0), P(3, 0, 0), P(3, 4, 0)]);
   assert.equal(measureValue(path, iso, "micrometer", fmt).value, 7);
-  assert.equal(path.label, "P3");
+  assert.equal(path.name, "Path 3");
   assert.equal(liveText("angle", [P(0, 0, 0)], iso, "micrometer", fmt), null);
   assert.equal(liveText("angle", [P(0, 0, 0), P(3, 4, 0)], iso, "micrometer", fmt), "5 micrometer"); // the first arm, until the third point
   assert.equal(liveText("angle", [P(1, 0, 0), P(0, 0, 0), P(0, 1, 0)], iso, "micrometer", fmt), "90°");

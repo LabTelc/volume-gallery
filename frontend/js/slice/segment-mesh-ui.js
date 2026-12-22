@@ -1,10 +1,10 @@
-// The "Mesh from volume" section of the viewer's control panel (after "Slice views"): a range of intensities, previewed as
+// "Create mesh" of the viewer's Tools menu (a floating panel, see pages/volume.js): a range of intensities, previewed as
 // a tint over the slice views (and, on request, as the 3D view's isosurface), which the server turns into a mesh dataset
 // of the project: marching cubes over one level of the volume, then clean-up and simplification
 // (backend/app/helpers/volume_mesh.py). The pure parts are in segment-mesh.js.
 //
-// The panel is rebuilt with every viewer reload: what the person set is kept on the SliceViews object (`segmentForm`) and
-// the preview in SliceState (`segment`), so a rebuilt section shows the same.
+// What the person set is kept on the SliceViews object (`segmentForm`), so the panel opened again shows the same; the preview
+// lives in SliceState (`segment`) and is switched off when the panel closes.
 import { api, escapeHtml } from "../api.js";
 import { formatDuration, regionFromInputs } from "./filter-dataset.js";
 import {
@@ -20,7 +20,7 @@ const COLOR = "#ff5a1f";
 const hexToRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
 /**
- * @param {HTMLElement} panelBody  the panel's scrolling body
+ * @param {HTMLElement} host  where the tool is drawn (its content is replaced)
  * @param {import("./slice-views.js").SliceViews} views
  * @param {object} o
  * @param {{volumeId: number, title: string, role: string}} o.dataset
@@ -28,33 +28,25 @@ const hexToRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)
  * @param {((value: number) => void)|null} [o.preview3d]  shows the 3D view as the isosurface at this value (null: not offered)
  * @returns {() => void} unmount
  */
-export function mountSegmentMesh(panelBody, views, { dataset, getHistogram, preview3d = null }) {
-  panelBody.querySelector('[data-role="segment-section"]')?.remove();
+export function mountSegmentMesh(host, views, { dataset, getHistogram, preview3d = null }) {
   const st = views.state;
-  const section = document.createElement("div");
-  section.className = "ctl-collapsible";
-  section.dataset.role = "segment-section";
-  const after = panelBody.querySelector('[data-role="slice-section"]');
-  if (after) after.after(section); else panelBody.appendChild(section);
-  section.innerHTML = `
-    <button type="button" class="ctl-collapsible-header"><span class="ctl-eyebrow">Mesh from volume</span></button>
-    <div class="ctl-collapsible-body filter-dataset" data-role="seg-body"><div class="filter-note">Asking the server\u2026</div></div>`;
-  const header = section.querySelector(".ctl-collapsible-header");
-  const arrow = panelBody.querySelector(".ctl-collapsible-header svg");
-  if (arrow) header.prepend(arrow.cloneNode(true));
-  header.addEventListener("click", () => {
-    section.classList.toggle("open");
-    form.open = section.classList.contains("open");
-    if (form.open) scheduleEstimate();   // (asked only while the section is open: most visits never open it)
-  });
-  const body = section.querySelector('[data-role="seg-body"]');
+  host.innerHTML = `<div class="filter-dataset segment-tool" data-role="seg-body"><div class="filter-note">Asking the server\u2026</div></div>`;
+  const body = host.querySelector('[data-role="seg-body"]');
 
   // what the person set, kept across rebuilds of the panel
   const form = (views.segmentForm ??= {
-    open: false, preview: false, level: null, sigma: 0, close: true, minFaces: 100, keep: 0, smooth: 5, targetFaces: 1_000_000, title: "",
-    color: COLOR, opacity: 0.45, region: {}, regionOpen: false, lo: null, hi: null,
+    preview: true, level: null, sigma: 0, close: true, minFaces: 100, keep: 0, smooth: 5, targetFaces: 1_000_000, title: "",
+    color: COLOR, opacity: 0.45, region: {}, regionOpen: false, lo: null, hi: null, regionId: null,
   });
-  if (form.open) section.classList.add("open");
+  // "Create mesh…" of the Regions panel: inside that region (and a grown region's range as the thresholds)
+  if (views.meshRequest) {
+    const q = views.meshRequest;
+    views.meshRequest = null;
+    form.regionId = q.regionId;
+    if (q.lo != null) { form.lo = q.lo; form.hi = q.hi; }
+  }
+  // the named regions (Tools > Measure & regions) the surface may be kept inside: those the Regions panel has, else asked for
+  let regions = views.regionsData?.loaded ? views.regionsData.list : null;
 
   let options = null;
   let loadError = "";
@@ -174,6 +166,7 @@ export function mountSegmentMesh(panelBody, views, { dataset, getHistogram, prev
         <input type="checkbox" class="ctl-toggle-input" data-role="seg-close" ${form.close ? "checked" : ""}>
         <span class="ctl-toggle-track"></span>
       </label>
+      ${regionSelect()}
       <details data-role="seg-region" ${form.regionOpen ? "open" : ""}>
         <summary>Only part of the volume</summary>
         <div class="filter-note">In voxels of the chosen level. Empty = all.</div>
@@ -194,6 +187,19 @@ export function mountSegmentMesh(panelBody, views, { dataset, getHistogram, prev
         ? `<a href="/viewers/mesh.html?id=${task.params?.mesh_id}">Open the new mesh</a>`
         : `<a href="/processing.html#task-${task.id}">Follow it on the Processing page</a>`}</div>` : ""}`
       : `<div class="filter-note filter-unavailable">You may not create meshes in this project. Ask an editor to allow it for you.</div>`}`;
+  }
+
+  /** "Inside region": the surface of the voxels inside one of the named regions only (Tools > Measure & regions). */
+  function regionSelect() {
+    const list = regions ?? [];
+    if (!list.length && form.regionId == null) return "";
+    if (form.regionId != null && !list.some((r) => r.id === form.regionId)) form.regionId = null;
+    return `<label class="ctl-select-row" title="Only the voxels inside this region (Tools > Measure & regions): the surface is closed where the region cuts the object">
+        <span class="ctl-row-label ctl-select-label">Inside region</span>
+        <select class="ctl-select-input" data-role="seg-within">
+          <option value="">The whole volume</option>
+          ${list.map((r) => `<option value="${r.id}" ${r.id === form.regionId ? "selected" : ""}>${escapeHtml(r.name)}</option>`).join("")}
+        </select></label>`;
   }
 
   function progressText(t) {
@@ -254,6 +260,7 @@ export function mountSegmentMesh(panelBody, views, { dataset, getHistogram, prev
     form.close = v("seg-close").checked;
     form.title = v("seg-name").value;
     form.regionOpen = v("seg-region").open;
+    if (v("seg-within")) form.regionId = v("seg-within").value === "" ? null : Number(v("seg-within").value);
     for (const key of ["x0", "x1", "y0", "y1", "z0", "z1"]) form.region[key] = v(`seg-${key}`).value;
   }
 
@@ -263,9 +270,9 @@ export function mountSegmentMesh(panelBody, views, { dataset, getHistogram, prev
   }
 
   function scheduleEstimate(force = false) {
-    if (!options?.can_process || destroyed || !form.open) return;
+    if (!options?.can_process || destroyed) return;
     const req = request();
-    const key = JSON.stringify([req.level, req.lo, req.hi, req.sigma, req.region, req.close]);
+    const key = JSON.stringify([req.level, req.lo, req.hi, req.sigma, req.region, req.close, req.region_id]);
     if (!force && key === lastKey) return;
     lastKey = key;
     clearTimeout(estimateTimer);
@@ -352,7 +359,8 @@ export function mountSegmentMesh(panelBody, views, { dataset, getHistogram, prev
 
   (async () => {
     try {
-      options = await api.volumeMeshOptions(dataset.volumeId);
+      [options] = await Promise.all([api.volumeMeshOptions(dataset.volumeId),
+        regions ? null : api.listRegions(dataset.volumeId).then((l) => { regions = l; }).catch(() => { regions = []; })]);
     } catch (err) {
       loadError = err.message || "Could not ask the server.";
     }
@@ -365,6 +373,7 @@ export function mountSegmentMesh(panelBody, views, { dataset, getHistogram, prev
     destroyed = true;
     clearTimeout(timer);
     clearTimeout(estimateTimer);
-    section.remove();
+    if (st.segment) st.setSegment(null);   // (the tint goes with the panel)
+    host.replaceChildren();
   };
 }

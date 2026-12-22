@@ -223,6 +223,28 @@ class ViewBookmark(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
 
 
+class VolumeRegion(SQLModel, table=True):
+    """A named region of a volume, in 3D (Tools > Regions of the viewer): a shape (box, ellipsoid, cylinder; see
+    helpers/region_stats.py for `spec`) with a colour, a description and the statistics of the voxels inside it.
+    Everybody who can see the volume sees its regions; whoever has an account adds them, and changes and deletes their
+    own (editors and administrators: all). `visible` is how it opens (each viewer can hide it for themselves).
+    `stats` is JSON ({count, mean, volume, level, voxel_size, unit, computed_at}) or empty: not computed, or the shape
+    changed since; `stats_task_id` is the task that computes them when that is too long for a request."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    volume_id: int = Field(foreign_key="volume.id", index=True)
+    name: str
+    color: str = Field(default="#ffb020")
+    description: str = Field(default="")
+    kind: str
+    spec: str
+    visible: bool = Field(default=True)
+    stats: str = Field(default="")
+    stats_task_id: Optional[int] = Field(default=None)
+    created_by: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
+    created_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
+    updated_at: datetime = Field(default_factory=get_utc_now, sa_type=DateTime(timezone=True))
+
+
 class Mesh(AssetBase, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     file_extension: Optional[str] = Field(default="stl")  # file extension, e.g. "stl" or "ply"

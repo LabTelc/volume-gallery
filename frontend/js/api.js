@@ -1069,6 +1069,76 @@ export const api = {
         });
     },
 
+    // Named regions of interest of a volume (Tools > Regions): {id, volume_id, name, kind: "box" | "ellipsoid" | "cylinder",
+    // spec: {center, half, axis}, color, description, visible, stats: {count, mean, volume, level, voxel_size, unit,
+    // computed_at} | null, stats_state: "none" | "ready" | "queued" | "running" | "failed", stats_error, task_id, progress,
+    // mine, can_edit, created_by_name, created_at, updated_at}. The shape is in voxel coordinates of level 0.
+    // computeRegionStats resolves with the region: computed (a small one) or with a task on its way (a large one).
+    listRegions(volumeId) {
+        return request(`/api/volumes/${volumeId}/regions`);
+    },
+    getRegion(volumeId, regionId) {
+        return request(`/api/volumes/${volumeId}/regions/${regionId}`);
+    },
+    // A grown region's voxels on its slice: {plane, index, level, scale, u0, v0, width, height, runs}.
+    // A region grown through the volume: its voxels on one slice ({plane: "xy" | "xz" | "yz", index: a voxel of level 0}).
+    // Statistics (backend/app/routers/stats.py): the catalogue of what there is, and the statistics of a saved region
+    // ({selection: {region_id}, level, keys}) or of a shape given here ({selection: {kind, spec}, level, keys}).
+    statsCatalogue() {
+      return request("/api/stats/catalogue");
+    },
+    volumeStats(volumeId, body) {
+      return request(`/api/volumes/${volumeId}/stats`, { method: "POST", body: JSON.stringify(body) });
+    },
+    getRegionMask(volumeId, regionId, level = 0, slice = null) {
+        const q = slice ? `plane=${slice.plane}&index=${slice.index}` : `level=${level}`;
+        return request(`/api/volumes/${volumeId}/regions/${regionId}/mask?${q}`);
+    },
+    createRegion(volumeId, body) {
+        return request(`/api/volumes/${volumeId}/regions`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(body),
+        });
+    },
+    updateRegion(volumeId, regionId, patch) {
+        return request(`/api/volumes/${volumeId}/regions/${regionId}`, {
+            method: "PATCH",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(patch),
+        });
+    },
+    deleteRegion(volumeId, regionId) {
+        return request(`/api/volumes/${volumeId}/regions/${regionId}`, {method: "DELETE"});
+    },
+    computeRegionStats(volumeId, regionId, level = 0) {
+        return request(`/api/volumes/${volumeId}/regions/${regionId}/stats`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({level}),
+        });
+    },
+    // Where the regions' label images are (OME-Zarr, for the 3D view): {labels: a URL with a token in it, expires_in_minutes}.
+    regionFiles(volumeId) {
+        return request(`/api/volumes/${volumeId}/regions/files`);
+    },
+    // A region as a file ({format: "nrrd" | "tiff" (a ZIP of TIFF slices) | "object" (its shape, .vgobj), level}), or with no region every region as OME-Zarr labels in a
+    // ZIP ("zarr") or every shape in one .vgobj ("object"): resolves with {url, voxels, left_out}; the URL (with a token in it) downloads the file.
+    exportRegion(volumeId, regionId, body) {
+        return request(`/api/volumes/${volumeId}/regions/${regionId == null ? "" : `${regionId}/`}export`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(body),
+        });
+    },
+    // A label volume (TIFF, a ZIP of TIFF slices, NRRD / Slicer .seg.nrrd, NIfTI) whose labels become regions, or a VG object
+    // (.vgobj) whose shapes do: resolves with the task.
+    importRegions(volumeId, file, onProgress) {
+        const fd = new FormData();
+        fd.append("file", file);
+        return _uploadWithProgress(`/api/volumes/${volumeId}/regions/import`, fd, onProgress);
+    },
+
     // The report of a project as a PDF: resolves with the task (a PDF in the same font that is already waiting or being
     // made is returned instead of a second one). `font` is an id from reportPdfFonts() (omitted: the server's default).
     // Follow the task with getTask(id) and fetch the file with taskAccessUrl(id).

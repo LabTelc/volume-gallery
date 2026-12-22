@@ -5,7 +5,7 @@
 // can be downloaded until it expires), failed or expired.
 import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, escapeHtml, formatBytes, startDownload } from "../js/api.js";
 import { pageHint } from "../js/help.js";
-import { taskTitle, taskPercent, timeLeft, lastLogMessage, isDatasetTask, isMeshTask, isRegistrationTask, registrationSummary } from "../js/task-format.js";
+import { taskTitle, taskPercent, timeLeft, lastLogMessage, isDatasetTask, isMeshTask, isRegionStatsTask, isRegistrationTask, registrationSummary } from "../js/task-format.js";
 import { comparisonRows, wireComparisonRows } from "../js/compare/compare-ui.js";
 import { SENDING_KEY, readSending, forgetSending, sendingPercent, kindLabel, lastLogLine, importPercent, importLink, importState, isActiveImport } from "../js/import-format.js";
 
@@ -59,12 +59,12 @@ let timer = null;
 const highlight = /^#task-(\d+)$/.exec(window.location.hash)?.[1];
 
 // Editors stop and delete any task; somebody who asked for a filtered dataset only that one
-const canStop = (t) => isEditor || (isDatasetTask(t) && t.mine);
+const canStop = (t) => isEditor || ((isDatasetTask(t) || isRegionStatsTask(t)) && t.mine);
 
 // Where a task's line leads: a filtered dataset to its viewer, a registration to its comparison, a file to its volume
 const linkOf = (t) => (isRegistrationTask(t) ? `/viewers/compare.html?cmp=${encodeURIComponent(t.params.comparison_id)}&align=1`
   : isMeshTask(t) ? (t.status === "ready" ? `/viewers/mesh.html?id=${encodeURIComponent(t.params.mesh_id)}` : `/viewers/volume.html?id=${t.volume_id}`)
-  : isDatasetTask(t) ? `/viewers/volume.html?id=${t.volume_id}` : `/report.html?id=${t.volume_id}`);
+  : isDatasetTask(t) || isRegionStatsTask(t) ? `/viewers/volume.html?id=${t.volume_id}` : `/report.html?id=${t.volume_id}`);
 
 function renderTask(t) {
   const pct = taskPercent(t);
@@ -74,11 +74,14 @@ function renderTask(t) {
     state = `<div class="task-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" ${pct != null ? `aria-valuenow="${pct}"` : ""}>
         <div class="task-progress-bar${pct == null ? " indeterminate" : ""}" ${pct != null ? `style="width:${pct}%"` : ""}></div>
       </div>
-      <div class="dim">${t.status === "queued" ? "Waiting for its turn" : isRegistrationTask(t) ? `${pct ?? 0}%` : isMeshTask(t) ? `${pct ?? 0}%` : `${pct ?? 0}% (${t.progress_done} of ${t.progress_total} slices)`}</div>`;
+      <div class="dim">${t.status === "queued" ? "Waiting for its turn" : isRegistrationTask(t) || isMeshTask(t) || isRegionStatsTask(t) ? `${pct ?? 0}%` : `${pct ?? 0}% (${t.progress_done} of ${t.progress_total} slices)`}</div>`;
   } else if (t.status === "ready" && isRegistrationTask(t)) {
     state = `<div class="dim">${escapeHtml(registrationSummary(t.params.result))} Open the comparison to apply it.</div>`;
   } else if (t.status === "ready" && isMeshTask(t)) {
     state = `<div class="dim">${formatBytes(t.result_bytes || 0)} on disk \u00b7 made from \u201c${escapeHtml(t.volume_title || "")}\u201d</div>`;
+  } else if (t.status === "ready" && isRegionStatsTask(t)) {
+    const r = (t.params && t.params.result) || {};
+    state = r.regions ? `<div class="dim">${r.regions.length} region${r.regions.length === 1 ? "" : "s"} made</div>` : `<div class="dim">${r.mean == null ? "No result" : `Mean ${escapeHtml(Number(r.mean).toPrecision(6).replace(/\.?0+$/, ""))} of ${Number(r.count || 0).toLocaleString()} voxels`}</div>`;
   } else if (t.status === "ready" && isDatasetTask(t)) {
     state = `<div class="dim">${formatBytes(t.result_bytes || 0)} on disk \u00b7 made from \u201c${escapeHtml(t.params.source_title || "")}\u201d</div>`;
   } else if (t.status === "ready") {
@@ -92,13 +95,13 @@ function renderTask(t) {
     <div class="asset-row task-row${highlight && Number(highlight) === t.id ? " highlight" : ""}" data-task="${t.id}" id="task-${t.id}">
       <div class="meta">
         <div class="title">${escapeHtml(taskTitle(t))} <span class="status-badge ${t.status === "failed" ? "failed" : active ? "processing" : ""}">${active ? `<span class="mini-spinner"></span>` : ""}${STATUS[t.status] || t.status}</span></div>
-        <div class="slug"><a href="${linkOf(t)}">${escapeHtml(isRegistrationTask(t) ? `B: ${t.volume_title || t.volume_slug} \u2192 A: ${t.params.volume_a_title || ""}` : isMeshTask(t) ? `${t.params.mesh_title || "mesh"} (from ${t.volume_title || t.volume_slug})` : t.volume_title || t.volume_slug)}</a>${t.created_by_name ? ` \u00b7 asked by ${escapeHtml(t.created_by_name)}` : ""} \u00b7 ${escapeHtml(new Date(t.created_at).toLocaleString())}</div>
+        <div class="slug"><a href="${linkOf(t)}">${escapeHtml(isRegistrationTask(t) ? `B: ${t.volume_title || t.volume_slug} \u2192 A: ${t.params.volume_a_title || ""}` : isMeshTask(t) ? `${t.params.mesh_title || "mesh"} (from ${t.volume_title || t.volume_slug})` : isRegionStatsTask(t) ? `${t.params.region_name || t.params.filename || "region"} (in ${t.volume_title || t.volume_slug})` : t.volume_title || t.volume_slug)}</a>${t.created_by_name ? ` \u00b7 asked by ${escapeHtml(t.created_by_name)}` : ""} \u00b7 ${escapeHtml(new Date(t.created_at).toLocaleString())}</div>
         ${state}
       </div>
       <div class="actions">
-        ${t.status === "ready" && (isDatasetTask(t) || isRegistrationTask(t)) ? `<a class="primary" href="${linkOf(t)}">Open</a>` : t.status === "ready" ? `<button type="button" class="primary" data-download="${t.id}">Download</button>` : ""}
+        ${t.status === "ready" && (isDatasetTask(t) || isRegistrationTask(t) || isRegionStatsTask(t)) ? `<a class="primary" href="${linkOf(t)}">Open</a>` : t.status === "ready" ? `<button type="button" class="primary" data-download="${t.id}">Download</button>` : ""}
         ${t.status === "ready" && isDatasetTask(t) && canStop(t) && (!isMeshTask(t) || isEditor) ? `<button type="button" class="danger" data-drop-dataset="${t.id}" title="Delete the new dataset itself">Delete dataset</button>` : ""}
-        ${canStop(t) && t.status !== "queued" ? `<button type="button" data-delete="${t.id}">${active ? "Stop" : isDatasetTask(t) || isRegistrationTask(t) ? "Remove from list" : "Delete"}</button>` : ""}
+        ${canStop(t) && t.status !== "queued" ? `<button type="button" data-delete="${t.id}">${active ? "Stop" : isDatasetTask(t) || isRegistrationTask(t) || isRegionStatsTask(t) ? "Remove from list" : "Delete"}</button>` : ""}
         ${canStop(t) && t.status === "queued" ? `<button type="button" data-delete="${t.id}">Remove</button>` : ""}
       </div>
     </div>`;
@@ -230,6 +233,7 @@ listEl.addEventListener("click", async (e) => {
       const task = tasks.find((t) => t.id === Number(del.dataset.delete));
       const running = task && task.status === "running";
       const what = task && task.status === "ready" && isRegistrationTask(task) ? "Remove this registration from the list? An alignment saved from it stays."
+        : task && task.status === "ready" && isRegionStatsTask(task) ? "Remove this line from the list? The region keeps its statistics."
         : task && task.status === "ready" && isDatasetTask(task) ? "Remove this line from the list? The new dataset stays." : task && task.status === "ready" ? "Delete this result? It would have to be made again." : running ? (task && isDatasetTask(task) ? "Stop this task and delete the unfinished dataset?" : "Stop this task and delete what it has made so far?") : "Remove this task?";
       if (!window.confirm(what)) return;
       del.disabled = true;

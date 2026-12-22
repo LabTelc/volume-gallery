@@ -258,7 +258,7 @@ export class Measure3D {
   _place(x, y) {
     const st = this.views.state;
     if (st.measureKind === "rect" || st.measureKind === "ellipse" || st.measureKind === "polygon") {
-      this._setStatus("Regions of interest are drawn in a slice pane (their outline then shows here)");
+      this._setStatus("Slice regions are drawn in a slice pane (their outline then shows here)");
       return;
     }
     const trace = {};

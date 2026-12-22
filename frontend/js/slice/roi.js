@@ -2,13 +2,18 @@
 // voxel values inside it (count, area, volume, mean, standard deviation, minimum, maximum, median). Pure code, no DOM and no
 // WebGPU: unit-tested. The slice images come from the caller (roi-compute.js loads them), here they are plain arrays.
 //
-// A ROI is { id, shape: "rect" | "ellipse" | "polygon", axis: "xy" | "xz" | "yz", pts, depth, label }. `pts` are points in
+// A slice region is { id, kind: "rect" | "ellipse" | "polygon", plane: "xy" | "xz" | "yz", pts, thickness, name } (the field
+// names of the server's regions: name, kind, plane). `pts` are points in
 // continuous voxel coordinates, all on the slice (the same coordinate along the pane's normal, the centre of the voxel
 // layer): two opposite corners for a rectangle and an ellipse (the ellipse is the one inscribed in that rectangle), the
-// vertices for a polygon. `depth` is how many slices the region reaches through, centred on the drawn one (1 = this slice only).
+// vertices for a polygon. `thickness` is how many slices the region reaches through, centred on the drawn one (1 = this slice only).
 // A region lives on a slice that is one of the volume's own layers: it is not drawn on tilted planes.
 
+import { csvCells, csvHeader, formatValue, sliceCsvKeys, sliceRegionStats } from "./stats-catalogue.js";
+
 export const ROI_SHAPES = ["rect", "ellipse", "polygon"];
+/** What the kinds are called (in the panel, in names and in the CSV). */
+export const SLICE_KIND_LABELS = { rect: "Rectangle", ellipse: "Ellipse", polygon: "Polygon" };
 export const MAX_ROIS = 12;
 export const MAX_ROI_POINTS = 32;
 export const MAX_ROI_DEPTH = 201;
@@ -18,28 +23,27 @@ export const PLANE_KEYS = { xy: { u: "x", v: "y", n: "z" }, xz: { u: "x", v: "z"
 const round2 = (v) => Math.round(v * 100) / 100;
 
 /** The slice (voxel layer along the pane's normal) a region is on. */
-export const roiIndex = (roi) => Math.floor(roi.pts[0][PLANE_KEYS[roi.axis].n]);
+export const roiIndex = (roi) => Math.floor(roi.pts[0][PLANE_KEYS[roi.plane].n]);
 
 /**
  * A new region. The points are put on the centre of one voxel layer (the one of the first point), and a rectangle or ellipse
  * keeps just the two corners.
  */
-export function makeRoi(id, shape, axis, pts, depth = 1) {
-  const keys = PLANE_KEYS[axis];
+export function makeRoi(id, kind, plane, pts, thickness = 1) {
+  const keys = PLANE_KEYS[plane];
   const layer = Math.floor(pts[0][keys.n]) + 0.5;
-  const keep = shape === "polygon" ? pts.slice(0, MAX_ROI_POINTS) : [pts[0], pts[pts.length - 1]];
+  const keep = kind === "polygon" ? pts.slice(0, MAX_ROI_POINTS) : [pts[0], pts[pts.length - 1]];
   const out = keep.map((p) => ({ x: round2(p.x), y: round2(p.y), z: round2(p.z), [keys.n]: layer }));
-  const prefix = shape === "rect" ? "Rect" : shape === "ellipse" ? "Ellipse" : "Polygon";
-  return { id, shape, axis, pts: out, depth: Math.min(MAX_ROI_DEPTH, Math.max(1, Math.round(depth))), label: `${prefix} ${id}` };
+  return { id, kind, plane, pts: out, thickness: Math.min(MAX_ROI_DEPTH, Math.max(1, Math.round(thickness))), name: `${SLICE_KIND_LABELS[kind]} ${id}` };
 }
 
 /** The region's outline in 3D (voxel coordinates), closed implicitly (the last point joins the first). */
 export function roiOutline(roi, segments = 48) {
-  const keys = PLANE_KEYS[roi.axis];
-  if (roi.shape === "polygon") return roi.pts.map((p) => ({ ...p }));
+  const keys = PLANE_KEYS[roi.plane];
+  if (roi.kind === "polygon") return roi.pts.map((p) => ({ ...p }));
   const [p, q] = roi.pts;
   const at = (u, v) => ({ x: 0, y: 0, z: 0, [keys.u]: u, [keys.v]: v, [keys.n]: p[keys.n] });
-  if (roi.shape === "rect") return [at(p[keys.u], p[keys.v]), at(q[keys.u], p[keys.v]), at(q[keys.u], q[keys.v]), at(p[keys.u], q[keys.v])];
+  if (roi.kind === "rect") return [at(p[keys.u], p[keys.v]), at(q[keys.u], p[keys.v]), at(q[keys.u], q[keys.v]), at(p[keys.u], q[keys.v])];
   const cu = (p[keys.u] + q[keys.u]) / 2, cv = (p[keys.v] + q[keys.v]) / 2;
   const ru = Math.abs(q[keys.u] - p[keys.u]) / 2, rv = Math.abs(q[keys.v] - p[keys.v]) / 2;
   const out = [];
@@ -52,7 +56,7 @@ export function roiOutline(roi, segments = 48) {
 
 /** Moves one point of a region (rectangle / ellipse: a corner; polygon: a vertex), keeping it on the slice. Returns the new points. */
 export function movedPoints(roi, index, p) {
-  const keys = PLANE_KEYS[roi.axis];
+  const keys = PLANE_KEYS[roi.plane];
   const layer = roi.pts[0][keys.n];
   return roi.pts.map((q, i) => (i === index ? { x: round2(p.x), y: round2(p.y), z: round2(p.z), [keys.n]: layer } : q));
 }
@@ -66,10 +70,10 @@ export function movedPoints(roi, index, p) {
  */
 export function shapeInPlane(roi, geom) {
   const pr = roi.pts.map((p) => geom.project(p));
-  if (roi.shape === "polygon") return { type: "polygon", pts: pr.map((q) => [q.a, q.b]) };
+  if (roi.kind === "polygon") return { type: "polygon", pts: pr.map((q) => [q.a, q.b]) };
   const [p, q] = pr;
   const a0 = Math.min(p.a, q.a), a1 = Math.max(p.a, q.a), b0 = Math.min(p.b, q.b), b1 = Math.max(p.b, q.b);
-  if (roi.shape === "rect") return { type: "rect", a0, b0, a1, b1 };
+  if (roi.kind === "rect") return { type: "rect", a0, b0, a1, b1 };
   return { type: "ellipse", cx: (a0 + a1) / 2, cy: (b0 + b1) / 2, rx: (a1 - a0) / 2, ry: (b1 - b0) / 2 };
 }
 
@@ -239,10 +243,7 @@ export function describeRoi({ stats, pixel, thickness, slices, metrics }) {
 }
 
 /** A voxel value or statistic for display: whole numbers as they are, others to 5 significant digits. */
-export function formatValue(v) {
-  if (!Number.isFinite(v)) return "\u2014";
-  return Number.isInteger(v) ? String(v) : String(+v.toPrecision(5));
-}
+export { formatValue };   // (defined with the statistics catalogue, where every statistic is formatted)
 
 // ----------------------------------------------------------------------------------------------- URL form
 
@@ -251,7 +252,7 @@ const SHAPE_OF = Object.fromEntries(Object.entries(LETTER).map(([k, v]) => [v, k
 
 /** "r:xy,1,x,y,z,x,y,z;g:xz,5,..." : shape letter, pane, depth, then the points. */
 export function encodeRois(list) {
-  return list.slice(0, MAX_ROIS).map((r) => `${r.hidden ? "~" : ""}${LETTER[r.shape]}:${r.axis},${r.depth},${r.pts.flatMap((p) => [p.x, p.y, p.z].map((v) => +v.toFixed(2))).join(",")}`).join(";");
+  return list.slice(0, MAX_ROIS).map((r) => `${r.hidden ? "~" : ""}${LETTER[r.kind]}:${r.plane},${r.thickness},${r.pts.flatMap((p) => [p.x, p.y, p.z].map((v) => +v.toFixed(2))).join(",")}`).join(";");
 }
 
 /** The regions in a text made by encodeRois (no ids); malformed ones and ones with a point outside `dims` are dropped. */
@@ -269,7 +270,7 @@ export function decodeRois(text, dims) {
     const pts = [];
     for (let i = 0; i < count; i++) pts.push({ x: n[3 * i], y: n[3 * i + 1], z: n[3 * i + 2] });
     if (pts.some((p) => p.x < 0 || p.x > dims.x || p.y < 0 || p.y > dims.y || p.z < 0 || p.z > dims.z)) continue;
-    out.push({ shape, axis, depth: Math.min(MAX_ROI_DEPTH, Math.max(1, depth)), pts, ...(hidden ? { hidden } : {}) });
+    out.push({ kind: shape, plane: axis, thickness: Math.min(MAX_ROI_DEPTH, Math.max(1, depth)), pts, ...(hidden ? { hidden } : {}) });
   }
   return out;
 }
@@ -278,10 +279,12 @@ const q = (t) => `"${String(t ?? "").replace(/"/g, '""')}"`;
 
 /** The regions and their statistics as CSV text (header included). `statsOf(id)` gives describeRoi's result or undefined. */
 export function roiCsv(list, statsOf, unit = "micrometer") {
-  const rows = [["id", "label", "shape", "plane", "slice", "slices", "voxels", `area (${unit}^2)`, `volume (${unit}^3)`, "mean", "sd", "min", "max", "median"]];
+  // (the statistics columns of the catalogue, as the Regions panel's CSV: id, name, kind, plane, ..., voxels, ... volume, mean ...)
+  const keys = sliceCsvKeys();
+  const rows = [["id", "name", "kind", "plane", "slice", "thickness (slices)", ...csvHeader(keys, unit)]];
   for (const r of list) {
-    const s = statsOf(r.id);
-    rows.push([r.id, q(r.label), r.shape, r.axis, roiIndex(r), r.depth, ...(s ? [s.count, +s.area.toPrecision(6), +s.volume.toPrecision(6), +s.mean.toPrecision(7), +s.sd.toPrecision(6), s.min, s.max, +s.median.toPrecision(7)] : ["", "", "", "", "", "", "", ""])]);
+    const s = sliceRegionStats(statsOf(r.id), unit);
+    rows.push([r.id, q(r.name), SLICE_KIND_LABELS[r.kind].toLowerCase(), r.plane, roiIndex(r), r.thickness, ...csvCells(s?.values, keys)]);
   }
   return rows.map((r) => r.join(",")).join("\n");
 }

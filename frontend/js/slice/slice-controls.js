@@ -76,7 +76,7 @@ export function mountSlicePlaceholder(panelBody, onEnableCursor) {
     <button type="button" class="ctl-collapsible-header"><span class="ctl-eyebrow">Slice views</span></button>
     <div class="ctl-collapsible-body">
       <div class="ctl-row-label" style="opacity:.75;font-size:.8em;line-height:1.5;padding:2px 0 6px">
-        Pick Quad, XY, XZ, YZ or Filter above to open the slice views (they also bring the measuring tools and Mesh from volume).</div>
+        Pick Quad, XY, XZ or YZ above to open the slice views (they also bring the measuring tools).</div>
       ${toggle("cursor3d", "Cursor in 3D view", false, "Show the slice cursor over the 3D view (opens the slice views in the background)")}
     </div>`;
   wireCollapsible(section, panelBody);

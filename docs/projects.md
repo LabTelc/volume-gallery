@@ -29,7 +29,7 @@ A new volume made from another by the Filter layout's chain (*Filter > New datas
 * **Time and expiry:** a reader's copy is also refused when a sample slice says it would take longer than `VG_FILTER_MAX_MINUTES` on this server, and `VG_FILTER_TTL_DAYS` can delete readers' copies after a while unless an editor pins them. Editors see every copy, its size, who made it and when it expires, with totals per person and per project and Pin / Delete buttons, on the **Storage** page (`GET /api/processing/filter-usage`, `PATCH /api/processing/filter-copies/{id}`).
 * **Disk:** see `VG_FILTER_*` in [configuration.md](configuration.md). In order: an estimate before anything starts, a floor of free space for everybody, a per-reader and per-project budget measured on disk, a cap on one copy for readers, a cap on copies at once, a reservation stored with each queued copy (so two simultaneous requests cannot count on the same space), a guard that stops a copy growing far beyond its estimate, and no second copy of the same level, chain and window.
 
-Meshes made from a volume (*Mesh from volume* in the slice views) are allowed to the same people as filtered datasets
+Meshes made from a volume (*Tools > Create mesh* in the volume viewer) are allowed to the same people as filtered datasets
 and become mesh datasets of the project (`Mesh.derived_from_id` names the volume). A reader may stop their own unfinished
 mesh on the Processing page; deleting a finished mesh is an editor's. Deleting the source volume removes a mesh that is still
 being made and keeps the finished ones.

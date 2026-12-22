@@ -109,7 +109,7 @@ test("regions and notes travel in the parameters; what was measured in a region 
   const a = make();
   const id = a.addRoi("rect", "xy", [P(2, 3, 5), P(9, 8, 5)]);
   a.addRoi("polygon", "xz", [P(1, 4, 1), P(6, 4, 1), P(6, 4, 9)]);
-  a.setRoiDepth(id, 5);
+  a.setRoiThickness(id, 5);
   a.setRoiStats(id, { stats: { count: 1 } });
   a.addNote(P(10, 20, 30), "crack, near the \"edge\"; 100%");
   a.setNoteText(a.notes[0].id, "  crack, near the \"edge\"; 100% ");
@@ -118,7 +118,7 @@ test("regions and notes travel in the parameters; what was measured in a region 
   const b = make();
   b.applyParams(p);
   assert.equal(b.rois.length, 2);
-  assert.deepEqual(b.rois.map((r) => [r.shape, r.axis, r.depth]), [["rect", "xy", 5], ["polygon", "xz", 1]]);
+  assert.deepEqual(b.rois.map((r) => [r.kind, r.plane, r.thickness]), [["rect", "xy", 5], ["polygon", "xz", 1]]);
   assert.equal(b.roiStats.size, 0);
   assert.equal(b.notes.length, 1);
   assert.equal(b.notes[0].text, "crack, near the \"edge\"; 100%");
@@ -135,10 +135,10 @@ test("regions: limits, moving a corner discards its statistics, the depth is kep
   s.moveRoiPoint(id, 1, P(99, 12, 8));
   assert.equal(s.roiStats.has(id), false);
   assert.equal(s.rois[0].pts[1].x, 4.5); // stays on its slice
-  s.setRoiDepth(id, 100000);
-  assert.equal(s.rois[0].depth, 201);
-  s.setRoiDepth(id, "abc");
-  assert.equal(s.rois[0].depth, 1);
+  s.setRoiThickness(id, 100000);
+  assert.equal(s.rois[0].thickness, 201);
+  s.setRoiThickness(id, "abc");
+  assert.equal(s.rois[0].thickness, 1);
   for (let i = 0; i < 20; i++) s.addRoi("rect", "xy", [P(0, 0, 0), P(1, 1, 0)]);
   assert.equal(s.rois.length, 12);
   s.removeRoi(id);
@@ -182,9 +182,9 @@ test("CSV of measurements: the kind, the value and the points", () => {
   s.setMeasureKind("angle");
   s.placePoint(P(1, 0, 0)); s.placePoint(P(0, 0, 0)); s.placePoint(P(0, 1, 0));
   const rows = measuresCsv(s.measures, s.spacing, "micrometer").split("\n");
-  assert.equal(rows[0], "id,label,kind,value,unit,length (voxels),points");
-  assert.equal(rows[1], '1,"M1",line,5,micrometer,5,"0 0 0; 3 4 0"');
-  assert.equal(rows[2], '2,"A2",angle,90,degrees,,"1 0 0; 0 0 0; 0 1 0"');
+  assert.equal(rows[0], "id,name,kind,value,unit,length (voxels),points");
+  assert.equal(rows[1], '1,"Distance 1",distance,5,micrometer,5,"0 0 0; 3 4 0"');
+  assert.equal(rows[2], '2,"Angle 2",angle,90,degrees,,"1 0 0; 0 0 0; 0 1 0"');
 });
 
 test("the pane drawing: angles get an arc and a label at the vertex, paths a label, and every point on the slice is a handle", () => {

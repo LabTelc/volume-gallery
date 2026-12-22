@@ -35,6 +35,8 @@ TOKEN_SUBJECT = {
     "volume-mesh-download": "volume",
     "volume-mesh-view": "volume",
     "task-result": "volume",
+    "region-labels": "volume",
+    "region-export": "volume",
     "mesh": "mesh",
     "mesh-download": "mesh",
     "pc-octree": "pointcloud",

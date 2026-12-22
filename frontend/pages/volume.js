@@ -20,6 +20,7 @@
     import { toggleHelpPanel } from "../js/help.js";
     import { makeDescriptionExpandable } from "../js/description.js";
     import { openExportPanel } from "../js/export-image.js";
+    import { openFloatingPanel } from "../js/floating-panel.js";
     import { createTimeline } from "../js/timeline.js";
     import { decodeSpec, ANIM_PARAM } from "../js/anim-url.js";
     import { createPlayer } from "../js/playback.js";
@@ -46,6 +47,9 @@
     const ANIMATE_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>`;
     const BOOKMARK_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`;
     const REPORT_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>`;
+    const FILTER_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>`;
+    const REGIONS_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="11" height="11" rx="1" stroke-dasharray="3 2"/><circle cx="15.5" cy="15.5" r="5.5"/></svg>`;
+    const TOOLS_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`;
     const LINK_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`;
 
     document.getElementById("shell").innerHTML = `
@@ -276,6 +280,18 @@
         return;
       }
 
+      // Tools: Compare (another volume of the project), the Filter layout and Create mesh, as one menu of the top bar.
+      const canFilter = !blockedLayoutsFor(role).includes("filter");
+      const toolItems = [
+        volume.project_id && role !== "guest" ? `<button type="button" role="menuitem" data-tool="compare" title="Compare this volume with another volume of its project: side by side, aligned">${COMPARE_ICON}<span>Compare</span></button>` : "",
+        canFilter ? `<button type="button" role="menuitemcheckbox" aria-checked="false" data-tool="filter" data-gpu title="The Filter layout: original and filtered slice side by side, and new filtered datasets">${FILTER_ICON}<span>Filter</span></button>` : "",
+        canFilter ? `<button type="button" role="menuitem" data-tool="mesh" data-gpu title="Make a mesh of the volume from a range of intensities, previewed in the slice views">${CUBE_ICON}<span>Create mesh</span></button>` : "",
+        `<button type="button" role="menuitem" data-tool="measure" data-gpu title="Measure & regions (also the Measure button, M): distances, angles, paths; regions saved with the volume, with their statistics, on a slice (rectangles, ellipses, polygons, grown, with a thickness) and in 3D (boxes, ellipsoids, cylinders, grown and imported ones); notes">${REGIONS_ICON}<span>Measure &amp; regions</span></button>`,
+      ].filter(Boolean);
+      const toolsMenu = toolItems.length ? `<div class="row-menu tools-menu">
+        <button id="tools-btn" class="icon-btn" aria-haspopup="menu" aria-expanded="false" title="Compare with another volume, filter the slices, make a mesh or mark regions">${TOOLS_ICON}<span class="icon-btn-label">Tools</span></button>
+        <div class="row-menu-list tools-menu-list" id="tools-list" role="menu" aria-label="Tools" hidden>${toolItems.join("")}</div>
+      </div>` : "";
       content.innerHTML = `
         <div class="viewer-topbar">
           ${backToFolderButton(volume)}
@@ -293,10 +309,9 @@
               <button type="button" data-layout="xy" title="XY pane: slices along Z (drag a crosshair line to tilt the planes)">XY</button>
               <button type="button" data-layout="xz" title="XZ plane: slices along Y">XZ</button>
               <button type="button" data-layout="yz" title="YZ plane: slices along X">YZ</button>
-              <button type="button" data-layout="filter" title="Original and filtered slice side by side">Filter</button>
             </div>
             <div class="topbar-group" role="group" aria-label="Tools">
-              <button id="measure-btn" class="icon-btn" aria-pressed="false" title="Measure distances: click two points in a slice pane or in the 3D view">${RULER_ICON}<span class="icon-btn-label">Measure</span></button>
+              <button id="measure-btn" class="icon-btn" aria-pressed="false" title="Measure &amp; regions (M): distances, angles, paths, regions on a slice and in 3D with their statistics, and notes">${RULER_ICON}<span class="icon-btn-label">Measure</span></button>
               <button id="animate-btn" class="icon-btn" title="Animation timeline: a camera path with clipping and transfer function changes, a 3D turntable or a slice sweep; play it or render a video">${ANIMATE_ICON}<span class="icon-btn-label">Animate</span></button>
             </div>
             <div class="topbar-group" role="group" aria-label="Save and share">
@@ -304,9 +319,9 @@
               <button id="export-btn" class="icon-btn" title="Save the 3D view or a slice as an image file at full resolution">${DOWNLOAD_ICON}<span class="icon-btn-label">Save image</span></button>
               ${isDesktop() ? "" : `<button id="share-btn" class="icon-btn" title="Copy a link to this exact view">${LINK_ICON}<span class="icon-btn-label">Copy link</span></button>`}
             </div>
-            ${volume.project_id || volume.mesh_status === "ready" ? `<div class="topbar-group" role="group" aria-label="Related">
+            ${volume.project_id || volume.mesh_status === "ready" || toolsMenu ? `<div class="topbar-group" role="group" aria-label="Related">
               ${volume.project_id ? `<button id="report-btn" class="icon-btn" title="Open the project of this volume (report, attachments, other datasets) in a new tab">${REPORT_ICON}<span class="icon-btn-label">Open project</span></button>` : ""}
-              ${volume.project_id && role !== "guest" ? `<button id="compare-btn" class="icon-btn" title="Compare this volume with another volume of its project: side by side, aligned">${COMPARE_ICON}<span class="icon-btn-label">Compare</span></button>` : ""}
+              ${toolsMenu}
               ${
               volume.mesh_status === "ready"
                 ? `<button id="view-mesh" class="icon-btn" title="Open the attached mesh in the 3D mesh viewer">${CUBE_ICON}<span class="icon-btn-label">Open mesh</span></button>`
@@ -341,7 +356,72 @@
 
       $("panel-open").addEventListener("click", () => setPanelOpen(true));
 
-      $("compare-btn")?.addEventListener("click", () => openVolumeComparisons({ volume, isEditor: role === "editor" || role === "admin" }));
+      // The Tools menu. Filter and Create mesh need the slice views, which exist further down (and not without WebGPU).
+      let slicesForTools = null;
+      const toolsBtn = $("tools-btn");
+      const toolsList = $("tools-list");
+      const setToolsOpen = (open) => {
+        if (!toolsList) return;
+        toolsList.hidden = !open;
+        toolsBtn.setAttribute("aria-expanded", String(open));
+        if (open) toolsList.querySelector("button:not([hidden])")?.focus();
+      };
+      toolsBtn?.addEventListener("click", (e) => { e.stopPropagation(); setToolsOpen(toolsList.hidden); });
+      document.addEventListener("click", (e) => { if (toolsList && !toolsList.hidden && !toolsList.contains(e.target)) setToolsOpen(false); });
+      toolsList?.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") { setToolsOpen(false); toolsBtn.focus(); return; }
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        e.preventDefault();
+        const items = [...toolsList.querySelectorAll("button:not([hidden])")];
+        const i = items.indexOf(document.activeElement);
+        items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+      });
+      // Create mesh and Regions: floating panels drawn by the slice views' code (opening one again closes it)
+      const toolPanels = {
+        mesh: { title: "Create mesh", cls: "segment-tool-panel", width: 360, open: (host) => slicesForTools.openMeshTool(host), close: null },
+        measure: { title: "Measure & regions", cls: "segment-tool-panel regions-tool-panel", width: 400, open: (host, opts) => slicesForTools.openMeasurePanel(host, opts), close: null },
+      };
+      const closeToolPanel = (name) => toolPanels[name].close?.();
+      const toolPanelListeners = [];
+      const onToolPanel = (name, open) => toolPanelListeners.forEach((fn) => fn(name, open));
+      const TOOL_ALIASES = { regions: "measure" };   // (Regions is part of Measure & regions)
+      async function openToolPanel(name, opts = {}) {
+        name = TOOL_ALIASES[name] ?? name;
+        const t = toolPanels[name];
+        if (t.close) { t.close(); return; }
+        const host = document.createElement("div");
+        host.className = t.cls;
+        let unmount = null;
+        let closed = false;
+        const panel = openFloatingPanel({
+          id: `${name}-tool`, title: t.title, content: host, anchor: toolsBtn, align: "right", width: t.width,
+          onClose: () => { closed = true; t.close = null; unmount?.(); onToolPanel(name, false); },
+        });
+        t.close = panel?.close ?? null;
+        onToolPanel(name, !!t.close);
+        try {
+          const off = await t.open(host, opts);
+          if (closed) off(); else unmount = off;
+        } catch (err) {
+          host.innerHTML = `<div class="filter-note filter-unavailable">This tool needs the slice views, which are unavailable: ${escapeHtml(err.message)}</div>`;
+        }
+      }
+      // a tool opened from another one (the Regions panel's "Create mesh…"): opened afresh
+      window.addEventListener("vg:open-tool", (e) => {
+        const name = TOOL_ALIASES[e.detail?.tool] ?? e.detail?.tool;
+        if (!toolPanels[name] || !slicesForTools) return;
+        toolPanels[name].close?.();
+        openToolPanel(name);
+      });
+      toolsList?.addEventListener("click", (e) => {
+        const item = e.target.closest("button[data-tool]");
+        if (!item) return;
+        setToolsOpen(false);
+        const tool = item.dataset.tool;
+        if (tool === "compare") openVolumeComparisons({ volume, isEditor: role === "editor" || role === "admin" });
+        else if (tool === "filter" && slicesForTools) slicesForTools.requestLayout(slicesForTools.layout === "filter" ? "quad" : "filter");
+        else if ((tool === "mesh" || tool === "measure") && slicesForTools) openToolPanel(tool);
+      });
       $("report-btn")?.addEventListener("click", () => {
         // The sign-in is a cookie, shared by every tab and window: a new one needs nothing from this page.
         window.open(`/project.html?id=${volume.project_id}`, "_blank", "noopener,noreferrer");
@@ -364,6 +444,8 @@
       const gpu = webgpuStatus();
       if (!gpu.ok) {
         $("layout-seg").hidden = true;
+        toolsList?.querySelectorAll("[data-gpu]").forEach((b) => { b.hidden = true; });   // (Filter and Create mesh: slice views)
+        if (toolsList && !toolsList.querySelector("button:not([hidden])")) toolsBtn.hidden = true;
         showStatus(gpu.message, { busy: false });
         return;
       }
@@ -398,7 +480,7 @@
         grid: $("slice-grid"),
         seg: $("layout-seg"),
         blockedLayouts: blockedLayoutsFor(role), // the Filter layout is for everybody with an account, not for guests
-        dataset: { volumeId, title: volume.title, role },
+        dataset: { volumeId, title: volume.title, role, levels: volume.num_lod_levels ?? 0 },
         preview3d: (value) => showIsoIn3d?.(value),
         getAccessUrl: async () => (await api.sliceAccessUrl(volumeId)).url,
         params,
@@ -769,9 +851,24 @@
       // The ruler: measures distances in the slice panes and the 3D view. Its measurements live in the slice views'
       // state (they are made on demand); the button follows the ruler's state, which M and the Measure section change too.
       const measureBtn = document.getElementById("measure-btn");
-      measureBtn.addEventListener("click", () => slices.toggleMeasure());
-      slices.onMeasuring((on) => measureBtn.setAttribute("aria-pressed", String(on)));
+      // The Measure button opens (and closes) the Measure & regions panel, with the ruler on; M (and the panes' ruler
+      // buttons) turn the ruler on, which opens the panel too
+      measureBtn.addEventListener("click", () => openToolPanel("measure", { startRuler: true }));
+      toolPanelListeners.push((name, open) => { if (name === "measure") measureBtn.setAttribute("aria-pressed", String(open)); });
+      slices.onMeasuring((on) => { if (on && !toolPanels.measure.close) openToolPanel("measure"); });
       slices.onLayout((layout) => { measureBtn.hidden = layout === "filter"; }); // (the Filter layout has no ruler)
+      slicesForTools = slices;
+      {
+        const filterItem = toolsList?.querySelector('[data-tool="filter"]');
+        const markFilter = (layout) => {
+          filterItem?.setAttribute("aria-checked", String(layout === "filter"));
+          toolsBtn?.classList.toggle("active", layout === "filter");
+        };
+        slices.onLayout((layout) => {
+          markFilter(layout);
+          if (layout === "filter") { closeToolPanel("mesh"); closeToolPanel("measure"); }   // (they draw in the other layouts' panes)
+        });
+      }
 
       // The animation timeline docks below the panes. It is made when first needed (a link can play an animation
       // before Animate is pressed) and keeps its settings and views while it is hidden.

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { levelLabel, formatVoxelSize, describeVoxelSize, pickDefaultLevel, timeLeft, taskPercent, taskTitle, lastLogMessage, isRegistrationTask, registrationSummary } from "../js/task-format.js";
+import { levelLabel, formatVoxelSize, describeVoxelSize, pickDefaultLevel, timeLeft, taskPercent, taskTitle, lastLogMessage, isRegistrationTask, isRegionStatsTask, registrationSummary } from "../js/task-format.js";
 
 test("level labels", () => {
   assert.equal(levelLabel(0), "Full resolution");
@@ -77,4 +77,15 @@ test("a mesh made from a volume is a dataset task with its own title", async () 
   assert.equal(taskTitle(t), "Mesh from volume \u00b7 Bone \u00b7 1/2 resolution");
   assert.ok(isDatasetTask(t) && isMeshTask(t));
   assert.ok(!isMeshTask({ kind: "filter_volume" }));
+});
+
+test("the statistics of a region are a task named after the region, with no file and no dataset", async () => {
+  const { taskTitle, isDatasetTask, isMeshTask } = await import("../js/task-format.js");
+  const t = { kind: "region_stats", params: { region_name: "Pore 1", level: 0 } };
+  assert.equal(taskTitle(t), "Region statistics \u00b7 Pore 1 \u00b7 full resolution");
+  assert.equal(taskTitle({ kind: "region_grow", params: { region_name: "Blob", level: 1 } }), "Region growing \u00b7 Blob \u00b7 1/2 resolution");
+  assert.ok(isRegionStatsTask({ kind: "region_grow" }));
+  assert.ok(isRegionStatsTask({ kind: "region_import" }));
+  assert.equal(taskTitle({ kind: "region_import", params: { filename: "seg.nrrd" } }), "Region import \u00b7 seg.nrrd");
+  assert.ok(!isDatasetTask(t) && !isMeshTask(t));
 });

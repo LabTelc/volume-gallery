@@ -18,7 +18,7 @@ export const INPUT_ACTIONS = Object.freeze([
   "touch-cursor", // the one-finger "cursor" tool (moves the cursor or turns the planes)
   "maximize",     // double-click / double tap / the maximise button: leaves the layout
   "zoom",         // Ctrl + wheel, pinch
-  "pan",          // middle button, Shift / Space + drag, two fingers, the "pan" tool
+  "pan",          // right or middle button, Shift / Space + drag, two fingers, the "pan" tool
   "reset-view",   // Home, r, the reset button
 ]);
 

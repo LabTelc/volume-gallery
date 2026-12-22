@@ -7,13 +7,13 @@
 import { slabOn } from "./slab.js";
 import { PLANE_KEYS, StatsAccumulator, describeRoi, roiIndex, shapeInPlane, shapeMetrics } from "./roi.js";
 
-/** The slices (voxel layers along the pane's normal) a region reads: `depth` of them centred on its own, kept inside the volume. */
+/** The slices (voxel layers along the pane's normal) a region reads: `thickness` of them centred on its own, kept inside the volume. */
 export function roiSlices(roi, dims) {
-  const n = PLANE_KEYS[roi.axis].n;
+  const n = PLANE_KEYS[roi.plane].n;
   const idx = roiIndex(roi);
-  const first = idx - Math.floor((roi.depth - 1) / 2);
+  const first = idx - Math.floor((roi.thickness - 1) / 2);
   const out = [];
-  for (let i = first; i < first + roi.depth; i++) if (i >= 0 && i < dims[n]) out.push(i);
+  for (let i = first; i < first + roi.thickness; i++) if (i >= 0 && i < dims[n]) out.push(i);
   return out;
 }
 
@@ -29,16 +29,16 @@ export function roiSlices(roi, dims) {
  * @returns {Promise<ReturnType<typeof describeRoi>>}
  */
 export async function computeRoiStats({ roi, state, client, channel = 0, maxSide = 16384, signal, onProgress }) {
-  const keys = PLANE_KEYS[roi.axis];
+  const keys = PLANE_KEYS[roi.plane];
   const slices = roiSlices(roi, state.dims);
   if (!slices.length) throw new Error("The region is outside the volume");
   const acc = new StatsAccumulator();
-  const useSlab = roi.depth === 1;       // a thick slice is measured as shown; a stack reads plain slices
+  const useSlab = roi.thickness === 1;       // a thick slice is measured as shown; a stack reads plain slices
   let pixel = 0, metrics = null;
   for (let k = 0; k < slices.length; k++) {
     if (signal?.aborted) throw Object.assign(new Error("Cancelled"), { cancelled: true });
-    const geom = state.paneGeomAt(roi.axis, { ...state.pos, [keys.n]: slices[k] + 0.5 }, maxSide);
-    const { assembler } = await client.loadPlane(geom.spec(), { axis: roi.axis, channel, priority: 2, signal, slab: useSlab ? state.slabFor(geom) : null });
+    const geom = state.paneGeomAt(roi.plane, { ...state.pos, [keys.n]: slices[k] + 0.5 }, maxSide);
+    const { assembler } = await client.loadPlane(geom.spec(), { axis: roi.plane, channel, priority: 2, signal, slab: useSlab ? state.slabFor(geom) : null });
     const plane = assembler?.plane;
     if (!plane?.data) throw new Error("The slice could not be read");
     const shape = shapeInPlane(roi, geom);

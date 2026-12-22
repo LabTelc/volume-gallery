@@ -219,10 +219,11 @@ def delete_task(
     task_id: int, request: Request, session: Session = Depends(get_session), editor: User = Depends(account),
 ):
     """Deletes a task and its result. A task that is running stops (the worker notices within a few seconds). Editors
-    delete any task; a reader only the filtered copy they asked for (and the new volume goes with it while it is unfinished:
-    a finished copy stays, only the line of the list goes)."""
+    delete any task; a reader only the filtered copy or mesh they asked for (and the new dataset goes with it while it is
+    unfinished: a finished one stays, only the line of the list goes), or the statistics of a region they asked for."""
     task = session.get(ProcessingTask, task_id)
-    own_copy = task is not None and task.kind in processing.DATASET_KINDS and task.created_by == editor.id
+    own_copy = (task is not None and task.kind in processing.DATASET_KINDS + processing.REGION_KINDS
+                and task.created_by == editor.id)
     if editor.role not in _EDITORS and not own_copy:
         raise HTTPException(status_code=403, detail=f"Requires one of roles: {[r.value for r in _EDITORS]}")
     if task is None:
@@ -686,8 +687,24 @@ def _mesh_levels(volume: Volume) -> List[dict]:
         raise HTTPException(status_code=404, detail=str(exc))
 
 
-def _mesh_inputs(volume: Volume, body: VolumeMeshParams, meta: dict):
-    """(plan of the level, lo, hi, region or None) of a request; 400 / 422 with a message for what is wrong."""
+def _mesh_within(session: Session, volume: Volume, region_id: Optional[int], level: int):
+    """(the region as voxels, its row) of a mesh made inside a region of the volume, or (None, None)."""
+    if region_id is None:
+        return None, None
+    from ..helpers import region_voxels
+    from ..models import VolumeRegion
+    row = session.get(VolumeRegion, region_id)
+    if row is None or row.volume_id != volume.id:
+        raise HTTPException(status_code=404, detail="Region not found")
+    try:
+        return region_voxels.voxels_of_row(_volume_dir(volume.slug), row), row
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=f"Region “{row.name}”: {exc}")
+
+
+def _mesh_inputs(volume: Volume, body: VolumeMeshParams, meta: dict, within=None):
+    """(plan of the level, lo, hi, region or None) of a request; 400 / 422 with a message for what is wrong. `within` (a
+    region of the volume as voxels) cuts the part to the region's bounding box."""
     plan = next((lv for lv in _mesh_levels(volume) if lv["level"] == body.level), None)
     if plan is None:
         raise HTTPException(status_code=400, detail=f"This volume has no level {body.level}")
@@ -696,14 +713,19 @@ def _mesh_inputs(volume: Volume, body: VolumeMeshParams, meta: dict):
         region = filter_volume.clean_region(body.region.model_dump() if body.region else None, plan["dimensions"])
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    if within is not None:
+        from ..helpers.region_voxels import clip_to
+        region = clip_to(within.box(body.level), region)
+        if any(region[2 * a + 1] <= region[2 * a] for a in range(3)):
+            raise HTTPException(status_code=422, detail="The region covers no voxel of this level (in the part chosen)")
     whole = region == (0, plan["dimensions"][0], 0, plan["dimensions"][1], 0, plan["dimensions"][2])
     return plan, lo, hi, None if whole else region
 
 
-def _mesh_estimate(volume: Volume, body: VolumeMeshParams, lo: float, hi: Optional[float], region) -> dict:
+def _mesh_estimate(volume: Volume, body: VolumeMeshParams, lo: float, hi: Optional[float], region, within=None) -> dict:
     try:
         return volume_mesh.estimate(_volume_dir(volume.slug), body.level, lo, hi, sigma=body.sigma, region=region,
-                                    close=body.close, threads=settings.FILTER_THREADS)
+                                    within=within, close=body.close, threads=settings.FILTER_THREADS)
     except SliceError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -745,8 +767,9 @@ def estimate_volume_mesh(volume_id: int, body: VolumeMeshParams, session: Sessio
     volume = _ready_volume(session, user, volume_id)
     if not _can_filter(session, user, volume):
         raise HTTPException(status_code=403, detail="You may not make meshes in this project. Ask an editor to allow it.")
-    _plan, lo, hi, region = _mesh_inputs(volume, body, _volume_meta(volume))
-    found = _mesh_estimate(volume, body, lo, hi, region)
+    within, _row = _mesh_within(session, volume, body.region_id, body.level)
+    _plan, lo, hi, region = _mesh_inputs(volume, body, _volume_meta(volume), within)
+    found = _mesh_estimate(volume, body, lo, hi, region, within)
     limit = filter_budget.quota_for(session, user, volume.project_id, _pending_export_bytes(session)).max_seconds
     why = _mesh_refusal(found, limit)
     return VolumeMeshEstimate(**found, limit_seconds=limit, allowed=why is None, reason=why)
@@ -782,13 +805,14 @@ def request_volume_mesh(
     if body.target_faces > settings.VOLUME_MESH_MAX_TARGET_FACES:
         raise HTTPException(status_code=422, detail=f"The simplified mesh may keep at most {settings.VOLUME_MESH_MAX_TARGET_FACES:,} triangles")
     meta = _volume_meta(volume)
-    plan, lo, hi, region = _mesh_inputs(volume, body, meta)
+    within, region_row = _mesh_within(session, volume, body.region_id, body.level)
+    plan, lo, hi, region = _mesh_inputs(volume, body, meta, within)
     _check_active_limit(session, user)
     if shutil.disk_usage(settings.MESHES_DIR if settings.MESHES_DIR.exists() else settings.DATA_DIR).free < 2 * 1024 ** 3:
         raise HTTPException(status_code=507, detail="There is not enough free disk space for a new mesh. Ask an administrator.")
     limit = filter_budget.quota_for(session, user, volume.project_id, _pending_export_bytes(session)).max_seconds
     if limit is not None or plan["voxels"] > volume_mesh.SAMPLE_VOXELS:   # (refuse what cannot work before it is queued)
-        why = _mesh_refusal(_mesh_estimate(volume, body, lo, hi, region), limit)
+        why = _mesh_refusal(_mesh_estimate(volume, body, lo, hi, region, within), limit)
         if why:
             raise HTTPException(status_code=413, detail=why)
 
@@ -803,11 +827,14 @@ def request_volume_mesh(
     workdir.prepare_work_dir("meshes", slug, mesh_dir)
     w, h, d = plan["dimensions"]
     spec = {"level": body.level, "lo": lo, "hi": hi, "sigma": body.sigma, "region": list(region) if region else None,
+            "region_id": region_row.id if region_row else None, "region_name": region_row.name if region_row else None,
             "close": body.close, "min_faces": body.min_faces, "keep": body.keep, "smooth": body.smooth, "target_faces": body.target_faces}
     how = [f"threshold {_threshold_text(lo, hi)}"]
     if body.sigma:
         how.append(f"smoothed by {body.sigma:g} voxels")
-    if region:
+    if region_row is not None:
+        how.append(f"inside region “{region_row.name}”")
+    elif region:
         how.append(f"region x {region[0]}-{region[1]}, y {region[2]}-{region[3]}, slices {region[4]}-{region[5]}")
     if body.keep:
         how.append(f"the {body.keep} largest piece{'s' if body.keep != 1 else ''}")

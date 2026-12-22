@@ -59,6 +59,15 @@ function left(sec) {
   return `${Math.round(sec / 86400)} d`;
 }
 const when = (iso) => new Date(iso).toLocaleString();
+function ago(iso) {
+  if (!iso) return "never";
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 90) return "just now";
+  if (s < 5400) return `${Math.round(s / 60)} min ago`;
+  if (s < 129600) return `${Math.round(s / 3600)} h ago`;
+  if (s < 86400 * 60) return `${Math.round(s / 86400)} d ago`;
+  return new Date(iso).toLocaleDateString();
+}
 const TYPE_LABEL = { project: "Project", volume: "Volume", mesh: "Mesh", pointcloud: "Point cloud" };
 const manageHref = (type, id) => `/manage.html?kind=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`;
 
