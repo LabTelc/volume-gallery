@@ -1,0 +1,4 @@
+# Splitting touching pores, pore networks, local thickness and spatial statistics (Tools > Pores; app/helpers/pore_blocks.py).
+# Optional: without it the app runs and those options are off. The Docker image has it, the desktop app does not (it brings
+# VTK, Numba and pandas, some 250 MB of downloads).
+porespy==3.3.1

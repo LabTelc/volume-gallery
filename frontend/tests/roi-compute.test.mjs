@@ -109,3 +109,8 @@ test("errors: a region smaller than a pixel, a failed load, a cancelled run", as
   ac.abort();
   await assert.rejects(computeRoiStats({ roi, state: s, client: fakeClient(s), signal: ac.signal }), (e) => e.cancelled === true);
 });
+
+test("a region thicker than the volume reads every slice once, however thick it says it is", () => {
+  const roi = { plane: "xy", thickness: 1e9, pts: [{ x: 0, y: 0, z: 1 }, { x: 2, y: 2, z: 1 }] };
+  assert.deepEqual(roiSlices(roi, { x: 4, y: 4, z: 3 }), [0, 1, 2]);
+});

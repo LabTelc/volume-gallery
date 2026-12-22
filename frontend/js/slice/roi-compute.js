@@ -14,7 +14,7 @@ export function roiSlices(roi, dims) {
   const idx = roiIndex(roi);
   const first = idx - Math.floor((roi.thickness - 1) / 2);
   const out = [];
-  for (let i = first; i < first + roi.thickness; i++) if (i >= 0 && i < dims[n]) out.push(i);
+  for (let i = Math.max(0, first); i < Math.min(dims[n], first + roi.thickness); i++) out.push(i);
   return out;
 }
 

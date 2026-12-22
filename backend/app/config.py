@@ -189,8 +189,10 @@ class Settings:
     # computed during the request; a larger one is a task on the Queue page.
     MAX_REGIONS_PER_VOLUME: int = max(0, int(os.environ.get("VG_MAX_REGIONS_PER_VOLUME") or "200"))
     REGION_SYNC_VOXELS: int = max(0, int(os.environ.get("VG_REGION_SYNC_VOXELS") or "32000000"))
-    # A region grown through the volume is grown at a level of at most this many voxels (the finest such level by default).
-    REGION_GROW_VOXELS: int = max(1, int(os.environ.get("VG_REGION_GROW_VOXELS") or "512000000"))
+    # A region grown through the volume, or exported, may have a level of at most this many voxels (0 = no limit: both are
+    # streamed). A label file being imported is held in memory, so it has a limit of its own.
+    REGION_GROW_VOXELS: int = max(0, int(os.environ.get("VG_REGION_GROW_VOXELS") or "0"))
+    REGION_IMPORT_VOXELS: int = max(1, int(os.environ.get("VG_REGION_IMPORT_VOXELS") or "0") or REGION_GROW_VOXELS or 512_000_000)
     MAX_PATHS_PER_USER: int = max(0, int(os.environ.get("VG_MAX_PATHS_PER_USER") or "5"))
 
     # Folder with the DejaVu Sans fonts (DejaVuSans.ttf, -Bold, -Oblique, -BoldOblique, DejaVuSansMono.ttf) used for the PDF

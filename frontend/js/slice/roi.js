@@ -18,7 +18,6 @@ const CSV_KINDS = { rect: "rectangle", ellipse: "ellipse", polygon: "polygon" };
 export const SLICE_KIND_LABELS = { rect: tr("Rectangle"), ellipse: tr("Ellipse"), polygon: tr("Polygon") };
 export const MAX_ROIS = 12;
 export const MAX_ROI_POINTS = 32;
-export const MAX_ROI_DEPTH = 201;
 /** For each pane: the volume axes of its image columns (u), its rows (v) and its normal (n). */
 export const PLANE_KEYS = { xy: { u: "x", v: "y", n: "z" }, xz: { u: "x", v: "z", n: "y" }, yz: { u: "y", v: "z", n: "x" } };
 
@@ -36,7 +35,7 @@ export function makeRoi(id, kind, plane, pts, thickness = 1) {
   const layer = Math.floor(pts[0][keys.n]) + 0.5;
   const keep = kind === "polygon" ? pts.slice(0, MAX_ROI_POINTS) : [pts[0], pts[pts.length - 1]];
   const out = keep.map((p) => ({ x: round2(p.x), y: round2(p.y), z: round2(p.z), [keys.n]: layer }));
-  return { id, kind, plane, pts: out, thickness: Math.min(MAX_ROI_DEPTH, Math.max(1, Math.round(thickness))), name: `${SLICE_KIND_LABELS[kind]} ${id}` };
+  return { id, kind, plane, pts: out, thickness: Math.max(1, Math.round(thickness)), name: `${SLICE_KIND_LABELS[kind]} ${id}` };
 }
 
 /** The region's outline in 3D (voxel coordinates), closed implicitly (the last point joins the first). */
@@ -262,7 +261,7 @@ export function decodeRois(text, dims) {
   const out = [];
   if (typeof text !== "string" || text.length > 20000) return out;
   for (const part of text.split(";").slice(0, MAX_ROIS)) {
-    const m = /^(~?)([reg]):(xy|xz|yz),(\d{1,3}),(.+)$/.exec(part); // ("~": hidden)
+    const m = /^(~?)([reg]):(xy|xz|yz),(\d{1,9}),(.+)$/.exec(part); // ("~": hidden)
     if (!m) continue;
     const hidden = m[1] === "~", shape = SHAPE_OF[m[2]], axis = m[3], depth = Number(m[4]);
     const n = m[5].split(",").map(Number);
@@ -272,7 +271,7 @@ export function decodeRois(text, dims) {
     const pts = [];
     for (let i = 0; i < count; i++) pts.push({ x: n[3 * i], y: n[3 * i + 1], z: n[3 * i + 2] });
     if (pts.some((p) => p.x < 0 || p.x > dims.x || p.y < 0 || p.y > dims.y || p.z < 0 || p.z > dims.z)) continue;
-    out.push({ kind: shape, plane: axis, thickness: Math.min(MAX_ROI_DEPTH, Math.max(1, depth)), pts, ...(hidden ? { hidden } : {}) });
+    out.push({ kind: shape, plane: axis, thickness: Math.max(1, depth), pts, ...(hidden ? { hidden } : {}) });
   }
   return out;
 }

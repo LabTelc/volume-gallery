@@ -539,7 +539,10 @@ def _run_pores(session: Session, task: ProcessingTask, progress: Callable[[int, 
             raise TaskError(f"Region “{region.name}”: {exc}") from exc
     low = f"{spec['lo']:g} to " if spec.get("lo") is not None else "up to "
     add_log(task, f"Pores “{row.name}”: values {low}{spec['hi']:g}, smoothing {spec['sigma']:g}, at least {spec['min_voxels']:,} voxels, "
-                  f"at level {spec['level']}" + (f", inside “{spec.get('region_name')}”" if within is not None else ""))
+                  f"at level {spec['level']}" + (f", inside “{spec.get('region_name')}”" if within is not None else "")
+                  + "".join(f", {words}" for key, words in (
+                      ("split", "touching pores split"), ("shape", "shapes"), ("network", "pore network"),
+                      ("thickness_map", "local thickness"), ("spatial", "spatial statistics")) if spec.get(key)))
     session.add(task)
     session.commit()
     pores.remove(vol_dir, row.id)
@@ -568,7 +571,8 @@ def _run_pores(session: Session, task: ProcessingTask, progress: Callable[[int, 
     task.params = json.dumps(params)
     task.result_bytes = 0
     share = f", porosity {100 * summary['porosity']:.3g} %" if summary["porosity"] is not None else ""
-    add_log(task, f"Found {summary['pores']:,} pores{share} ({result['seconds']:.1f} s)")
+    parts = f" in {summary['voids']:,} voids" if "voids" in summary else ""
+    add_log(task, f"Found {summary['pores']:,} pores{parts}{share} ({result['seconds']:.1f} s)")
 
 
 def discard_dataset(session: Session, task: ProcessingTask, reason: Optional[str] = None) -> None:
@@ -700,8 +704,8 @@ def _run_region_import(session: Session, task: ProcessingTask, progress: Callabl
         except (ValueError, SliceError) as exc:
             raise TaskError(str(exc)) from exc
         largest = max((p.voxels for p in parts), default=0)   # (one part is in memory at a time)
-        if largest > settings.REGION_GROW_VOXELS:
-            raise TaskError(f"The labels have {largest:,} voxels, more than the {settings.REGION_GROW_VOXELS:,} "
+        if largest > settings.REGION_IMPORT_VOXELS:
+            raise TaskError(f"The labels have {largest:,} voxels, more than the {settings.REGION_IMPORT_VOXELS:,} "
                             "one import may have: export them at a coarser level of the volume")
         found = sum(len(p.values) for p in parts)
         if not found:

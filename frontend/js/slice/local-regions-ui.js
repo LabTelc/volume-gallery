@@ -6,7 +6,7 @@ import { tr } from "../i18n.js";
 import { downloadBlob } from "../export-image.js";
 import { csvName, ensureMeasureStyles, eyeButton, hiddenClass, listPainter, pendingRowHtml, unitText, wirePendingRow } from "./measure-ui.js";
 import { esc } from "./panel-toolbar.js";
-import { MAX_ROIS, MAX_ROI_DEPTH, roiCsv, roiIndex } from "./roi.js";
+import { MAX_ROIS, roiCsv, roiIndex } from "./roi.js";
 import { sliceRegionStats, statsSummary, statsTable } from "./stats-catalogue.js";
 
 /**
@@ -55,7 +55,7 @@ export function mountLocalRegions(root, { views, canSave, importRois }) {
         <button type="button" data-act="goto" title="${tr("Go to this slice")}">⌖</button>
         <button type="button" data-act="redo" title="${tr("Measure again")}">↻</button>
         <button type="button" data-act="del" title="${tr("Delete this region")}">✕</button>
-        <label class="roi-depth" title="${tr("How many slices the region reaches through, centred on its own (1: just this slice)")}">${tr("Thickness")} <input type="number" min="1" max="${MAX_ROI_DEPTH}" step="1" value="${r.thickness}" data-act="thickness"> ${tr("slices")}</label>
+        <label class="roi-depth" title="${tr("How many slices the region reaches through, centred on its own (1: just this slice)")}">${tr("Thickness")} <input type="number" min="1" step="1" value="${r.thickness}" data-act="thickness"> ${tr("slices")}</label>
         ${statsBlock(r)}</div>`;
     });
     box.innerHTML = rows.join("") || `<div class="measure-empty">${tr("None yet. Choose Rectangle, Ellipse or Polygon and draw in a slice pane.")}</div>`;

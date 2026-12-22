@@ -63,7 +63,6 @@ PORES = "pores"         # the pores of an analysis (helpers/pores.py): one regio
 # coordinates of the plane's axes (region_voxels.SliceVoxels has the rule for which voxels are inside)
 SLICE_KINDS = ("rectangle", "ellipse", "polygon")
 KINDS = SHAPE_KINDS + (GROWN, MASK, PORES) + SLICE_KINDS
-MAX_THICKNESS = 201
 MAX_POLYGON_POINTS = 64
 AXES = ("x", "y", "z")
 PLANES = {"xy": (0, 1, 2), "xz": (0, 2, 1), "yz": (1, 2, 0)}   # the axes (u, v, normal) of each plane, as indices of x, y, z
@@ -164,7 +163,7 @@ def clean_grown(spec: dict, dims: Tuple[int, int, int]) -> dict:
 
 def clean_slice(kind: str, spec: dict, dims: Tuple[int, int, int]) -> dict:
     """A slice region in its stored form: points rounded to 1/100 of a voxel (as the viewer's), the slice a whole
-    number, the thickness 1..MAX_THICKNESS slices."""
+    number, the thickness 1 slice or more (no more than reaches both ends of the volume)."""
     plane = spec.get("plane")
     if plane not in PLANES:
         raise ValueError("A slice region's plane must be xy, xz or yz")
@@ -173,12 +172,13 @@ def clean_slice(kind: str, spec: dict, dims: Tuple[int, int, int]) -> dict:
         index = int(math.floor(float(spec.get("index"))))
         thickness = int(round(float(spec.get("thickness") or 1)))
         points = [[float(p[0]), float(p[1])] for p in spec.get("points")]
-    except (TypeError, ValueError, IndexError, KeyError):
+    except (TypeError, ValueError, OverflowError, IndexError, KeyError):
         raise ValueError("A slice region needs its slice (index), its thickness and its points ([u, v] each)")
     if not 0 <= index < dims[n]:
         raise ValueError("The region's slice is outside the volume")
-    if not 1 <= thickness <= MAX_THICKNESS:
-        raise ValueError(f"The thickness is 1 to {MAX_THICKNESS} slices")
+    if thickness < 1:
+        raise ValueError("The thickness is at least one slice")
+    thickness = min(thickness, 2 * dims[n] + 1)      # (from any slice that reaches both ends)
     if not all(math.isfinite(v) for p in points for v in p):
         raise ValueError("The points must be numbers")
     if kind == "polygon":

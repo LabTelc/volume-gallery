@@ -49,7 +49,7 @@ test("drawn, moved, sized and turned into another slice kind as the server store
   assert.equal(withKind(RECT, "polygon", "ellipse").points.length, 24);
   assert.equal(withKind(RECT, "polygon", "rectangle").points.length, 4);
   assert.deepEqual(withKind(withKind(RECT, "polygon", "rectangle"), "ellipse", "polygon").points, RECT.points);
-  assert.deepEqual(cleanShape({ ...RECT, thickness: 900, points: [[50, 60], [10, 30]] }, "ellipse"), { ...RECT, thickness: 201 });
+  assert.deepEqual(cleanShape({ ...RECT, thickness: 900, points: [[50, 60], [10, 30]] }, "ellipse"), { ...RECT, thickness: 900 });
   const poly = polygonFrom("yz", [{ x: 4.7, y: 1, z: 2 }, { x: 4.2, y: 9, z: 2 }, { x: 4, y: 5, z: 8 }]);
   assert.deepEqual(poly, { kind: "polygon", spec: { plane: "yz", index: 4, thickness: 1, points: [[1, 2], [9, 2], [5, 8]] } });
 });

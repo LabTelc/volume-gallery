@@ -1,7 +1,7 @@
 // Pore analyses: the request, the texts and the charts (js/slice/pores.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analysisRequest, defaultEdge, histogramSvg, niceTop, percent, poresLine, profileSvg, settingsLine } from "../js/slice/pores.js";
+import { analysisRequest, defaultEdge, histogramSvg, lengthSvg, niceTop, percent, poreColumns, poresLine, profileSvg, settingsLine, thicknessBins } from "../js/slice/pores.js";
 import { boxSpec, kindLabel, sizeText } from "../js/slice/region-geom.js";
 import { paneRegionSvg } from "../js/slice/region-svg.js";
 import { PaneGeometry } from "../js/slice/geometry.js";
@@ -65,4 +65,35 @@ test("a pores region is drawn from its slices, with what was found as its label"
   const { svg } = paneRegionSvg({ geom, regions: [{ id: 1, kind: "pores", spec, color: "#4cc9f0", name: "P" }], sliceMask: () => mask, width: 200, height: 200, view: { cx: 0, cy: 0, zoom: 1 }, ppv: 5, flip: false });
   assert.match(svg, /<image/);
   assert.match(svg, /P: 7 pores/);
+});
+
+test("the request: a network is one of split pores, and nothing more is asked for unless it is chosen", () => {
+  const plain = analysisRequest(form, 0, "x");
+  assert.deepEqual([plain.split, plain.shape, plain.network, plain.thickness_map, plain.spatial], [false, false, false, false, false]);
+  const all = analysisRequest({ ...form, network: true, thickness: true, splitRadius: 6 }, 0, "x");
+  assert.deepEqual([all.split, all.split_radius, all.network, all.thickness_map], [true, 6, true, true]);
+});
+
+test("the table has the columns that were measured", () => {
+  const keys = (s) => poreColumns(s).map((c) => c[0]);
+  assert.deepEqual(keys({}), ["id", "voxels", "voxels", "a", "z"]);
+  assert.deepEqual(keys({ voids: 3, throats: 0, sphericity_median: 0.9 }), ["id", "voxels", "voxels", "a", "sphericity", "inscribed", "throats", "z"]);
+  assert.deepEqual(keys({ thickness_mean: 4 }), ["id", "voxels", "voxels", "a", "inscribed", "thickness", "z"]);
+});
+
+test("the local thickness as bars: every volume is in one, in at most 30", () => {
+  const few = thicknessBins({ diameter: [4, 8], volume: [1, 3] }, 4);
+  assert.deepEqual([few.edges, few.volumes], [[2, 6, 10], [1, 3]]);
+  const t = { diameter: Array.from({ length: 64 }, (_, i) => (i + 1) * 0.3), volume: new Array(64).fill(1) };
+  const many = thicknessBins(t, 0.3);
+  assert.ok(many.volumes.length <= 30 && many.edges.length === many.volumes.length + 1);
+  assert.equal(many.volumes.reduce((a, b) => a + b), 64);
+});
+
+test("a line over a length, with its band and the level to compare it with", () => {
+  const svg = lengthSvg({ x: [1, 2, 4], y: [0.1, 0.2, 0.15], low: [0, 0.1, 0.1], high: [0.4, 0.3, 0.2], levels: [[0.1, "level"]], length: String, label: "L" });
+  assert.match(svg, /class="pores-band"/);
+  assert.match(svg, /<title>2: 20 % \(10 % \u2013 30 %\)<\/title>/);
+  assert.ok(!/NaN|undefined|Infinity/.test(svg));
+  assert.equal(lengthSvg({ x: [1], y: [1], length: String, label: "L" }), "");
 });

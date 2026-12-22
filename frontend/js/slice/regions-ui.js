@@ -32,7 +32,7 @@ import { around, autoRange, extent, floodFill, otsu } from "./region-grow.js";
 import { maskUrl, regionDisplay } from "./region-display.js";
 import { poresLine, settingsLine } from "./pores.js";
 import {
-  AUTO_STATS_VOXELS, AXES, COLORS, KIND_LABELS, MAX_THICKNESS, REGION_KINDS, SLICE_KINDS, isSlice, boxSpec, boxVoxels, clampCentre, cleanShape, eulerFromQuat, quatFromEuler,
+  AUTO_STATS_VOXELS, AXES, COLORS, KIND_LABELS, REGION_KINDS, SLICE_KINDS, isSlice, boxSpec, boxVoxels, clampCentre, cleanShape, eulerFromQuat, quatFromEuler,
   kindLabel, regionFromRoi, regionsCsv, sameSlice, sizeText, statsLine, withKind,
 } from "./region-geom.js";
 
@@ -52,7 +52,7 @@ const sig = (v) => String(+Number(v).toPrecision(6));
 const GROW_SIDE = 4096;          // the grow preview and the masks shown read slices of at most this many pixels a side
 const PREVIEW_COLOR = "#ffd84a";
 const AXIS_IX = { x: 0, y: 1, z: 2 };
-const GROW_VOXELS = 512_000_000;  // the server's VG_REGION_GROW_VOXELS default: the finest level offered first for growing in 3D
+const GROW_VOXELS = 512_000_000;  // growing in 3D starts with the finest level of at most so many voxels (any level can be chosen)
 const hasShape = (r) => r.kind !== "grown" && r.kind !== "mask" && r.kind !== "pores";
 const is3d = (r) => r.kind === "grown" && r.spec.mode === "3d";
 const IMPORT_TYPES = ".vgobj,.tif,.tiff,.zip,.nrrd,.nhdr,.nii,.gz";
@@ -662,7 +662,7 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
         <span class="ctl-row-label">${tr("{toUpperCase} slice", { toUpperCase: r.spec.plane.toUpperCase() })}</span>
         <input type="number" class="ctl-select-input" data-field="slice" step="1" min="1" max="${st.dims[k.n]}" value="${r.spec.index + 1}" aria-label="${tr("Slice")}" ${dis}>
         <span class="ctl-row-label">${tr("Thickness")}</span>
-        <input type="number" class="ctl-select-input" data-field="thickness" step="1" min="1" max="${MAX_THICKNESS}" value="${r.spec.thickness}" aria-label="${tr("Thickness in slices")}" ${dis}>
+        <input type="number" class="ctl-select-input" data-field="thickness" step="1" min="1" value="${r.spec.thickness}" aria-label="${tr("Thickness in slices")}" ${dis}>
       </div>
       <div class="filter-note" data-role="size-text">${escapeHtml(sizeText(r.kind, r.spec, st.spacing, st.unit ?? "micrometer"))}</div>`;
   }
