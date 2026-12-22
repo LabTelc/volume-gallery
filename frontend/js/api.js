@@ -6,6 +6,8 @@
 // guest share link (vg_share_token); it is sent as a bearer header only while nobody is really signed in.
 // docs/auth.md describes the whole design.
 
+import { languageSwitchHtml, tm, tn, tr } from "./i18n.js";
+
 const SHARE_TOKEN_KEY = "vg_share_token";
 const SHARE_CODE_KEY = "vg_share_code";
 const RAIL_COLLAPSED_KEY = "vg_rail_collapsed";
@@ -76,7 +78,7 @@ export async function loadSession() {
         readOnly = false;
         return null;
     }
-    if (!res.ok) throw new Error(`Could not check the sign-in (${res.status})`);
+    if (!res.ok) throw new Error(tr("Could not check the sign-in ({status})", { status: res.status }));
     const me = await res.json();
     readOnly = me.read_only === true;
     // The read-only viewer (VG_READ_ONLY, the desktop edition shipped with its data): the server shows everything but
@@ -212,10 +214,10 @@ export function brandLogoHtml(b, cls = "brand-logo") {
 export function contactItems(b) {
     const c = b.contact || {};
     const items = [];
-    if (c.email) items.push(`<a href="mailto:${escapeHtml(c.email)}">Contact</a>`);
-    if (c.phone) items.push(`<a href="tel:${escapeHtml(c.phone.replace(/[^+\d]/g, ""))}">Phone</a>`);
+    if (c.email) items.push(`<a href="mailto:${escapeHtml(c.email)}">${tr("Contact")}</a>`);
+    if (c.phone) items.push(`<a href="tel:${escapeHtml(c.phone.replace(/[^+\d]/g, ""))}">${tr("Phone")}</a>`);
     if (c.website) {
-        items.push(`<a href="${escapeHtml(safeUrl(c.website))}" target="_blank" rel="noopener noreferrer">Web</a>`);
+        items.push(`<a href="${escapeHtml(safeUrl(c.website))}" target="_blank" rel="noopener noreferrer">${tr("Web")}</a>`);
     }
     if (c.address) items.push(`<span>${escapeHtml(c.address)}</span>`);
     return items;
@@ -294,12 +296,18 @@ export async function requireLogin() {
     window.location.href = loginUrl();
     // Stop the page's own script here: it would otherwise carry on and, for pages that
     // check the role next, replace this redirect with one to the gallery (losing the link).
-    throw new Error("Not signed in: redirecting to the login page");
+    throw new Error(tr("Not signed in: redirecting to the login page"));
 }
 
 function _sessionEnded() {
     clearSession();
     window.location.href = loginUrl();
+}
+
+// An error the server answered with: the message is in the user's language, `detail` is the server's own text (for code
+// that looks at which error it is).
+function serverError(detail) {
+    return Object.assign(new Error(tm(detail)), {detail});
 }
 
 async function request(path, options = {}) {
@@ -309,7 +317,7 @@ async function request(path, options = {}) {
     const res = await fetch(path, {...options, headers, credentials: "same-origin"});
     if (res.status === 401) {
         _sessionEnded();
-        throw new Error("Not authenticated");
+        throw new Error(tr("Not authenticated"));
     }
     if (!res.ok) {
         let detail = res.statusText;
@@ -317,7 +325,7 @@ async function request(path, options = {}) {
             detail = (await res.json()).detail || detail;
         } catch (_) {
         }
-        throw new Error(detail);
+        throw serverError(detail);
     }
     const ct = res.headers.get("content-type") || "";
     return ct.includes("application/json") ? res.json() : res;
@@ -342,7 +350,7 @@ function _xhrWithProgress(method, path, body, onProgress, headers = {}) {
         xhr.addEventListener("load", () => {
             if (xhr.status === 401) {
                 _sessionEnded();
-                reject(new Error("Not authenticated"));
+                reject(new Error(tr("Not authenticated")));
                 return;
             }
             let data = null;
@@ -353,11 +361,11 @@ function _xhrWithProgress(method, path, body, onProgress, headers = {}) {
             if (xhr.status >= 200 && xhr.status < 300) {
                 resolve(data);
             } else {
-                reject(new Error((data && data.detail) || xhr.statusText || "Upload failed"));
+                reject(serverError((data && data.detail) || xhr.statusText || tr("Upload failed")));
             }
         });
-        xhr.addEventListener("error", () => reject(new Error("Network error during upload")));
-        xhr.addEventListener("abort", () => reject(new Error("Upload cancelled")));
+        xhr.addEventListener("error", () => reject(new Error(tr("Network error during upload"))));
+        xhr.addEventListener("abort", () => reject(new Error(tr("Upload cancelled"))));
         xhr.send(body);
     });
 }
@@ -400,7 +408,7 @@ async function _createWithStaged(formData, send, onProgress) {
         _forgetStaged(formData);
         return result;
     } catch (err) {
-        if (/Unknown or expired upload/.test(err.message)) _forgetStaged(formData);
+        if (/Unknown or expired upload/.test(err.detail ?? err.message)) _forgetStaged(formData);
         throw err;
     }
 }
@@ -483,12 +491,12 @@ export const api = {
         if (remember) body.set("remember", "true");
         const res = await fetch("/api/auth/login", {method: "POST", body, credentials: "same-origin", headers: {[CSRF_HEADER]: CSRF_VALUE}});
         if (!res.ok) {
-            let detail = "Login failed";
+            let detail = tr("Login failed");
             try {
                 detail = (await res.json()).detail || detail;
             } catch (_) {
             }
-            throw new Error(detail);
+            throw serverError(detail);
         }
         return res.json();
     },
@@ -1196,7 +1204,7 @@ export const api = {
 // The browser saves the file under the name the server gives it; the page stays where it is.
 export function startDownload(access) {
     const target = safeUrl(access && access.url);
-    if (!target) throw new Error("The server returned an invalid download link.");
+    if (!target) throw new Error(tr("The server returned an invalid download link."));
     window.location.href = target;
 }
 
@@ -1212,13 +1220,13 @@ async function publicPost(path, body) {
         headers: {"Content-Type": "application/json", [CSRF_HEADER]: CSRF_VALUE}, body: JSON.stringify(body),
     });
     if (!res.ok) {
-        let detail = `Request failed (${res.status})`;
+        let detail = tr("Request failed ({status})", { status: res.status });
         try {
             const d = (await res.json()).detail;
             detail = typeof d === "string" ? d : Array.isArray(d) ? d.map((e) => e.msg).join("; ") : detail;
         } catch (_) {
         }
-        throw new Error(detail);
+        throw serverError(detail);
     }
     return res.json();
 }
@@ -1307,29 +1315,29 @@ export function renderShell(activePage, role, username) {
     const brandAttrs = cachedBrand ? ` data-sig='${brandSignature(cachedBrand).replace(/'/g, "&#39;")}'` : " data-pending";
     if (cachedBrand) setTitleName(cachedBrand.app_name);
     if (role !== "guest") {
-        const navItems = [{href: "/index.html", label: "Gallery", key: "gallery"}];
+        const navItems = [{href: "/index.html", label: tr("Gallery"), key: "gallery"}];
         if (role === "editor" || role === "admin") {
-            navItems.push({href: "/upload.html", label: "Upload", key: "upload"});
+            navItems.push({href: "/upload.html", label: tr("Upload"), key: "upload"});
         }
-        navItems.push({href: "/processing.html", label: "Queue", key: "processing", badge: true});
+        navItems.push({href: "/processing.html", label: tr("Queue"), key: "processing", badge: true});
         // Editors manage the filtered datasets here; for admins it is under Admin, with the disks. The desktop
         // edition has one local admin and no Admin section: Users, Shares and the Audit log are for a shared server.
         if (role === "editor" || (role === "admin" && isDesktop())) {
-            navItems.push({href: "/storage.html", label: "Storage", key: "storage"});
+            navItems.push({href: "/storage.html", label: tr("Storage"), key: "storage"});
         } else if (role === "admin") {
             // Admin-only pages sit under a divider of their own, apart from everyday work.
-            navItems.push({divider: "Admin"});
-            navItems.push({href: "/admin.html", label: "Users", key: "admin"});
-            navItems.push({href: "/shares.html", label: "Shares", key: "shares"});
-            navItems.push({href: "/storage.html", label: "Storage", key: "storage"});
-            navItems.push({href: "/audit.html", label: "Audit log", key: "audit"});
+            navItems.push({divider: tr("Admin")});
+            navItems.push({href: "/admin.html", label: tr("Users"), key: "admin"});
+            navItems.push({href: "/shares.html", label: tr("Shares"), key: "shares"});
+            navItems.push({href: "/storage.html", label: tr("Storage"), key: "storage"});
+            navItems.push({href: "/audit.html", label: tr("Audit log"), key: "audit"});
             navItems.push({divider: ""});
         }
         // In a viewer the full Help opens in a new tab, so the viewer keeps its state (the viewer's own
         // Help button shows a small panel next to the view).
-        navItems.push({href: "/help.html", label: "Help", key: "help", newTab: window.location.pathname.startsWith("/viewers/")});
+        navItems.push({href: "/help.html", label: tr("Help"), key: "help", newTab: window.location.pathname.startsWith("/viewers/")});
         // The desktop edition's local admin has no password to change (the launcher signs it in).
-        if (!isDesktop()) navItems.push({href: "/account.html", label: "Account", key: "account"});
+        if (!isDesktop()) navItems.push({href: "/account.html", label: tr("Account"), key: "account"});
 
         const nav = navItems
             .map(
@@ -1349,39 +1357,40 @@ export function renderShell(activePage, role, username) {
       <div class="rail-top">
         <div class="rail-id">
           <div class="brand"${brandAttrs}>${brandInner}</div>
-          ${isDesktop() ? "" : `<div class="role-tag">${escapeHtml(role)}</div>`}
+          ${isDesktop() ? "" : `<div class="role-tag">${escapeHtml(tm(role))}</div>`}
         </div>
-        <button type="button" class="rail-collapse-btn" id="rail-collapse-btn" title="${isCollapsed ? "Expand sidebar" : "Minimize sidebar"}" aria-label="Toggle sidebar">
+        <button type="button" class="rail-collapse-btn" id="rail-collapse-btn" title="${isCollapsed ? tr("Expand sidebar") : tr("Minimize sidebar")}" aria-label="${tr("Toggle sidebar")}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="15 18 9 12 15 6"/>
           </svg>
         </button>
-        <button type="button" class="rail-toggle" aria-label="Menu" aria-expanded="false" aria-controls="rail-menu">
+        <button type="button" class="rail-toggle" aria-label="${tr("Menu")}" aria-expanded="false" aria-controls="rail-menu">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         </button>
       </div>
       <div class="rail-menu" id="rail-menu">
         <nav>${nav}</nav>
         <div class="spacer"></div>
-        <div class="theme-switch" role="radiogroup" aria-label="Theme" data-pos="1">
-            <button type="button" role="radio" data-theme-pref="light" aria-label="Light theme" title="Light">
+        ${languageSwitchHtml()}
+        <div class="theme-switch" role="radiogroup" aria-label="${tr("Theme")}" data-pos="1">
+            <button type="button" role="radio" data-theme-pref="light" aria-label="${tr("Light theme")}" title="${tr("Light")}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
             </button>
-            <button type="button" role="radio" data-theme-pref="system" aria-label="Follow system theme" title="System (follow PC setting)">
+            <button type="button" role="radio" data-theme-pref="system" aria-label="${tr("Follow system theme")}" title="${tr("System (follow PC setting)")}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
             </button>
-            <button type="button" role="radio" data-theme-pref="dark" aria-label="Dark theme" title="Dark">
+            <button type="button" role="radio" data-theme-pref="dark" aria-label="${tr("Dark theme")}" title="${tr("Dark")}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
             </button>
         </div>
-        ${isDesktop() ? "" /* one local account: who is signed in says nothing */ : `<div class="signed-in-as">Signed in as <strong>${escapeHtml(username)}</strong></div>`}
-        ${isDesktop() ? "" /* one local user, signed in by the launcher: signing out would only strand them */ : `<button id="logout-btn" title="Sign out" aria-label="Sign out">
+        ${isDesktop() ? "" /* one local account: who is signed in says nothing */ : `<div class="signed-in-as">${tr("Signed in as <strong>{username}</strong>", { username: escapeHtml(username) })}</div>`}
+        ${isDesktop() ? "" /* one local user, signed in by the launcher: signing out would only strand them */ : `<button id="logout-btn" title="${tr("Sign out")}" aria-label="${tr("Sign out")}">
           <svg class="logout-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
             <polyline points="16 17 21 12 16 7"/>
             <line x1="21" y1="12" x2="9" y2="12"/>
           </svg>
-          <span class="logout-label">Sign out</span>
+          <span class="logout-label">${tr("Sign out")}</span>
         </button>`}
       </div>
     </div>
@@ -1396,14 +1405,15 @@ export function renderShell(activePage, role, username) {
       </div>
       <div class="rail-menu" id="rail-menu">
         <div class="spacer"></div>
-        <div class="theme-switch" role="radiogroup" aria-label="Theme" data-pos="1">
-            <button type="button" role="radio" data-theme-pref="light" aria-label="Light theme" title="Light">
+        ${languageSwitchHtml()}
+        <div class="theme-switch" role="radiogroup" aria-label="${tr("Theme")}" data-pos="1">
+            <button type="button" role="radio" data-theme-pref="light" aria-label="${tr("Light theme")}" title="${tr("Light")}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
             </button>
-            <button type="button" role="radio" data-theme-pref="system" aria-label="Follow system theme" title="System (follow PC setting)">
+            <button type="button" role="radio" data-theme-pref="system" aria-label="${tr("Follow system theme")}" title="${tr("System (follow PC setting)")}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
             </button>
-            <button type="button" role="radio" data-theme-pref="dark" aria-label="Dark theme" title="Dark">
+            <button type="button" role="radio" data-theme-pref="dark" aria-label="${tr("Dark theme")}" title="${tr("Dark")}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
             </button>
         </div>
@@ -1425,7 +1435,7 @@ async function updateQueueBadge() {
     + (Array.isArray(imports) ? imports : []).filter((i) => i.status === "uploaded" || i.status === "processing").length;
   badge.textContent = String(active);
   badge.hidden = active === 0;
-  badge.title = `${active} ${active === 1 ? "item" : "items"} waiting, running or converting`;
+  badge.title = tn(active, "{n} item waiting, running or converting", "{n} items waiting, running or converting");
 }
 
 export function wireLogout() {
@@ -1444,7 +1454,7 @@ export function wireLogout() {
     collapseBtn.addEventListener("click", () => {
       const collapsed = rail.classList.toggle("collapsed");
       sessionStorage.setItem(RAIL_COLLAPSED_KEY, collapsed ? "1" : "0");
-      collapseBtn.title = collapsed ? "Expand sidebar" : "Minimize sidebar";
+      collapseBtn.title = collapsed ? tr("Expand sidebar") : tr("Minimize sidebar");
       // Notify 3D viewers (kiln-render, 3DHOP, Potree) after the width transition
       setTimeout(() => window.dispatchEvent(new Event("resize")), 220);
     });

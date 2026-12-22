@@ -2,6 +2,7 @@
 // editors wrote (markdown with images and formulas, js/report-markdown.js) and the files attached to the project.
 // Everybody who can see the PROJECT reads it (somebody who was given just one dataset never gets here); editors and
 // administrators edit the text, manage the attachments and add datasets.
+import { locale, tn, tr } from "../js/i18n.js";
 import {
   api, requireLogin, getRole, getUsername, renderShell, wireLogout, escapeHtml, formatBytes, startDownload, safeUrl, isDesktop,
 } from "../js/api.js";
@@ -25,10 +26,10 @@ document.getElementById("shell").innerHTML = `
   <main class="report-page">
     <div class="report-layout">
       <div class="report-col">
-        <nav class="crumbs" aria-label="Back"><a id="back-link" href="/index.html">\u2190 Back to gallery</a></nav>
+        <nav class="crumbs" aria-label="${tr("Back")}"><a id="back-link" href="/index.html">${tr("← Back to gallery")}</a></nav>
         <div class="toolbar report-head">
           <div>
-            <h1 id="title">Project</h1>
+            <h1 id="title">${tr("Project")}</h1>
             <p class="subtitle report-author" id="subtitle"></p>
           </div>
           <div class="report-actions" id="top-actions"></div>
@@ -38,12 +39,12 @@ document.getElementById("shell").innerHTML = `
         <section id="datasets-section" class="report-section project-datasets"></section>
         <section id="comparisons-section" class="report-section project-comparisons" hidden></section>
         <section class="report-section report-sheet">
-          <h2 class="sheet-title">Report</h2>
+          <h2 class="sheet-title">${tr("Report")}</h2>
           <div id="report-section"></div>
           <section class="attachments-block" id="attachments-section"></section>
         </section>
       </div>
-      <aside class="report-nav" id="report-nav" aria-label="Report navigation" hidden></aside>
+      <aside class="report-nav" id="report-nav" aria-label="${tr("Report navigation")}" hidden></aside>
     </div>
   </main>
 `;
@@ -75,7 +76,7 @@ function hydrateImages(root) {
       } else {
         const gone = document.createElement("span");
         gone.className = "dim";
-        gone.textContent = `[image not available: ${img.alt || img.dataset.reportImage}]`;
+        gone.textContent = tr("[image not available: {name}]", { name: img.alt || img.dataset.reportImage });
         img.replaceWith(gone);
       }
     });
@@ -84,18 +85,18 @@ function hydrateImages(root) {
 
 // -------------------------------------------------------------------------------------------- the top
 
-const fmtTime = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleString() : ""; };
+const fmtTime = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleString(locale()) : ""; };
 
 function renderTop() {
   const p = state.project;
   $("title").textContent = p.title;
-  document.title = `${p.title} \u2014 Project`;
+  document.title = `${p.title} \u2014 ${tr("Project")}`;
   $("subtitle").textContent = p.description || "";
   const buttons = [];
-  if (isEditor && !isGuest) buttons.push(`<a href="/upload.html?project=${p.id}"><button type="button">Add dataset</button></a>`);
+  if (isEditor && !isGuest) buttons.push(`<a href="/upload.html?project=${p.id}"><button type="button">${tr("Add dataset")}</button></a>`);
   if (isEditor && !state.editing) {
-    buttons.push(`<a href="/manage.html?id=${p.id}&kind=project"><button type="button" title="${isDesktop() ? "Details, thumbnail and deletion of this project" : "Thumbnail, access and share links of this project"}">Manage</button></a>`);
-    buttons.push(`<button type="button" class="primary" id="edit-btn">Edit report</button>`);
+    buttons.push(`<a href="/manage.html?id=${p.id}&kind=project"><button type="button" title="${isDesktop() ? tr("Details, thumbnail and deletion of this project") : tr("Thumbnail, access and share links of this project")}">${tr("Manage")}</button></a>`);
+    buttons.push(`<button type="button" class="primary" id="edit-btn">${tr("Edit report")}</button>`);
   }
   $("top-actions").innerHTML = buttons.join("");
   $("edit-btn")?.addEventListener("click", startEditing);
@@ -111,7 +112,7 @@ async function setBackLink() {
       const folders = await api.listFolders();
       const f = folders.find((x) => x.id === mine.folder_id);
       $("back-link").href = `/index.html?folder=${mine.folder_id}`;
-      $("back-link").textContent = f ? `\u2190 Back to ${f.name}` : "\u2190 Back to gallery";
+      $("back-link").textContent = f ? tr("← Back to {name}", { name: f.name }) : tr("← Back to gallery");
     }
   } catch (_) {
     /* the plain link to the gallery stays */
@@ -121,16 +122,16 @@ async function setBackLink() {
 // ------------------------------------------------------------------------------------------- the datasets
 
 const VIEWERS = { volume: "/viewers/volume.html", mesh: "/viewers/mesh.html", pointcloud: "/viewers/pointcloud.html" };
-const KIND_LABEL = { volume: "Volume", mesh: "Mesh", pointcloud: "Point cloud" };
+const KIND_LABEL = { volume: tr("Volume"), mesh: tr("Mesh"), pointcloud: tr("Point cloud") };
 const viewerUrl = (d) => `${VIEWERS[d.type]}?id=${d.id}`;
 
 const SWATCH = { volume: "CT", mesh: "MSH", pointcloud: "PTS" };
 
 // "processing" (with a spinner), "failed" or "incomplete upload" for a dataset that is not ready yet, like the gallery's list.
 function datasetBadge(d) {
-  if (d.status === "processing") return `<span class="status-badge processing"><span class="mini-spinner"></span>processing</span>`;
-  if (d.status === "failed") return `<span class="status-badge failed">failed</span>`;
-  if (d.status !== "ready") return `<span class="status-badge" title="The upload was not completed">incomplete upload</span>`;
+  if (d.status === "processing") return `<span class="status-badge processing"><span class="mini-spinner"></span>${tr("processing")}</span>`;
+  if (d.status === "failed") return `<span class="status-badge failed">${tr("failed")}</span>`;
+  if (d.status !== "ready") return `<span class="status-badge" title="${tr("The upload was not completed")}">${tr("incomplete upload")}</span>`;
   return "";
 }
 
@@ -153,12 +154,12 @@ function pollDatasets() {
 
 function renderDatasets() {
   const list = state.project.datasets || [];
-  $("datasets-section").innerHTML = `<h2>Datasets${list.length ? ` <span class="dim">(${list.length})</span>` : ""}</h2>` + (list.length
+  $("datasets-section").innerHTML = `<h2>${tr("Datasets")}${list.length ? ` <span class="dim">(${list.length})</span>` : ""}</h2>` + (list.length
     ? `<div class="dataset-list">${list.map((d) => {
         const ready = d.status === "ready";
         // A volume can be downloaded as a TIFF stack (signed-in people only: a share-link guest has no Processing page).
         const tiff = ready && d.type === "volume" && !isGuest
-          ? `<button type="button" class="dataset-action" data-tiff="${d.id}" title="Download all slices as TIFF files in a ZIP (choose the resolution)">Download TIFF stack</button>` : "";
+          ? `<button type="button" class="dataset-action" data-tiff="${d.id}" title="${tr("Download all slices as TIFF files in a ZIP (choose the resolution)")}">${tr("Download TIFF stack")}</button>` : "";
         return `<div class="dataset-row${ready ? "" : " not-ready"}">
           <${ready ? "a" : "div"} class="dataset-link"${ready ? ` href="${viewerUrl(d)}"` : ""}>
             <span class="dataset-thumb">${d.has_thumbnail ? `<img alt="" data-thumb="${d.type}-${d.id}" />` : SWATCH[d.type]}</span>
@@ -171,7 +172,7 @@ function renderDatasets() {
           ${tiff}
         </div>`;
       }).join("")}</div>`
-    : `<p class="dim">${isEditor ? "This project has no datasets yet. Use <strong>Add dataset</strong>." : "This project has no datasets."}</p>`);
+    : `<p class="dim">${isEditor ? tr("This project has no datasets yet. Use <strong>Add dataset</strong>.") : tr("This project has no datasets.")}</p>`);
   hydrateThumbnails();
   pollDatasets();
   $("datasets-section").querySelectorAll("[data-tiff]").forEach((btn) => btn.addEventListener("click", () => {
@@ -196,10 +197,10 @@ async function renderComparisons() {
   const canMake = isEditor && !isGuest && volumes.filter((v) => v.status === "ready").length >= 2;
   box.hidden = !list.length && !canMake;
   if (box.hidden) return;
-  box.innerHTML = `<h2>Comparisons${list.length ? ` <span class="dim">(${list.length})</span>` : ""}</h2>
-    <p class="dim">Two volumes side by side, B aligned to A, with the cursor and the planes linked.</p>
+  box.innerHTML = `<h2>${tr("Comparisons")}${list.length ? ` <span class="dim">(${list.length})</span>` : ""}</h2>
+    <p class="dim">${tr("Two volumes side by side, B aligned to A, with the cursor and the planes linked.")}</p>
     ${list.length ? `<div class="comparison-list">${comparisonRows(list, { canEdit: isEditor })}</div>` : ""}
-    ${canMake ? `<p><button type="button" id="compare-btn">Compare two datasets…</button></p>` : ""}`;
+    ${canMake ? `<p><button type="button" id="compare-btn">${tr("Compare two datasets…")}</button></p>` : ""}`;
   wireComparisonRows(box, list, renderComparisons);
   box.querySelector("#compare-btn")?.addEventListener("click", () => openComparePicker({ volumes }));
 }
@@ -218,7 +219,7 @@ function renderReading() {
   const text = state.report.markdown;
   $("report-section").innerHTML = text.trim()
     ? `<div class="report-body" id="report-body">${renderMarkdown(text, { images: state.report.images })}</div>`
-    : `<p class="dim">${isEditor ? "There is no report for this project yet. Press <strong>Edit report</strong> to write one: text, images and formulas." : "There is no report for this project."}</p>`;
+    : `<p class="dim">${isEditor ? `${tr("There is no report for this project yet. Press <strong>Edit report</strong> to write one: text, images and formulas.")}` : tr("There is no report for this project.")}</p>`;
   const body = $("report-body");
   if (body) { hydrateImages(body); giveHeadingsIds(body); }
   renderNav();
@@ -255,28 +256,28 @@ function renderNav() {
     `<a href="#${h.id}" data-target="${h.id}" class="lvl-${Math.min(3, Number(h.tagName[1]) - top)}">${escapeHtml(h.textContent.trim())}</a>`);
   const n = state.report?.attachments?.length ?? 0;
   const nd = state.project?.datasets?.length ?? 0;
-  const datasetsLink = `<a href="#datasets-section" data-target="datasets-section" class="lvl-0 nav-extra">Datasets${nd ? ` <span class="dim">(${nd})</span>` : ""}</a>`;
-  const attachmentsLink = `<a href="#attachments-section" data-target="attachments-section" class="lvl-0 nav-extra">Attachments${n ? ` <span class="dim">(${n})</span>` : ""}</a>`;
+  const datasetsLink = `<a href="#datasets-section" data-target="datasets-section" class="lvl-0 nav-extra">${tr("Datasets")}${nd ? ` <span class="dim">(${nd})</span>` : ""}</a>`;
+  const attachmentsLink = `<a href="#attachments-section" data-target="attachments-section" class="lvl-0 nav-extra">${tr("Attachments")}${n ? ` <span class="dim">(${n})</span>` : ""}</a>`;
   const v = state.project || {};
   const created = fmtTime(v.created_at);
   const modified = fmtTime(state.report?.updated_at);
   const modifiedBy = isEditor && state.report?.updated_by_name ? ` \u00b7 ${escapeHtml(state.report.updated_by_name)}` : "";
   nav.hidden = false;
   nav.innerHTML = `
-    <div class="nav-title">On this page</div>
+    <div class="nav-title">${tr("On this page")}</div>
     <div class="nav-group">${datasetsLink}${links.join("")}${attachmentsLink}</div>
     ${isGuest ? "" : `<div class="nav-export">
-      <button type="button" class="primary" id="export-pdf-btn"${pdfBusy ? " disabled" : ""}>${PRINT_ICON}<span>${pdfBusy ? "Preparing PDF\u2026" : "Export to PDF"}</span></button>
-      <span class="nav-info" title="Makes a PDF of the saved report (text, images and the list of attachments) and downloads it" aria-label="Makes a PDF of the saved report and downloads it">${INFO_ICON}</span>
-      ${hasAttachmentsToTake() ? `<label class="nav-check"><input type="checkbox" id="export-pdf-zip"${pdfZip ? " checked" : ""}${pdfBusy ? " disabled" : ""}><span>Also download the attachments (ZIP)</span></label>` : ""}
-      ${pdfFonts.length > 1 ? `<label class="nav-font"><span>PDF font</span>
+      <button type="button" class="primary" id="export-pdf-btn"${pdfBusy ? " disabled" : ""}>${PRINT_ICON}<span>${pdfBusy ? tr("Preparing PDF…") : tr("Export to PDF")}</span></button>
+      <span class="nav-info" title="${tr("Makes a PDF of the saved report (text, images and the list of attachments) and downloads it")}" aria-label="${tr("Makes a PDF of the saved report and downloads it")}">${INFO_ICON}</span>
+      ${hasAttachmentsToTake() ? `<label class="nav-check"><input type="checkbox" id="export-pdf-zip"${pdfZip ? " checked" : ""}${pdfBusy ? " disabled" : ""}><span>${tr("Also download the attachments (ZIP)")}</span></label>` : ""}
+      ${pdfFonts.length > 1 ? `<label class="nav-font"><span>${tr("PDF font")}</span>
         <select id="export-pdf-font"${pdfBusy ? " disabled" : ""}>${pdfFonts.map((f) => `<option value="${escapeHtml(f.id)}"${f.id === pdfFont ? " selected" : ""}>${escapeHtml(f.label)}</option>`).join("")}</select>
       </label>` : ""}
     </div>`}
-    <div class="nav-title">Page info</div>
+    <div class="nav-title">${tr("Page info")}</div>
     <dl class="page-info">
-      ${created ? `<dt>Created</dt><dd>${escapeHtml(created)}</dd>` : ""}
-      ${modified ? `<dt>Last modified</dt><dd>${escapeHtml(modified)}${modifiedBy}</dd>` : ""}
+      ${created ? `<dt>${tr("Created")}</dt><dd>${escapeHtml(created)}</dd>` : ""}
+      ${modified ? `<dt>${tr("Last modified")}</dt><dd>${escapeHtml(modified)}${modifiedBy}</dd>` : ""}
     </dl>`;
 
   const targets = [$("datasets-section"), ...heads, $("attachments-section")].filter(Boolean);
@@ -328,7 +329,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function exportPdf() {
   if (pdfBusy) return;
-  if (state.dirty && !window.confirm("You have unsaved changes to the report. The PDF will contain the saved version only. Continue?")) return;
+  if (state.dirty && !window.confirm(tr("You have unsaved changes to the report. The PDF will contain the saved version only. Continue?"))) return;
   pdfBusy = true;
   showError("");
   renderNav();
@@ -339,8 +340,8 @@ async function exportPdf() {
       task = await api.getTask(task.id);
     }
     if (task.status !== "ready") {
-      const why = task.status === "failed" ? (task.status_log?.[task.status_log.length - 1] || "the server could not make it") : "the result has expired";
-      throw new Error(`The PDF could not be made: ${why}.`);
+      const why = task.status === "failed" ? (task.status_log?.[task.status_log.length - 1] || tr("the server could not make it")) : tr("the result has expired");
+      throw new Error(tr("The PDF could not be made: {why}.", { why }));
     }
     startDownload(await api.taskAccessUrl(task.id));
     if (pdfZip && hasAttachmentsToTake()) {
@@ -380,30 +381,30 @@ document.addEventListener("click", (e) => {
 // -------------------------------------------------------------------------------------- editing the text
 
 function confirmLeave() {
-  return !state.dirty || window.confirm("You have unsaved changes to the report. Leave without saving?");
+  return !state.dirty || window.confirm(tr("You have unsaved changes to the report. Leave without saving?"));
 }
 window.addEventListener("beforeunload", (e) => {
   if (state.dirty) { e.preventDefault(); e.returnValue = ""; }
 });
 
 const TOOLS = [
-  ["bold", "B", "Bold", (v, s, e) => wrapSelection(v, s, e, "**")],
-  ["italic", "I", "Italic", (v, s, e) => wrapSelection(v, s, e, "*")],
-  ["heading", "H", "Heading", (v, s, e) => prefixLines(v, s, e, "## ")],
-  ["bullets", "\u2022 List", "Bulleted list", (v, s, e) => prefixLines(v, s, e, "- ")],
-  ["numbers", "1. List", "Numbered list", (v, s, e) => prefixLines(v, s, e, (i) => `${i + 1}. `)],
-  ["quote", "\u201c Quote", "Quote", (v, s, e) => prefixLines(v, s, e, "> ")],
-  ["code", "</>", "Code", (v, s, e) => wrapSelection(v, s, e, "`")],
-  ["link", "Link", "Link", (v, s, e) => wrapSelection(v, s, e, "[", "](https://)", "text")],
-  ["math", "$x$", "Formula in a line (LaTeX between dollar signs)", (v, s, e) => wrapSelection(v, s, e, "$", "$", "x^2")],
-  ["display", "$$", "Formula on its own lines", (v, s, e) => insertDisplayMath(v, s, e)],
+  ["bold", "B", tr("Bold"), (v, s, e) => wrapSelection(v, s, e, "**")],
+  ["italic", "I", tr("Italic"), (v, s, e) => wrapSelection(v, s, e, "*")],
+  ["heading", "H", tr("Heading"), (v, s, e) => prefixLines(v, s, e, "## ")],
+  ["bullets", tr("• List"), tr("Bulleted list"), (v, s, e) => prefixLines(v, s, e, "- ")],
+  ["numbers", "1. List", tr("Numbered list"), (v, s, e) => prefixLines(v, s, e, (i) => `${i + 1}. `)],
+  ["quote", tr("“ Quote"), tr("Quote"), (v, s, e) => prefixLines(v, s, e, "> ")],
+  ["code", "</>", tr("Code"), (v, s, e) => wrapSelection(v, s, e, "`")],
+  ["link", tr("Link"), tr("Link"), (v, s, e) => wrapSelection(v, s, e, "[", "](https://)", "text")],
+  ["math", "$x$", tr("Formula in a line (LaTeX between dollar signs)"), (v, s, e) => wrapSelection(v, s, e, "$", "$", "x^2")],
+  ["display", "$$", tr("Formula on its own lines"), (v, s, e) => insertDisplayMath(v, s, e)],
 ];
 
 // The editor fills the whole screen (an overlay above the page, so the rail is out of the way too): a bar with Save
 // and Cancel, the formatting toolbar, and below it the text and its preview side by side, two panes of the same
 // size that each scroll on their own and follow each other (js/scroll-sync.js). Images of the report and a short
 // markdown help open in a drawer under the toolbar.
-const HELP_HTML = `<p class="dim report-help">Markdown: <code># heading</code>, <code>**bold**</code>, <code>*italic*</code>, lists, <code>&gt; quote</code>, tables, <code>[text](https://\u2026)</code>. Formulas are LaTeX: <code>$a^2+b^2=c^2$</code> in a line, <code>$$ \u2026 $$</code> on lines of their own. Images: <code>![caption](img:12)</code> (the Image\u2026 button adds one). A link to a saved view of one of the project's volumes: the Bookmark\u2026 button. Raw HTML is not shown. Ctrl+S saves.</p>`;
+const HELP_HTML = `<p class="dim report-help">${tr("Markdown: <code># heading</code>, <code>**bold**</code>, <code>*italic*</code>, lists, <code>&gt; quote</code>, tables, <code>[text](https://…)</code>. Formulas are LaTeX: <code>$a^2+b^2=c^2$</code> in a line, <code>$$ … $$</code> on lines of their own. Images: <code>![caption](img:12)</code> (the Image… button adds one). A link to a saved view of one of the project's volumes: the Bookmark… button. Raw HTML is not shown. Ctrl+S saves.")}</p>`;
 
 async function startEditing() {
   state.editing = true;
@@ -419,30 +420,30 @@ async function startEditing() {
   overlay.className = "report-editor";
   overlay.id = "report-editor";
   overlay.setAttribute("role", "dialog");
-  overlay.setAttribute("aria-label", "Edit report");
+  overlay.setAttribute("aria-label", tr("Edit report"));
   overlay.innerHTML = `
     <header class="re-head">
-      <div class="re-title">Editing the report of <strong>${escapeHtml(state.project.title)}</strong></div>
+      <div class="re-title">${tr("Editing the report of <strong>{title}</strong>", { title: escapeHtml(state.project.title) })}</div>
       <span class="dim re-note" id="save-note"></span>
       <div class="re-actions">
-        <button type="button" class="primary" id="save-btn">Save report</button>
-        <button type="button" id="cancel-btn">Cancel</button>
+        <button type="button" class="primary" id="save-btn">${tr("Save report")}</button>
+        <button type="button" id="cancel-btn">${tr("Cancel")}</button>
       </div>
     </header>
-    <div class="md-toolbar" role="toolbar" aria-label="Formatting">
+    <div class="md-toolbar" role="toolbar" aria-label="${tr("Formatting")}">
       ${TOOLS.map(([id, label, title]) => `<button type="button" data-tool="${id}" title="${escapeHtml(title)}">${escapeHtml(label)}</button>`).join("")}
-      <button type="button" id="image-btn" title="Add an image to the text">Image\u2026</button>
+      <button type="button" id="image-btn" title="${tr("Add an image to the text")}">${tr("Image…")}</button>
       <input type="file" id="image-input" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
       <span class="grow"></span>
-      <button type="button" id="bookmark-btn" data-drawer="bookmarks" aria-expanded="false" title="Add a link to a saved view of one of the project\u2019s volumes">Saved view\u2026</button>
-      <button type="button" data-drawer="images" aria-expanded="false">Images (<span id="image-count"></span>)</button>
-      <button type="button" data-drawer="help" aria-expanded="false">Help</button>
+      <button type="button" id="bookmark-btn" data-drawer="bookmarks" aria-expanded="false" title="${tr("Add a link to a saved view of one of the project’s volumes")}">${tr("Saved view…")}</button>
+      <button type="button" data-drawer="images" aria-expanded="false">${tr("Images (")}<span id="image-count"></span>)</button>
+      <button type="button" data-drawer="help" aria-expanded="false">${tr("Help")}</button>
     </div>
     <div class="re-drawer" id="re-drawer" hidden></div>
     <div class="re-panes">
-      <label for="md-text" class="sr-only">Report text (markdown)</label>
-      <textarea id="md-text" spellcheck="true" placeholder="Write the report in markdown. Formulas go between dollar signs: $E = mc^2$. Drop or paste an image here to add it."></textarea>
-      <div class="report-body report-preview" id="md-preview" aria-label="Preview"></div>
+      <label for="md-text" class="sr-only">${tr("Report text (markdown)")}</label>
+      <textarea id="md-text" spellcheck="true" placeholder="${tr("Write the report in markdown. Formulas go between dollar signs: $E = mc^2$. Drop or paste an image here to add it.")}"></textarea>
+      <div class="report-body report-preview" id="md-preview" aria-label="${tr("Preview")}"></div>
     </div>`;
   document.body.appendChild(overlay);
   document.body.classList.add("report-editing");
@@ -566,7 +567,7 @@ async function startEditing() {
 
   const addImage = async (file) => {
     if (!file) return;
-    $("save-note").textContent = `Uploading ${file.name}\u2026`;
+    $("save-note").textContent = tr("Uploading {name}…", { name: file.name });
     try {
       const image = await api.uploadReportImage(projectId, file);
       state.images.push(image);
@@ -634,10 +635,10 @@ async function renderBookmarkList() {
   if (!box) return;
   const volumes = (state.project.datasets || []).filter((d) => d.type === "volume");
   if (!volumes.length) {
-    box.innerHTML = `<p class="dim">The project has no volume yet: saved views are made in the viewer of a volume.</p>`;
+    box.innerHTML = `<p class="dim">${tr("The project has no volume yet: saved views are made in the viewer of a volume.")}</p>`;
     return;
   }
-  box.innerHTML = `<p class="dim">Loading saved views\u2026</p>`;
+  box.innerHTML = `<p class="dim">${tr("Loading saved views…")}</p>`;
   state.bookmarks = [];
   let html = "";
   for (const vol of volumes) {
@@ -645,20 +646,20 @@ async function renderBookmarkList() {
     try {
       list = (await api.listVolumeBookmarks(vol.id)).filter((b) => b.is_public);
     } catch (err) {
-      html += `<p class="dim">Could not load the saved views of ${escapeHtml(vol.title)}: ${escapeHtml(err.message)}</p>`;
+      html += `<p class="dim">${tr("Could not load the saved views of {title}: {message}", { title: escapeHtml(vol.title), message: escapeHtml(err.message) })}</p>`;
       continue;
     }
     state.bookmarks.push(...list.map((b) => ({ ...b, volumeId: vol.id })));
     html += (volumes.length > 1 ? `<div class="nav-title">${escapeHtml(vol.title)}</div>` : "") + (list.length ? list.map((b) => `
       <div class="image-row" data-bookmark="${vol.id}-${b.id}">
-        <span class="bm-thumb">${b.spec?.thumb ? `<img src="${escapeHtml(b.spec.thumb)}" alt="" />` : "<span>no picture</span>"}</span>
+        <span class="bm-thumb">${b.spec?.thumb ? `<img src="${escapeHtml(b.spec.thumb)}" alt="" />` : `<span>${tr("no picture")}</span>`}</span>
         <span class="grow">${escapeHtml(b.name)}${b.created_by_name ? ` <span class="dim">\u00b7 ${escapeHtml(b.created_by_name)}</span>` : ""}</span>
-        <button type="button" data-insert-bookmark="${vol.id}-${b.id}" title="Insert a link to this view at the cursor">Insert link</button>
+        <button type="button" data-insert-bookmark="${vol.id}-${b.id}" title="${tr("Insert a link to this view at the cursor")}">${tr("Insert link")}</button>
       </div>`).join("")
-      : `<p class="dim">${escapeHtml(vol.title)} has no public saved views yet.</p>`);
+      : `<p class="dim">${tr("{title} has no public saved views yet.", { title: escapeHtml(vol.title) })}</p>`);
   }
   box.innerHTML = html +
-    `<p class="dim report-help">Saved views are made in the viewer of a volume: <strong>Saved views \u2192 tick Public and save</strong> (or <strong>Make public</strong> on an existing one). Reload this list with the Saved view button.</p>`;
+    `<p class="dim report-help">${tr("Saved views are made in the viewer of a volume: <strong>Saved views → tick Public and save</strong> (or <strong>Make public</strong> on an existing one). Reload this list with the Saved view button.")}</p>`;
 }
 
 function renderImageList() {
@@ -668,11 +669,11 @@ function renderImageList() {
     ? state.images.map((im) => `
         <div class="image-row" data-image="${im.id}">
           <span class="mono">img:${im.id}</span>
-          <span class="grow">${escapeHtml(im.filename)} <span class="dim">\u00b7 ${formatBytes(im.size)}</span></span>
-          <button type="button" data-insert="${im.id}">Insert</button>
-          <button type="button" data-remove="${im.id}">Delete</button>
+          <span class="grow">${escapeHtml(im.filename)} <span class="dim">· ${formatBytes(im.size)}</span></span>
+          <button type="button" data-insert="${im.id}">${tr("Insert")}</button>
+          <button type="button" data-remove="${im.id}">${tr("Delete")}</button>
         </div>`).join("")
-    : `<p class="dim">No images yet. Use <strong>Image\u2026</strong>, or drop or paste one into the text.</p>`;
+    : `<p class="dim">${tr("No images yet. Use <strong>Image…</strong>, or drop or paste one into the text.")}</p>`;
 }
 
 document.addEventListener("click", (e) => {
@@ -705,7 +706,7 @@ document.addEventListener("click", async (e) => {
     area.dispatchEvent(new Event("input"));
   } else if (remove && area) {
     const id = Number(remove.dataset.remove);
-    if (!window.confirm("Delete this image? Where the text uses it, it will show as missing.")) return;
+    if (!window.confirm(tr("Delete this image? Where the text uses it, it will show as missing."))) return;
     try {
       await api.deleteReportImage(projectId, id);
       state.images = state.images.filter((i) => i.id !== id);
@@ -734,24 +735,24 @@ function renderAttachments() {
     <div class="attach-row" data-att="${a.id}">
       <div class="attach-main">
         <div class="attach-name">${escapeHtml(a.filename)}</div>
-        <div class="dim">${formatBytes(a.size)} \u00b7 ${escapeHtml(new Date(a.created_at).toLocaleDateString())}${a.description ? ` \u00b7 ${escapeHtml(a.description)}` : ""}</div>
+        <div class="dim">${formatBytes(a.size)} · ${escapeHtml(new Date(a.created_at).toLocaleDateString(locale()))}${a.description ? ` \u00b7 ${escapeHtml(a.description)}` : ""}</div>
       </div>
       <div class="actions">
-        ${a.preview ? `<button type="button" data-preview="${a.id}" ${canTake ? "" : 'disabled title="This share link does not allow downloads"'}>Preview</button>` : ""}
-        <button type="button" data-get="${a.id}" ${canTake ? "" : 'disabled title="This share link does not allow downloads"'}>Download</button>
-        ${isEditor ? `<button type="button" data-describe="${a.id}">Edit details</button><button type="button" data-drop="${a.id}">Delete</button>` : ""}
+        ${a.preview ? `<button type="button" data-preview="${a.id}" ${canTake ? "" : `disabled title="${tr("This share link does not allow downloads")}"`}>${tr("Preview")}</button>` : ""}
+        <button type="button" data-get="${a.id}" ${canTake ? "" : `disabled title="${tr("This share link does not allow downloads")}"`}>${tr("Download")}</button>
+        ${isEditor ? `<button type="button" data-describe="${a.id}">${tr("Edit details")}</button><button type="button" data-drop="${a.id}">${tr("Delete")}</button>` : ""}
       </div>
     </div>`).join("");
   $("attachments-section").innerHTML = `
-    <h2>Attachments</h2>
-    ${rows || `<p class="dim">${isEditor ? "No files are attached to this project." : "No files are attached."}</p>`}
+    <h2>${tr("Attachments")}</h2>
+    ${rows || `<p class="dim">${isEditor ? tr("No files are attached to this project.") : tr("No files are attached.")}</p>`}
     ${items.length ? `<div class="attach-all">
-      <button type="button" id="attach-zip-btn" ${canTake ? "" : 'disabled title="This share link does not allow downloads"'}>Download all (ZIP)</button>
-      <span class="dim">${items.length} ${items.length === 1 ? "file" : "files"}, ${formatBytes(items.reduce((sum, a) => sum + (a.size || 0), 0))}</span>
+      <button type="button" id="attach-zip-btn" ${canTake ? "" : `disabled title="${tr("This share link does not allow downloads")}"`}>${tr("Download all (ZIP)")}</button>
+      <span class="dim">${tn(items.length, "{n} file", "{n} files")}, ${formatBytes(items.reduce((sum, a) => sum + (a.size || 0), 0))}</span>
     </div>` : ""}
     ${isEditor ? `
       <div class="attach-add">
-        <button type="button" id="attach-btn">Attach files\u2026</button>
+        <button type="button" id="attach-btn">${tr("Attach files…")}</button>
         <input type="file" id="attach-input" multiple hidden />
         <span class="dim" id="attach-note"></span>
       </div>` : ""}`;
@@ -765,14 +766,14 @@ function renderAttachments() {
     for (const [i, file] of files.entries()) {
       try {
         await api.uploadAttachment(projectId, file, "", (share) => {
-          note.textContent = `Uploading ${i + 1} of ${files.length}: ${file.name} (${Math.round(share * 100)}%)`;
+          note.textContent = tr("Uploading {x} of {length}: {name} ({x2}%)", { x: i + 1, length: files.length, name: file.name, x2: Math.round(share * 100) });
         });
       } catch (err) {
         failed++;
         showError(`${file.name}: ${err.message}`);
       }
     }
-    note.textContent = failed ? `${files.length - failed} of ${files.length} files attached` : "";
+    note.textContent = failed ? tr("{x} of {length} files attached", { x: files.length - failed, length: files.length }) : "";
     await reloadAttachments();
   });
 }
@@ -810,15 +811,15 @@ $("attachments-section").addEventListener("click", async (e) => {
       setTimeout(() => { get.disabled = false; }, 3000);
     } else if (describe) {
       const att = state.report.attachments.find((a) => a.id === Number(describe.dataset.describe));
-      const name = window.prompt("File name (as shown and as saved by the browser):", att.filename);
+      const name = window.prompt(tr("File name (as shown and as saved by the browser):"), att.filename);
       if (name === null) return;
-      const description = window.prompt("Description (optional):", att.description || "");
+      const description = window.prompt(tr("Description (optional):"), att.description || "");
       if (description === null) return;
       await api.updateAttachment(projectId, att.id, { filename: name || att.filename, description });
       await reloadAttachments();
     } else if (drop) {
       const att = state.report.attachments.find((a) => a.id === Number(drop.dataset.drop));
-      if (!window.confirm(`Delete ${att.filename}? The file is removed from the server.`)) return;
+      if (!window.confirm(tr("Delete {filename}? The file is removed from the server.", { filename: att.filename }))) return;
       await api.deleteAttachment(projectId, att.id);
       await reloadAttachments();
     }
@@ -836,7 +837,7 @@ async function openPreview(att) {
   if (!att || !att.preview) return;
   const access = await api.attachmentPreviewUrl(projectId, att.id);
   const url = safeUrl(access && access.url);
-  if (!url) throw new Error("The server returned an invalid preview link.");
+  if (!url) throw new Error(tr("The server returned an invalid preview link."));
   if (att.preview === "pdf") {
     window.open(url, "_blank", "noopener");
     return;
@@ -848,17 +849,17 @@ async function openPreview(att) {
     body = Object.assign(document.createElement(att.preview), {src: url, controls: true});
   } else {
     const res = await fetch(url, {credentials: "same-origin", headers: {Range: `bytes=0-${PREVIEW_TEXT_LIMIT - 1}`}});
-    if (!res.ok) throw new Error(`Could not load the file (${res.status})`);
+    if (!res.ok) throw new Error(tr("Could not load the file ({status})", { status: res.status }));
     const text = await res.text();
     body = document.createElement("pre");
-    body.textContent = text.slice(0, PREVIEW_TEXT_LIMIT) + (res.status === 206 || text.length > PREVIEW_TEXT_LIMIT ? "\n\n\u2026 (only the start of the file is shown)" : "");
+    body.textContent = text.slice(0, PREVIEW_TEXT_LIMIT) + (res.status === 206 || text.length > PREVIEW_TEXT_LIMIT ? tr("\n\n… (only the start of the file is shown)") : "");
   }
   body.classList.add("preview-body");
 
   const backdrop = document.createElement("div");
   backdrop.className = "modal-backdrop";
-  backdrop.innerHTML = `<div class="modal preview-modal" role="dialog" aria-modal="true" aria-label="Preview">
-    <div class="preview-head"><strong class="preview-title"></strong><button type="button" class="preview-close">Close</button></div>
+  backdrop.innerHTML = `<div class="modal preview-modal" role="dialog" aria-modal="true" aria-label="${tr("Preview")}">
+    <div class="preview-head"><strong class="preview-title"></strong><button type="button" class="preview-close">${tr("Close")}</button></div>
     <div class="preview-stage"></div></div>`;
   backdrop.querySelector(".preview-title").textContent = att.filename;
   backdrop.querySelector(".preview-stage").append(body);
@@ -885,7 +886,7 @@ async function reloadAttachments() {
   try {
     [state.project, state.report] = await Promise.all([api.getProject(projectId), api.getReport(projectId)]);
   } catch (err) {
-    showError(/not found/i.test(err.message) ? "This project does not exist, or you do not have access to it." : err.message);
+    showError(/not found/i.test(err.detail ?? err.message) ? tr("This project does not exist, or you do not have access to it.") : err.message);
     return;
   }
   renderTop();

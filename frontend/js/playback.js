@@ -2,6 +2,7 @@
 // looping for as long as the page is open. The same descriptions (specs) as the animation renderer; here
 // they run on the clock instead of being rendered frame by frame.
 
+import { tr } from "./i18n.js";
 import { passFraction, playPose, prepareSpec, readPose, resetTfSignature, sweepIndices, writePose } from "./animate.js";
 import { afterFrames, waitForLoaded } from "./render-capture.js";
 
@@ -29,8 +30,8 @@ export function createPlayer({ host, getViewer, getSlices, is3dVisible, onChange
     const bar = document.createElement("div");
     bar.className = "play-bar";
     bar.innerHTML = `
-      <button type="button" data-pp title="Pause">\u23f8</button>
-      <button type="button" data-stop title="Stop and go back to the view you had">\u23f9</button>
+      <button type="button" data-pp title="${tr("Pause")}">⏸</button>
+      <button type="button" data-stop title="${tr("Stop and go back to the view you had")}">⏹</button>
       <span class="play-info" data-info></span>
       <span class="play-progress"><i data-bar></i></span>`;
     host.append(bar);
@@ -44,7 +45,7 @@ export function createPlayer({ host, getViewer, getSlices, is3dVisible, onChange
       el: bar,
       info: (t) => { bar.querySelector("[data-info]").textContent = t; },
       progress: (f) => { bar.querySelector("[data-bar]").style.width = `${Math.round(100 * Math.min(1, Math.max(0, f)))}%`; },
-      paused: (on) => { const b = bar.querySelector("[data-pp]"); b.textContent = on ? "\u25b6" : "\u23f8"; b.title = on ? "Play" : "Pause"; wake(); },
+      paused: (on) => { const b = bar.querySelector("[data-pp]"); b.textContent = on ? "\u25b6" : "\u23f8"; b.title = on ? tr("Play") : tr("Pause"); wake(); },
       destroy: () => { host.removeEventListener("pointermove", wake); clearTimeout(hideTimer); bar.remove(); },
     };
   }
@@ -79,7 +80,7 @@ export function createPlayer({ host, getViewer, getSlices, is3dVisible, onChange
     for (let i = 0; i < steps; i++) {
       if (session.cancelled) return;
       const v = getViewer();
-      if (!v) throw new Error("The volume is not loaded");
+      if (!v) throw new Error(tr("The volume is not loaded"));
       if (v !== session.viewer) adopt(v);
       // a path that stops must be sampled up to its last view, or the data of that view (and its clipping) is never loaded
       const frac = spec.end === "return" ? i / steps : i / (steps - 1);
@@ -88,11 +89,11 @@ export function createPlayer({ host, getViewer, getSlices, is3dVisible, onChange
       await waitForLoaded(v, { isCurrent: () => getViewer() === v, timeoutMs: 30000, minMs: 120 });
       if (session.cancelled) return;
       session.bar.progress((i + 1) / steps);
-      session.bar.info(`Loading the data for the whole path\u2026 ${Math.round((100 * (i + 1)) / steps)}%`);
+      session.bar.info(tr("Loading the data for the whole path\u2026 {pct}%", { pct: Math.round((100 * (i + 1)) / steps) }));
     }
     const end = getViewer()?.streamingManager.getStats();
     if (end && (end.evictedCount > startStats.evictedCount || end.allocationsRefused > startStats.allocationsRefused)) {
-      session.warning = "The data of this path does not all fit in graphics memory, so some detail will still stream in while it plays. A higher VRAM allocation or a lower detail level helps.";
+      session.warning = tr("The data of this path does not all fit in graphics memory, so some detail will still stream in while it plays. A higher VRAM allocation or a lower detail level helps.");
     }
   }
 
@@ -126,7 +127,7 @@ export function createPlayer({ host, getViewer, getSlices, is3dVisible, onChange
     run.waitFor = idx;
     run.pos = (run.pos + 1) % indices.length;
     run.bar.progress(run.pos / indices.length);
-    run.bar.info(`Slice ${idx + 1} of ${run.count}`);
+    run.bar.info(tr("Slice {x} of {count}", { x: idx + 1, count: run.count }));
     emitProgress(run.pos / indices.length, run.pos / spec.speed);
   }
 
@@ -179,7 +180,7 @@ export function createPlayer({ host, getViewer, getSlices, is3dVisible, onChange
       if (kind === "slices") {
         const views = getSlices();
         const info = views?.visibleSlices().find((s) => s.axis === spec.axis);
-        if (!info) throw new Error("Open the slice view you want to sweep through first");
+        if (!info) throw new Error(tr("Open the slice view you want to sweep through first"));
         const to = Math.min(info.count - 1, spec.to_index);
         const from = Math.min(info.count - 1, spec.from_index);
         Object.assign(session, {
@@ -191,8 +192,8 @@ export function createPlayer({ host, getViewer, getSlices, is3dVisible, onChange
         views.setPrefetch?.(false);
       } else {
         const viewer = getViewer();
-        if (!viewer || !is3dVisible()) throw new Error("Switch to the 3D or quad layout first");
-        if (kind === "path" && (spec.keys?.length ?? 0) < 2) throw new Error("A camera path needs at least two views");
+        if (!viewer || !is3dVisible()) throw new Error(tr("Switch to the 3D or quad layout first"));
+        if (kind === "path" && (spec.keys?.length ?? 0) < 2) throw new Error(tr("A camera path needs at least two views"));
         const current = readPose(viewer.camera, viewer.renderer, viewer); // with the clipping box and transfer function: stopping gives them back
         resetTfSignature(viewer);
         session.spec = prepareSpec(spec, viewer); // keys that carry a transfer function know their colours
@@ -219,7 +220,7 @@ export function createPlayer({ host, getViewer, getSlices, is3dVisible, onChange
         }
         if (run !== session || session.cancelled) return; // stopped (or replaced) while preloading
         session.bar.progress(0);
-        session.bar.info(session.warning || (kind === "slices" ? "" : { turntable: "Turntable", path: "Camera path" }[kind]));
+        session.bar.info(session.warning || (kind === "slices" ? "" : { turntable: tr("Turntable"), path: tr("Camera path") }[kind]));
         session.last = performance.now();
         session.state = "playing";
         session.bar.paused(false);

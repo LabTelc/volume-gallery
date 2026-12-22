@@ -7,11 +7,13 @@
 // that stops being updated (the Upload page was closed or reloaded mid-send) shows as interrupted.
 // Pure functions, no DOM; `storage` is localStorage or anything with getItem/setItem: tests/import-format.test.mjs.
 
+import { tr } from "./i18n.js";
+
 export const SENDING_KEY = "vg-sending-uploads";
 export const STALE_MS = 30 * 1000;               // a sending record not touched for this long is interrupted
 export const KEEP_FAILED_MS = 7 * 24 * 3600 * 1000;   // like a failed import on the server: a week
 
-const KIND_LABELS = { volume: "Volume", mesh: "Mesh", pointcloud: "Point cloud" };
+const KIND_LABELS = { volume: tr("Volume"), mesh: tr("Mesh"), pointcloud: tr("Point cloud") };
 const VIEWERS = { volume: "/viewers/volume.html", mesh: "/viewers/mesh.html", pointcloud: "/viewers/pointcloud.html" };
 
 export function kindLabel(kind) {
@@ -68,7 +70,7 @@ export function finishSending(storage, id) {
 
 /** Sending (or creating the dataset) failed with `message`. */
 export function failSending(storage, id, message, now = Date.now()) {
-  change(storage, id, { state: "failed", message: String(message || "Upload failed") }, now);
+  change(storage, id, { state: "failed", message: String(message || tr("Upload failed")) }, now);
 }
 
 export const forgetSending = finishSending;

@@ -180,12 +180,12 @@ test("paths kept in the browser by older versions move into the account as priva
 
 test("the delete question warns about public visibility and about short links", () => {
   const plain = { name: "Front", isPublic: false, mine: true, shortLinks: 0 };
-  assert.equal(deleteQuestion("bookmark", plain), "Delete the bookmark \u201cFront\u201d?");
+  assert.equal(deleteQuestion("saved view", plain), "Delete the saved view \u201cFront\u201d?");
   const q = deleteQuestion("path", { name: "Orbit", isPublic: true, mine: true, shortLinks: 2 });
   assert.match(q, /everybody who can see this volume/);
   assert.match(q, /2 short links \(\/s\/ codes\) stop working/);
   assert.match(deleteQuestion("path", { name: "Orbit", isPublic: false, mine: true, shortLinks: 1 }), /Its short link \(\/s\/ code\) stops working/);
-  assert.match(deleteQuestion("bookmark", { name: "x", isPublic: true, mine: false, author: "erin", shortLinks: 0 }), /bookmark \u201cx\u201d of erin\?/);
+  assert.match(deleteQuestion("saved view", { name: "x", isPublic: true, mine: false, author: "erin", shortLinks: 0 }), /saved view \u201cx\u201d of erin\?/);
 });
 
 test("the message after a delete says how many links were disabled", () => {

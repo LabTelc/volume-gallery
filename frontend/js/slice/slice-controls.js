@@ -2,6 +2,7 @@
 // section and reuses the panel's own CSS classes. The panel is recreated on every viewer
 // reload, so this section keeps no state of its own: everything lives in SliceState.
 
+import { tm, tr } from "../i18n.js";
 import { ANGLE_LIMITS, GAMMA_MIN, GAMMA_MAX } from "./cursor.js";
 import { TF_LABELS, TF_PRESET_NAMES, insertStop } from "./transfer-function.js";
 import { mountCurveEditor } from "./opacity-curve.js";
@@ -18,21 +19,21 @@ const toggle = (role, label, checked, title = "", only3d = false) => `
   </label>`;
 
 const ANGLE_AXES = [
-  ["rx", "X", "Rotation about the X axis"],
-  ["ry", "Y", "Rotation about the Y axis"],
-  ["rz", "Z", "Rotation about the Z axis"],
+  ["rx", "X", tr("Rotation about the X axis")],
+  ["ry", "Y", tr("Rotation about the Y axis")],
+  ["rz", "Z", tr("Rotation about the Z axis")],
 ];
 
 const angleRow = (key, label, value, title) => {
   const lim = ANGLE_LIMITS[key];
   return `
   <div class="ctl-slider-row" title="${title}">
-    <span class="ctl-row-label ctl-slider-label">Angle ${label}</span>
+    <span class="ctl-row-label ctl-slider-label">${tr("Angle {label}", { label })}</span>
     <div class="ctl-slider-track">
       <div class="ctl-slider-fill" data-role="fill-${key}" style="width:${((value + lim) / (2 * lim)) * 100}%"></div>
       <input type="range" class="ctl-slider-input" data-role="slider-${key}" min="${-lim}" max="${lim}" step="1" value="${value}">
     </div>
-    <input type="number" class="ctl-select-input slice-num slice-angle-num" data-role="angle-${key}" value="${value}" min="${-lim}" max="${lim}" step="1" aria-label="${title} (degrees)">
+    <input type="number" class="ctl-select-input slice-num slice-angle-num" data-role="angle-${key}" value="${value}" min="${-lim}" max="${lim}" step="1" aria-label="${tr("{title} (degrees)", { title })}">
   </div>`;
 };
 
@@ -73,11 +74,11 @@ function wireCollapsible(section, panelBody) {
 export function mountSlicePlaceholder(panelBody, onEnableCursor) {
   const section = newSection(panelBody);
   section.innerHTML = `
-    <button type="button" class="ctl-collapsible-header"><span class="ctl-eyebrow">Slice views</span></button>
+    <button type="button" class="ctl-collapsible-header"><span class="ctl-eyebrow">${tr("Slice views")}</span></button>
     <div class="ctl-collapsible-body">
       <div class="ctl-row-label" style="opacity:.75;font-size:.8em;line-height:1.5;padding:2px 0 6px">
-        Pick Quad, XY, XZ or YZ above to open the slice views (they also bring the measuring tools).</div>
-      ${toggle("cursor3d", "Cursor in 3D view", false, "Show the slice cursor over the 3D view (opens the slice views in the background)")}
+        ${tr("Pick Quad, XY, XZ or YZ above to open the slice views (they also bring the measuring tools).")}</div>
+      ${toggle("cursor3d", tr("Cursor in 3D view"), false, tr("Show the slice cursor over the 3D view (opens the slice views in the background)"))}
     </div>`;
   wireCollapsible(section, panelBody);
   section.querySelector('[data-role="cursor3d"]').addEventListener("change", (e) => {
@@ -97,12 +98,12 @@ export function mountSliceControls(panelBody, views, { getHistogram } = {}) {
   const st = views.state;
   const section = newSection(panelBody);
   section.innerHTML = `
-    <button type="button" class="ctl-collapsible-header"><span class="ctl-eyebrow">Slice views</span></button>
+    <button type="button" class="ctl-collapsible-header"><span class="ctl-eyebrow">${tr("Slice views")}</span></button>
     <div class="ctl-collapsible-body">
-      <div class="ctl-eyebrow ctl-subhead">Transfer function</div>
-      <div class="ctl-tf-help" data-role="tf-bypassed" role="status" hidden>Orientation colouring is on: the filtered (right) pane of the Filter layout does not use this colour table; the other panes still do.</div>
-      <label class="ctl-select-row" title="Colours applied to the windowed values of the slice views (independent of the 3D transfer function)">
-        <span class="ctl-row-label ctl-select-label">Preset</span>
+      <div class="ctl-eyebrow ctl-subhead">${tr("Transfer function")}</div>
+      <div class="ctl-tf-help" data-role="tf-bypassed" role="status" hidden>${tr("Orientation colouring is on: the filtered (right) pane of the Filter layout does not use this colour table; the other panes still do.")}</div>
+      <label class="ctl-select-row" title="${tr("Colours applied to the windowed values of the slice views (independent of the 3D transfer function)")}">
+        <span class="ctl-row-label ctl-select-label">${tr("Preset")}</span>
         <select class="ctl-select-input" data-role="tf-preset">${[...TF_PRESET_NAMES, "custom"].map((n) =>
           `<option value="${n}">${TF_LABELS[n]}</option>`).join("")}</select>
       </label>
@@ -113,46 +114,46 @@ export function mountSliceControls(panelBody, views, { getHistogram } = {}) {
         </div>
         <div class="ctl-tf-colors" data-role="tf-colors"></div>
       </div>
-      <div class="ctl-tf-axis" aria-hidden="true"><span data-role="axis-lo"></span><span>intensity</span><span data-role="axis-hi"></span></div>
-      <div class="ctl-tf-help">Opacity (line) over the data histogram &#x00b7; drag points or lines &#x00b7; double-click to add or remove</div>
+      <div class="ctl-tf-axis" aria-hidden="true"><span data-role="axis-lo"></span><span>${tr("intensity")}</span><span data-role="axis-hi"></span></div>
+      <div class="ctl-tf-help">${tr("Opacity (line) over the data histogram &#x00b7; drag points or lines &#x00b7; double-click to add or remove")}</div>
       <div class="ctl-select-row" style="justify-content:flex-end;gap:6px">
-        <button type="button" class="ctl-mini-btn" data-role="tf-undo" title="Undo the last change to the transfer function (Ctrl+Z)" disabled>Undo</button>
-        <button type="button" class="ctl-mini-btn" data-role="tf-redo" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button></div>
-      ${toggle("invert", "Invert", st.invert, "Reverse the colour scale")}
-      <div class="ctl-slider-row" title="Display gamma of the slice views: above 1 brightens the mid-tones, below 1 darkens them (opacity is not affected). Double-click the label to reset.">
-        <span class="ctl-row-label ctl-slider-label" data-role="gamma-label">Gamma</span>
+        <button type="button" class="ctl-mini-btn" data-role="tf-undo" title="${tr("Undo the last change to the transfer function (Ctrl+Z)")}" disabled>${tr("Undo")}</button>
+        <button type="button" class="ctl-mini-btn" data-role="tf-redo" title="${tr("Redo (Ctrl+Shift+Z)")}" disabled>${tr("Redo")}</button></div>
+      ${toggle("invert", tr("Invert"), st.invert, tr("Reverse the colour scale"))}
+      <div class="ctl-slider-row" title="${tr("Display gamma of the slice views: above 1 brightens the mid-tones, below 1 darkens them (opacity is not affected). Double-click the label to reset.")}">
+        <span class="ctl-row-label ctl-slider-label" data-role="gamma-label">${tr("Gamma")}</span>
         <div class="ctl-slider-track">
           <div class="ctl-slider-fill" data-role="fill-gamma" style="width:${gammaPct(st.gamma)}%"></div>
-          <input type="range" class="ctl-slider-input" data-role="slider-gamma" min="${Math.log10(GAMMA_MIN)}" max="${Math.log10(GAMMA_MAX)}" step="0.005" value="${Math.log10(st.gamma)}" aria-label="Gamma">
+          <input type="range" class="ctl-slider-input" data-role="slider-gamma" min="${Math.log10(GAMMA_MIN)}" max="${Math.log10(GAMMA_MAX)}" step="0.005" value="${Math.log10(st.gamma)}" aria-label="${tr("Gamma")}">
         </div>
-        <input type="number" class="ctl-select-input slice-num" data-role="gamma" value="${+st.gamma.toFixed(2)}" min="${GAMMA_MIN}" max="${GAMMA_MAX}" step="0.05" aria-label="Gamma">
+        <input type="number" class="ctl-select-input slice-num" data-role="gamma" value="${+st.gamma.toFixed(2)}" min="${GAMMA_MIN}" max="${GAMMA_MAX}" step="0.05" aria-label="${tr("Gamma")}">
       </div>
 
-      <div class="ctl-eyebrow ctl-subhead">Thick slices</div>
-      <label class="ctl-select-row" title="Show in each slice pane the mean, median or maximum of several parallel slices around the cursor's, one voxel apart across the pane (the slices of the stack, for a pane along its own axis)">
-        <span class="ctl-row-label ctl-select-label">Projection</span>
+      <div class="ctl-eyebrow ctl-subhead">${tr("Thick slices")}</div>
+      <label class="ctl-select-row" title="${tr("Show in each slice pane the mean, median or maximum of several parallel slices around the cursor's, one voxel apart across the pane (the slices of the stack, for a pane along its own axis)")}">
+        <span class="ctl-row-label ctl-select-label">${tr("Projection")}</span>
         <select class="ctl-select-input" data-role="slab-mode">${["off", ...SLAB_MODES].map((m) =>
-          `<option value="${m}"${st.slab.mode === m ? " selected" : ""}>${SLAB_LABELS[m]}</option>`).join("")}</select>
+          `<option value="${m}"${st.slab.mode === m ? " selected" : ""}>${tm(SLAB_LABELS[m])}</option>`).join("")}</select>
       </label>
-      ${numberRow("slab-count", "Slices", st.slab.count, 2, SLAB_MAX, 1, `How many slices are combined, centred on the cursor's (2 to ${SLAB_MAX})`)}
+      ${numberRow("slab-count", tr("Slices"), st.slab.count, 2, SLAB_MAX, 1, tr("How many slices are combined, centred on the cursor's (2 to {SLAB_MAX})", { SLAB_MAX }))}
 
-      <div class="ctl-eyebrow ctl-subhead">Cursor and planes</div>
-      ${toggle("crosshair", "Crosshairs in slices", st.showCrosshair, "Show where the other two panes cut through each slice pane")}
-      ${toggle("scalebar", "Scale bar in slices", st.showScaleBar !== false, "Length reference in each slice pane, assuming the voxel spacing in volume.json is in micrometres")}
-      ${toggle("cursor3d", "Cursor in 3D view", st.show3dCursor, "Show the cursor (three crossing lines and a dot) over the 3D view", true)}
-      ${toggle("planes3d", "Slice planes in 3D view", st.show3dPlanes, "Outline the three slice planes over the 3D view", true)}
-      ${toggle("linkzoom", "Link zoom", st.linkZoom, "Zooming one slice pane zooms the others to match")}
-      ${st.channels > 1 ? `<label class="ctl-select-row"><span class="ctl-row-label ctl-select-label">Channel</span>
+      <div class="ctl-eyebrow ctl-subhead">${tr("Cursor and planes")}</div>
+      ${toggle("crosshair", tr("Crosshairs in slices"), st.showCrosshair, tr("Show where the other two panes cut through each slice pane"))}
+      ${toggle("scalebar", tr("Scale bar in slices"), st.showScaleBar !== false, tr("Length reference in each slice pane, assuming the voxel spacing in volume.json is in micrometres"))}
+      ${toggle("cursor3d", tr("Cursor in 3D view"), st.show3dCursor, tr("Show the cursor (three crossing lines and a dot) over the 3D view"), true)}
+      ${toggle("planes3d", tr("Slice planes in 3D view"), st.show3dPlanes, tr("Outline the three slice planes over the 3D view"), true)}
+      ${toggle("linkzoom", tr("Link zoom"), st.linkZoom, tr("Zooming one slice pane zooms the others to match"))}
+      ${st.channels > 1 ? `<label class="ctl-select-row"><span class="ctl-row-label ctl-select-label">${tr("Channel")}</span>
         <select class="ctl-select-input" data-role="channel">${Array.from({ length: st.channels }, (_, i) =>
           `<option value="${i}"${i === st.channel ? " selected" : ""}>${i}</option>`).join("")}</select></label>` : ""}
-      ${["x", "y", "z"].map((a) => numberRow(`cur-${a}`, `Position ${a.toUpperCase()}`, st.cursor[a] + 1, 1, st.dims[a], 1, `Voxel index along ${a.toUpperCase()} (1-based)`)).join("")}
+      ${["x", "y", "z"].map((a) => numberRow(`cur-${a}`, tr("Position {toUpperCase}", { toUpperCase: a.toUpperCase() }), st.cursor[a] + 1, 1, st.dims[a], 1, tr("Voxel index along {toUpperCase} (1-based)", { toUpperCase: a.toUpperCase() }))).join("")}
 
-      <div class="ctl-eyebrow ctl-subhead">Plane angles</div>
+      <div class="ctl-eyebrow ctl-subhead">${tr("Plane angles")}</div>
       <div class="ctl-row-label" style="opacity:.75;font-size:.8em;line-height:1.5;padding:2px 0 6px">
-        Drag a crosshair line in a slice pane to turn the three planes about the cursor (Shift: 15\u00b0 steps), or set the angles here: the planes turned about X, then Y, then Z.</div>
+        ${tr("Drag a crosshair line in a slice pane to turn the three planes about the cursor (Shift: 15° steps), or set the angles here: the planes turned about X, then Y, then Z.")}</div>
       ${ANGLE_AXES.map(([key, label, title]) => angleRow(key, label, st.euler()[key], title)).join("")}
       <div class="ctl-select-row"><span class="ctl-row-label ctl-select-label"></span>
-        <button type="button" class="ctl-chip slice-reset" data-role="angled-reset" style="position:static">Reset to axis-aligned</button></div>
+        <button type="button" class="ctl-chip slice-reset" data-role="angled-reset" style="position:static">${tr("Reset to axis-aligned")}</button></div>
     </div>`;
   wireCollapsible(section, panelBody);
 
@@ -261,20 +262,20 @@ export function mountSliceControls(panelBody, views, { getHistogram } = {}) {
     if (!builtCustom) {
       host.innerHTML = `
         <div class="ctl-cs-bar static" data-role="cs-bar"></div>
-        <div class="ctl-cs-row"><button type="button" class="ctl-mini-btn" data-role="cs-edit">Edit colours&hellip;</button></div>`;
+        <div class="ctl-cs-row"><button type="button" class="ctl-mini-btn" data-role="cs-edit">${tr("Edit colours&hellip;")}</button></div>`;
       bar = host.querySelector('[data-role="cs-bar"]');
       host.querySelector('[data-role="cs-edit"]').addEventListener("click", () => selectPreset("custom"));
       paint();
       return;
     }
     host.innerHTML = `
-      <div class="ctl-cs-bar" data-role="cs-bar" tabindex="0" title="Click to add a colour stop; drag a stop to move it; double-click or press Delete to remove it"></div>
+      <div class="ctl-cs-bar" data-role="cs-bar" tabindex="0" title="${tr("Click to add a colour stop; drag a stop to move it; double-click or press Delete to remove it")}"></div>
       <div class="ctl-cs-row">
-        <input type="color" data-role="cs-color" aria-label="Colour of the selected stop" title="Colour of the selected stop">
-        <label class="ctl-cs-pos">Pos <input type="number" data-role="cs-pos" min="0" max="1" step="0.01" aria-label="Position of the selected stop"></label>
+        <input type="color" data-role="cs-color" aria-label="${tr("Colour of the selected stop")}" title="${tr("Colour of the selected stop")}">
+        <label class="ctl-cs-pos">${tr("Pos")} <input type="number" data-role="cs-pos" min="0" max="1" step="0.01" aria-label="${tr("Position of the selected stop")}"></label>
         <span class="ctl-cs-spacer"></span>
-        <button type="button" class="ctl-mini-btn" data-role="cs-remove" title="Remove the selected stop">Remove</button>
-        <button type="button" class="ctl-mini-btn" data-role="cs-reverse" title="Flip the colour map">Reverse</button>
+        <button type="button" class="ctl-mini-btn" data-role="cs-remove" title="${tr("Remove the selected stop")}">${tr("Remove")}</button>
+        <button type="button" class="ctl-mini-btn" data-role="cs-reverse" title="${tr("Flip the colour map")}">${tr("Reverse")}</button>
       </div>`;
     bar = host.querySelector('[data-role="cs-bar"]');
     wireEditor();

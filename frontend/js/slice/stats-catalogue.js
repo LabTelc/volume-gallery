@@ -6,6 +6,7 @@
 // A statistics object is { values: { key: number }, exact: { key: bool } }, the server's `stats` of a region (plus level,
 // voxel_size, unit, computed_at); slice regions' are made by sliceRegionStats.
 
+import { tm, tn, tr } from "../i18n.js";
 import { formatPower } from "./measure-kinds.js";
 
 /** A data value: whole numbers as they are, others with 5 significant digits; a dash when there is none. */
@@ -16,22 +17,22 @@ export function formatValue(v) {
 
 /** key, label, title, kind (count | value | length | area | volume), scope (all | slice), default: as helpers/stats.py. */
 export let CATALOGUE = [
-  { key: "count", label: "Voxels", title: "The number of voxels inside (a voxel is inside when its centre is)", kind: "count", scope: "all", default: true },
-  { key: "area", label: "Area", title: "The area on the region's slice", kind: "area", scope: "slice", default: true },
-  { key: "volume", label: "Volume", title: "The voxels inside times the volume of one voxel at the level", kind: "volume", scope: "all", default: true },
-  { key: "mean", label: "Mean", title: "The mean of the stored values inside", kind: "value", scope: "all", default: true },
-  { key: "sd", label: "SD", title: "The standard deviation of the values inside (sample, n \u2212 1)", kind: "value", scope: "all", default: true },
-  { key: "min", label: "Min", title: "The smallest value inside", kind: "value", scope: "all", default: true },
-  { key: "max", label: "Max", title: "The largest value inside", kind: "value", scope: "all", default: true },
-  { key: "median", label: "Median", title: "The median of the values inside (from a regular subsample above 2 million voxels)", kind: "value", scope: "all", default: true },
-  { key: "perimeter", label: "Perimeter", title: "The length of the region's outline on its slice", kind: "length", scope: "slice", default: true },
-  { key: "equivalent_diameter", label: "Equiv. \u2300", title: "The diameter of the circle of the same area", kind: "length", scope: "slice", default: true },
+  { key: "count", label: tr("Voxels"), title: tr("The number of voxels inside (a voxel is inside when its centre is)"), kind: "count", scope: "all", default: true },
+  { key: "area", label: tr("Area"), title: tr("The area on the region's slice"), kind: "area", scope: "slice", default: true },
+  { key: "volume", label: tr("Volume"), title: tr("The voxels inside times the volume of one voxel at the level"), kind: "volume", scope: "all", default: true },
+  { key: "mean", label: tr("Mean"), title: tr("The mean of the stored values inside"), kind: "value", scope: "all", default: true },
+  { key: "sd", label: "SD", title: tr("The standard deviation of the values inside (sample, n − 1)"), kind: "value", scope: "all", default: true },
+  { key: "min", label: tr("Min"), title: tr("The smallest value inside"), kind: "value", scope: "all", default: true },
+  { key: "max", label: tr("Max"), title: tr("The largest value inside"), kind: "value", scope: "all", default: true },
+  { key: "median", label: tr("Median"), title: tr("The median of the values inside (from a regular subsample above 2 million voxels)"), kind: "value", scope: "all", default: true },
+  { key: "perimeter", label: tr("Perimeter"), title: tr("The length of the region's outline on its slice"), kind: "length", scope: "slice", default: true },
+  { key: "equivalent_diameter", label: tr("Equiv. ⌀"), title: tr("The diameter of the circle of the same area"), kind: "length", scope: "slice", default: true },
 ];
 const byKey = () => Object.fromEntries(CATALOGUE.map((s) => [s.key, s]));
 
 /** Takes the server's catalogue (GET /api/stats/catalogue) in place of the built-in copy; a malformed one is ignored. */
 export function setCatalogue(list) {
-  if (Array.isArray(list) && list.length && list.every((s) => s && typeof s.key === "string" && typeof s.label === "string" && s.kind)) CATALOGUE = list;
+  if (Array.isArray(list) && list.length && list.every((s) => s && typeof s.key === "string" && typeof s.label === "string" && s.kind)) CATALOGUE = list.map((s) => ({ ...s, label: tm(s.label), title: tm(s.title) }));
 }
 
 let loading = null;
@@ -66,13 +67,13 @@ export function statsRows({ values, exact = {} }, { unit, notes = {} } = {}) {
   const cat = byKey();
   const keys = keysIn(values);
   const has = (k) => keys.includes(k);
-  const text = (k) => `${formatStat(k, values[k], unit)}${exact[k] === false ? " (approx.)" : ""}${notes[k] ?? ""}`;
+  const text = (k) => `${formatStat(k, values[k], unit)}${exact[k] === false ? ` (${tr("approx.")})` : ""}${notes[k] ?? ""}`;
   const rows = [];
   for (const k of keys) {
     if (k === "sd" && has("mean")) continue;
     if (k === "max" && has("min")) continue;
-    if (k === "mean" && has("sd")) rows.push(["Mean \u00b1 SD", `${text("mean")} \u00b1 ${text("sd")}`, `${cat.mean.title}; ${cat.sd.title}`]);
-    else if (k === "min" && has("max")) rows.push(["Min \u2013 Max", `${text("min")} \u2013 ${text("max")}`, `${cat.min.title}; ${cat.max.title}`]);
+    if (k === "mean" && has("sd")) rows.push([tr("Mean ± SD"), `${text("mean")} \u00b1 ${text("sd")}`, `${cat.mean.title}; ${cat.sd.title}`]);
+    else if (k === "min" && has("max")) rows.push([tr("Min – Max"), `${text("min")} \u2013 ${text("max")}`, `${cat.min.title}; ${cat.max.title}`]);
     else rows.push([cat[k]?.label ?? k, text(k), cat[k]?.title ?? ""]);
   }
   return rows;
@@ -90,13 +91,13 @@ export function statsTable(stats, { unit, notes, extra = [], className = "" } = 
 export function statsSummary({ values } = {}, unit) {
   if (!values || values.mean === null || values.mean === undefined) return "";
   const size = values.area !== undefined ? formatStat("area", values.area, unit) : formatStat("volume", values.volume, unit);
-  return `mean ${formatStat("mean", values.mean, unit)} \u00b7 ${size}`;
+  return tr("mean {formatStat} · {size}", { formatStat: formatStat("mean", values.mean, unit), size });
 }
 
 /** CSV header cells of the statistics `keys` (count is "voxels"; sizes say their unit: "volume (micrometer^3)"). */
 export function csvHeader(keys, unit = "micrometer") {
   const cat = byKey();
-  return keys.map((k) => (k === "count" ? "voxels" : POWER[cat[k]?.kind] > 1 ? `${k} (${unit}^${POWER[cat[k].kind]})` : POWER[cat[k]?.kind] ? `${k} (${unit})` : k));
+  return keys.map((k) => (k === "count" ? tr("voxels") : POWER[cat[k]?.kind] > 1 ? `${k} (${unit}^${POWER[cat[k].kind]})` : POWER[cat[k]?.kind] ? `${k} (${unit})` : k));
 }
 
 /** CSV cells of `values` for `keys` (empty where there is none; at most 7 significant digits, counts whole). */
@@ -124,6 +125,6 @@ export function sliceRegionStats(d, unit = "micrometer") {
       perimeter: d.perimeter, equivalent_diameter: d.equivalentDiameter,
     },
     exact: { median: d.medianExact !== false },
-    notes: d.slices > 1 ? { area: " (one slice)", volume: ` (${d.slices} slices)` } : { volume: ` (\u00d7 ${formatPower(d.thickness, unit, 1)} thick)` },
+    notes: d.slices > 1 ? { area: tr(" (one slice)"), volume: ` (${tn(d.slices, "{n} slice", "{n} slices")})` } : { volume: tr(" (× {formatPower} thick)", { formatPower: formatPower(d.thickness, unit, 1) }) },
   };
 }

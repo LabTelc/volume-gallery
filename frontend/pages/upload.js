@@ -1,4 +1,5 @@
 // The page script of upload.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
+import { locale, tn, tr } from "../js/i18n.js";
 import {api, requireLogin, getRole, getUsername, renderShell, wireLogout} from "../js/api.js";
 import { pageHint } from "../js/help.js";
 import { startSending, updateSending, finishSending, failSending, forgetSending } from "../js/import-format.js";
@@ -31,7 +32,7 @@ try {
     projects = await api.listProjects();
 } catch (_) {
 }
-projects.sort((a, b) => a.title.localeCompare(b.title, undefined, {numeric: true, sensitivity: "base"}));
+projects.sort((a, b) => a.title.localeCompare(b.title, locale(), {numeric: true, sensitivity: "base"}));
 const preselected = Number(new URLSearchParams(window.location.search).get("project")) || null;
 let createdProjectId = null; // a project made by a failed attempt: the retry puts the dataset into it
 
@@ -44,9 +45,9 @@ function formatBytes(bytes) {
 document.getElementById("shell").innerHTML = `
   ${renderShell("upload", role, getUsername())}
   <main>
-    <h1>Upload</h1>
+    <h1>${tr("Upload")}</h1>
     <p class="subtitle">
-      Add a dataset to a project: a CT volume (a TIFF stack as one .zip or as individual .tif files), a mesh or a point cloud. A mesh can also be attached to a CT volume.
+      ${tr("Add a dataset to a project: a CT volume (a TIFF stack as one .zip or as individual .tif files), a mesh or a point cloud. A mesh can also be attached to a CT volume.")}
     </p>
     ${pageHint("upload", role)}
     <div id="error" style="display:none" class="error-box"></div>
@@ -55,86 +56,84 @@ document.getElementById("shell").innerHTML = `
     <form id="form" class="manage-grid">
     <div class="manage-col">
     <section class="manage-card">
-      <h2>Item</h2>
+      <h2>${tr("Item")}</h2>
       <div class="field">
-        <label for="project">Project</label>
+        <label for="project">${tr("Project")}</label>
         <select id="project">
-          <option value="new"${preselected && projects.some((p) => p.id === preselected) ? "" : " selected"}>New project\u2026</option>
+          <option value="new"${preselected && projects.some((p) => p.id === preselected) ? "" : " selected"}>${tr("New project…")}</option>
           ${projects.map((p) => `<option value="${p.id}"${p.id === preselected ? " selected" : ""}>${escapeHtml(p.title)}</option>`).join("")}
         </select>
-        <div class="field-hint">The project holds the report and its attachments; the dataset is one of its volumes, meshes or point clouds.</div>
+        <div class="field-hint">${tr("The project holds the report and its attachments; the dataset is one of its volumes, meshes or point clouds.")}</div>
       </div>
       <div class="field" id="new-project-field">
-        <label for="project_title">New project title</label>
-        <input id="project_title" maxlength="200" placeholder="Leave empty to use the dataset\u2019s title" />
+        <label for="project_title">${tr("New project title")}</label>
+        <input id="project_title" maxlength="200" placeholder="${tr("Leave empty to use the dataset’s title")}" />
       </div>
       <div class="field">
-        <label for="title">Title</label>
-        <input id="title" required placeholder="Femur scan #01" />
+        <label for="title">${tr("Title")}</label>
+        <input id="title" required placeholder="${tr("Femur scan #01")}" />
       </div>
       <div class="field">
-        <label for="description">Description</label>
-        <input id="description" placeholder="Optional" />
+        <label for="description">${tr("Description")}</label>
+        <input id="description" placeholder="${tr("Optional")}" />
       </div>
       <details class="field" id="slug-details">
-        <summary>Advanced: URL name</summary>
-        <label for="slug" style="margin-top:0.6em">URL name (slug: lowercase, no spaces)</label>
-        <input id="slug" placeholder="generated from the title" />
-        <div class="field-hint">Made from the title as you type. Change it only if you need a specific name in the item\u2019s address.</div>
+        <summary>${tr("Advanced: URL name")}</summary>
+        <label for="slug" style="margin-top:0.6em">${tr("URL name (slug: lowercase, no spaces)")}</label>
+        <input id="slug" placeholder="${tr("generated from the title")}" />
+        <div class="field-hint">${tr("Made from the title as you type. Change it only if you need a specific name in the item’s address.")}</div>
       </details>
       <div class="field">
-        <label for="thumbnail_file">Thumbnail</label>
+        <label for="thumbnail_file">${tr("Thumbnail")}</label>
         <input id="thumbnail_file" type="file" accept="image/png,image/jpeg,image/webp" />
-        <div class="field-hint">Optional. PNG, JPEG or WebP image shown in the gallery. It can be changed later under Manage.</div>
+        <div class="field-hint">${tr("Optional. PNG, JPEG or WebP image shown in the gallery. It can be changed later under Manage.")}</div>
       </div>
 
     </section>
     </div>
     <div class="manage-col">
     <section class="manage-card">
-      <h2>Data</h2>
+      <h2>${tr("Data")}</h2>
     <div class="source-toggle">
-      <button type="button" id="src-tiff" class="active">CT volume (TIFF stack)</button>
-      <button type="button" id="src-mesh">Mesh</button>
-      <button type="button" id="src-pointcloud">Point cloud</button>
+      <button type="button" id="src-tiff" class="active">${tr("CT volume (TIFF stack)")}</button>
+      <button type="button" id="src-mesh">${tr("Mesh")}</button>
+      <button type="button" id="src-pointcloud">${tr("Point cloud")}</button>
     </div>
 
       <div id="tiff-section">
         <div class="field" id="tiff-stack-field">
-          <label for="tiff_files">TIFF files</label>
+          <label for="tiff_files">${tr("TIFF files")}</label>
           <input id="tiff_files" type="file" accept=".zip,.tif,.tiff,image/tiff" multiple />
           <div class="field-hint">
-            Choose either one .zip of single-slice .tif/.tiff files, or the .tif/.tiff files
-            themselves (one per Z position). Filenames are sorted alphabetically to determine
-            slice order, so name them to match acquisition order (e.g. slice_0001.tif, slice_0002.tif, \u2026).
+            ${tr("Choose either one .zip of single-slice .tif/.tiff files, or the .tif/.tiff files themselves (one per Z position). Filenames are sorted alphabetically to determine slice order, so name them to match acquisition order (e.g. slice_0001.tif, slice_0002.tif, …).")}
           </div>
           <div id="tiff-file-list" style="display:none; margin-top:0.75rem; max-height:220px; overflow-y:auto; border:1px solid rgba(128,128,128,0.3); border-radius:6px; padding:0.5rem 0.75rem; font-size:0.875rem;"></div>
         </div>
 
         <div class="field" id="tiff-spacing-field">
           <div class="spacing-head">
-            <label for="spacing_x">Voxel size</label>
-            <label class="switch" title="On: one voxel size for X, Y and Z. Off: a size for each axis (e.g. a different slice thickness)">
+            <label for="spacing_x">${tr("Voxel size")}</label>
+            <label class="switch" title="${tr("On: one voxel size for X, Y and Z. Off: a size for each axis (e.g. a different slice thickness)")}">
               <input type="checkbox" id="spacing_same" role="switch" checked>
               <span class="switch-track" aria-hidden="true"></span>
-              <span>Isotropic</span>
+              <span>${tr("Isotropic")}</span>
             </label>
           </div>
           <div id="spacing-grid" class="spacing-grid">
             <div class="spacing-axis">
               <span class="spacing-axis-name" id="spacing_x_label" aria-hidden="true"></span>
               <input id="spacing_x" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" aria-describedby="spacing-hint" />
-              <span class="spacing-unit">\u00b5m</span>
+              <span class="spacing-unit">${tr("µm")}</span>
             </div>
             <div class="spacing-axis" id="spacing_y_wrap" hidden>
               <span class="spacing-axis-name">Y</span>
-              <input id="spacing_y" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" aria-label="Voxel size Y" />
-              <span class="spacing-unit">\u00b5m</span>
+              <input id="spacing_y" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" aria-label="${tr("Voxel size Y")}" />
+              <span class="spacing-unit">${tr("µm")}</span>
             </div>
             <div class="spacing-axis" id="spacing_z_wrap" hidden>
               <span class="spacing-axis-name">Z</span>
-              <input id="spacing_z" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" aria-label="Voxel size Z" />
-              <span class="spacing-unit">\u00b5m</span>
+              <input id="spacing_z" type="number" step="any" min="0.0001" value="1.0" required placeholder="1.0" aria-label="${tr("Voxel size Z")}" />
+              <span class="spacing-unit">${tr("µm")}</span>
             </div>
           </div>
           <div class="field-hint" id="spacing-hint"></div>
@@ -142,22 +141,22 @@ document.getElementById("shell").innerHTML = `
       </div>
 
       <div class="field" id="mesh-field">
-        <label for="mesh_file">Mesh file (.stl, .obj, .ply, \u2026)</label>
+        <label for="mesh_file">${tr("Mesh file (.stl, .obj, .ply, …)")}</label>
         <input id="mesh_file" type="file" accept=".stl,.3mf,.ply,.obj,.glb,.gltf" />
       </div>
 
       <div class="field" id="texture-field" style="display:none">
-        <label for="texture_files">Texture files (optional)</label>
+        <label for="texture_files">${tr("Texture files (optional)")}</label>
         <input id="texture_files" type="file" multiple accept=".png,.jpg,.jpeg,.bmp,.tga,.tif,.tiff,.webp,.mtl,.bin" />
         <div class="field-hint" id="texture-hint"></div>
       </div>
 
       <div class="field" id="pointcloud-field" style="display:none">
-        <label for="pointcloud_file">Point cloud file (.laz, .las, .ply, \u2026)</label>
+        <label for="pointcloud_file">${tr("Point cloud file (.laz, .las, .ply, …)")}</label>
         <input id="pointcloud_file" type="file" accept=".las,.laz,.ply,.xyz,.ptx,.pts,.e57" />
       </div>
 
-      <button type="submit" class="primary">Upload</button>
+      <button type="submit" class="primary">${tr("Upload")}</button>
     </section>
     </div>
     </form>
@@ -166,7 +165,7 @@ document.getElementById("shell").innerHTML = `
       <div class="stage-label">
         <div class="spinner" id="progress-spinner"></div>
         <svg class="checkmark" id="progress-check" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-        <span id="progress-label">Uploading\u2026</span>
+        <span id="progress-label">${tr("Uploading…")}</span>
       </div>
       <div class="bar-track" id="progress-track">
         <div class="bar-fill" id="progress-fill"></div>
@@ -232,9 +231,9 @@ srcMeshBtn.addEventListener("click", () => setSource("mesh"));
 
 // --- texture files: for the mesh formats whose textures are separate files (OBJ, PLY, glTF) --------------------
 const TEXTURE_HINTS = {
-  obj: "An OBJ names its material (.mtl) and its texture images; choose them here too (all at once). With only the image, choose just the image: it is used as the texture.",
-  ply: "Choose the texture image the PLY refers to.",
-  gltf: "A glTF refers to a .bin file and to texture images; choose them here too (all at once).",
+  obj: tr("An OBJ names its material (.mtl) and its texture images; choose them here too (all at once). With only the image, choose just the image: it is used as the texture."),
+  ply: tr("Choose the texture image the PLY refers to."),
+  gltf: tr("A glTF refers to a .bin file and to texture images; choose them here too (all at once)."),
 };
 function meshExtension() {
   const f = document.getElementById("mesh_file").files[0];
@@ -270,7 +269,7 @@ tiffFilesInput.addEventListener("change", () => {
     const summary = document.createElement("div");
     summary.style.fontWeight = "600";
     summary.style.marginBottom = "0.4rem";
-    summary.textContent = `Selected ${files.length} slice${files.length === 1 ? "" : "s"} (${formatBytes(totalBytes)} total, sorted by filename):`;
+    summary.textContent = tn(files.length, "Selected {n} slice ({size} total, sorted by filename):", "Selected {n} slices ({size} total, sorted by filename):", { size: formatBytes(totalBytes) });
 
     const list = document.createElement("ol");
     list.style.margin = "0";
@@ -344,7 +343,7 @@ function initFileProgressList(files) {
 function updateFileProgressList(fraction) {
     if (!activeUploadFiles || activeUploadFiles.length === 0) return;
     if (activeUploadFiles.length > FILE_LIST_MAX) {
-        if (fraction < 1) progressLabel.textContent = `Uploading ${activeUploadFiles.length} files\u2026`;
+        if (fraction < 1) progressLabel.textContent = tr("Uploading {length} files…", { length: activeUploadFiles.length });
         return;
     }
     const totalSize = activeUploadTotal;
@@ -369,7 +368,7 @@ function updateFileProgressList(fraction) {
 
     const clampedIdx = Math.min(currentIdx + 1, activeUploadFiles.length);
     if (fraction < 1 && activeUploadFiles.length > 1) {
-        progressLabel.textContent = `Uploading file ${clampedIdx} of ${activeUploadFiles.length}\u2026`;
+        progressLabel.textContent = tr("Uploading file {clampedIdx} of {length}…", { clampedIdx, length: activeUploadFiles.length });
     }
 }
 
@@ -384,9 +383,9 @@ function setProgress(fraction) {
     const pct = Math.round(fraction * 100);
     progressFill.style.width = `${pct}%`;
     progressPercent.textContent = `${pct}%`;
-    progressLabel.textContent = pct < 100 ? "Uploading\u2026" : "Finishing up\u2026";
+    progressLabel.textContent = pct < 100 ? tr("Uploading…") : tr("Finishing up…");
     updateFileProgressList(fraction);
-    if (pct >= 100) setIndeterminate("Finishing up\u2026");
+    if (pct >= 100) setIndeterminate(tr("Finishing up…"));
 }
 
 
@@ -412,10 +411,10 @@ function syncSpacing() {
     document.getElementById("spacing_z_wrap").hidden = iso;
     document.getElementById("spacing-grid").classList.toggle("per-axis", !iso);
     document.getElementById("spacing_x_label").textContent = iso ? "" : "X";
-    spacingInputs[0].setAttribute("aria-label", iso ? "Voxel size (X, Y and Z)" : "Voxel size X");
+    spacingInputs[0].setAttribute("aria-label", iso ? tr("Voxel size (X, Y and Z)") : tr("Voxel size X"));
     document.getElementById("spacing-hint").textContent = iso
-        ? "Physical size of one voxel, the same along X, Y and Z. Turn off \u201cIsotropic\u201d when they differ, e.g. for the slice thickness (Z)."
-        : "Physical size of one voxel along each axis.";
+        ? tr("Physical size of one voxel, the same along X, Y and Z. Turn off “Isotropic” when they differ, e.g. for the slice thickness (Z).")
+        : tr("Physical size of one voxel along each axis.");
     if (iso) { spacingInputs[1].value = spacingInputs[0].value; spacingInputs[2].value = spacingInputs[0].value; }
 }
 spacingSame.addEventListener("change", syncSpacing);
@@ -431,9 +430,8 @@ form.addEventListener("submit", async (e) => {
     if (!SLUG_RE.test(slug)) {
         slugDetails.open = true; // the URL name is tucked away: show it, since it needs a look
         errorBox.textContent = slugInput.value.trim()
-            ? "The URL name must start with a lowercase letter or digit, and contain only " +
-              "lowercase letters, digits, hyphens, and underscores (2\u201363 characters)."
-            : "Could not make a URL name from the title: give the item a title with letters or digits, or type a URL name under Advanced.";
+            ? tr("The URL name must start with a lowercase letter or digit, and contain only lowercase letters, digits, hyphens, and underscores (2–63 characters).")
+            : tr("Could not make a URL name from the title: give the item a title with letters or digits, or type a URL name under Advanced.");
         errorBox.style.display = "block";
         return;
     }
@@ -449,13 +447,13 @@ form.addEventListener("submit", async (e) => {
             spacingY = parseFloat(document.getElementById("spacing_y").value);
             spacingZ = parseFloat(document.getElementById("spacing_z").value);
             if (!(spacingX > 0 && spacingY > 0 && spacingZ > 0)) {
-                errorBox.textContent = "Provide a positive voxel size in \u00b5m.";
+                errorBox.textContent = tr("Provide a positive voxel size in µm.");
                 errorBox.style.display = "block";
                 return;
             }
             tiffMode = currentTiffMode();
             if (Array.from(tiffFilesInput.files).some(isZip) && tiffMode !== "zip") {
-                errorBox.textContent = "Choose either a single .zip file or .tif/.tiff files, not both.";
+                errorBox.textContent = tr("Choose either a single .zip file or .tif/.tiff files, not both.");
                 errorBox.style.display = "block";
                 return;
             }
@@ -466,15 +464,15 @@ form.addEventListener("submit", async (e) => {
                 tiffFiles = getSortedStackFiles();
                 sourceFile = tiffFiles[0];
             }
-            errorMessage = "Choose a .zip of TIFF slices, or one or more .tif/.tiff files.";
+            errorMessage = tr("Choose a .zip of TIFF slices, or one or more .tif/.tiff files.");
             break;
         case "mesh":
             sourceFile = document.getElementById("mesh_file").files[0];
-            errorMessage = "Choose a mesh file (.stl, .obj, .ply, etc.).";
+            errorMessage = tr("Choose a mesh file (.stl, .obj, .ply, etc.).");
             break;
         case "pointcloud":
             sourceFile = document.getElementById("pointcloud_file").files[0];
-            errorMessage = "Choose a point cloud file (.laz, .las, .ply, .xyz, .ptx, .pts or .e57).";
+            errorMessage = tr("Choose a point cloud file (.laz, .las, .ply, .xyz, .ptx, .pts or .e57).");
             break;
     }
 
@@ -585,7 +583,7 @@ form.addEventListener("submit", async (e) => {
         progressTrack.classList.remove("indeterminate");
         progressFill.style.width = "100%";
         progressPercent.textContent = "";
-        progressLabel.textContent = "Uploaded \u2014 processing in the background";
+        progressLabel.textContent = tr("Uploaded — processing in the background");
         console.log(asset);
         console.log(asset.id);
         setTimeout(() => {

@@ -2,6 +2,8 @@
 // The markup only carries data-* hooks; this listens once on the element that holds the rendered report (the reading
 // view, the editor's preview) and keeps working when that element's content is replaced.
 
+import { tr } from "./i18n.js";
+
 const wired = new WeakSet();
 
 export function wireShortcodes(root) {
@@ -91,9 +93,9 @@ async function onCopy(button) {
     check?.classList.remove("hidden");
     setTimeout(() => { copy?.classList.remove("hidden"); check?.classList.add("hidden"); done(); }, 1500);
   } else {
-    button.textContent = "Copied!";
+    button.textContent = tr("Copied!");
     button.classList.add("copied");
-    setTimeout(() => { button.textContent = button.dataset.scLabel || "Copy path"; button.classList.remove("copied"); done(); }, 2000);
+    setTimeout(() => { button.textContent = button.dataset.scLabel || tr("Copy path"); button.classList.remove("copied"); done(); }, 2000);
   }
 }
 

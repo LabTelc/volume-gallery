@@ -1,4 +1,5 @@
 // The page script of index.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
+import { tn, tr } from "../js/i18n.js";
 import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, isDesktop } from "../js/api.js";
 import { pageHint } from "../js/help.js";
 import { makeDescriptionExpandable } from "../js/description.js";
@@ -20,23 +21,23 @@ if (justUploadedId) {
 // ---- view settings: remembered between visits (the folder is in the address, so Back works) ----
 const PREFS_KEY = "vg_gallery_prefs";
 const SORTS = {
-  newest: "Newest first",
-  oldest: "Oldest first",
-  "name-asc": "Name A\u2013Z",
-  "name-desc": "Name Z\u2013A",
-  type: "Type",
-  status: "Status (problems first)",
+  newest: tr("Newest first"),
+  oldest: tr("Oldest first"),
+  "name-asc": tr("Name A–Z"),
+  "name-desc": tr("Name Z–A"),
+  type: tr("Type"),
+  status: tr("Status (problems first)"),
 };
-const VIEWS = { folders: "By folder", flat: "Flat list", "by-type": "By type" };
-const LAYOUTS = { list: "List", squares: "Squares" };
+const VIEWS = { folders: tr("By folder"), flat: tr("Flat list"), "by-type": tr("By type") };
+const LAYOUTS = { list: tr("List"), squares: tr("Squares") };
 // Icons for the layout switch: rows (list) and bricks (squares).
 const LAYOUT_ICONS = {
   list: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5.5 4h8M5.5 8h8M5.5 12h8"/><circle cx="2.4" cy="4" r="0.6" fill="currentColor"/><circle cx="2.4" cy="8" r="0.6" fill="currentColor"/><circle cx="2.4" cy="12" r="0.6" fill="currentColor"/></svg>`,
   squares: `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="0.8"/><rect x="9" y="2" width="5" height="5" rx="0.8"/><rect x="2" y="9" width="5" height="5" rx="0.8"/><rect x="9" y="9" width="5" height="5" rx="0.8"/></svg>`,
 };
-const TYPES = { all: "All types", project: "Projects", volume: "CT volumes", mesh: "Meshes", pointcloud: "Point clouds" };
+const TYPES = { all: tr("All types"), project: tr("Projects"), volume: tr("CT volumes"), mesh: tr("Meshes"), pointcloud: tr("Point clouds") };
 const TYPE_ORDER = { project: 0, volume: 1, mesh: 2, pointcloud: 3 };
-const TYPE_TITLES = { project: "Projects", volume: "CT volumes", mesh: "Meshes", pointcloud: "Point clouds" };
+const TYPE_TITLES = { project: tr("Projects"), volume: tr("CT volumes"), mesh: tr("Meshes"), pointcloud: tr("Point clouds") };
 const STATUS_ORDER = { failed: 0, processing: 1, uploaded: 2, ready: 3 };
 
 function loadPrefs() {
@@ -78,31 +79,31 @@ document.getElementById("shell").innerHTML = `
   <main id="gallery-main">
     <div class="toolbar">
       <div>
-        <h1>Gallery</h1>
-        <p class="subtitle">${isDesktop() ? "The projects on this disk." : "Your projects, and datasets shared with you individually."}</p>
+        <h1>${tr("Gallery")}</h1>
+        <p class="subtitle">${isDesktop() ? tr("The projects on this disk.") : tr("Your projects, and datasets shared with you individually.")}</p>
       </div>
-      <button type="button" id="new-folder-btn" title="Folders are only yours: nobody else sees them">New folder</button>
+      <button type="button" id="new-folder-btn" title="${tr("Folders are only yours: nobody else sees them")}">${tr("New folder")}</button>
     </div>
     ${pageHint("gallery", role, { desktop: isDesktop() })}
     <div class="gallery-controls" id="controls" hidden>
       <div class="ctl grow">
-        <label for="search">Search</label>
-        <input id="search" type="search" placeholder="Title, description, slug or tag" autocomplete="off" />
+        <label for="search">${tr("Search")}</label>
+        <input id="search" type="search" placeholder="${tr("Title, description, slug or tag")}" autocomplete="off" />
       </div>
       <div class="ctl">
-        <label for="f-type">Type</label>
+        <label for="f-type">${tr("Type")}</label>
         <select id="f-type">${options(TYPES, prefs.type)}</select>
       </div>
       <div class="ctl">
-        <label for="f-sort">Sort</label>
+        <label for="f-sort">${tr("Sort")}</label>
         <select id="f-sort">${options(SORTS, prefs.sort)}</select>
       </div>
       <div class="ctl">
-        <label for="f-view">Group by</label>
+        <label for="f-view">${tr("Group by")}</label>
         <select id="f-view">${options(VIEWS, prefs.view)}</select>
       </div>
       <div class="ctl">
-        <label id="layout-label">Layout</label>
+        <label id="layout-label">${tr("Layout")}</label>
         <div class="layout-switch" role="radiogroup" aria-labelledby="layout-label">
           ${Object.entries(LAYOUT_ICONS).map(([key, icon]) => `
           <button type="button" role="radio" data-layout="${key}" aria-checked="${key === prefs.layout}" title="${LAYOUTS[key]}" aria-label="${LAYOUTS[key]}">${icon}</button>`).join("")}
@@ -123,16 +124,16 @@ if (window.location.hash === "#help") window.location.replace("/help.html");
 
 function statusBadge(v) {
   if (v.status === "processing") {
-    return `<span class="status-badge processing"><span class="mini-spinner"></span>processing</span>`;
+    return `<span class="status-badge processing"><span class="mini-spinner"></span>${tr("processing")}</span>`;
   }
   if (v.status === "uploaded") {
-    return `<span class="status-badge" title="The upload was not completed">incomplete upload</span>`;
+    return `<span class="status-badge" title="${tr("The upload was not completed")}">${tr("incomplete upload")}</span>`;
   }
   if (v.status === "failed") {
-    return `<span class="status-badge failed">failed</span>`;
+    return `<span class="status-badge failed">${tr("failed")}</span>`;
   }
   if (v.derived_from_id) {
-    return `<span class="status-badge" title="${escapeHtml(`Made from ${v.derived_from_title ? `\u201c${v.derived_from_title}\u201d` : "another volume"} with ${(v.derived_filters || []).join(", ")}`)}">filtered copy</span>`;
+    return `<span class="status-badge" title="${escapeHtml(tr("Made from {x} with {join}", { x: v.derived_from_title ? `\u201c${v.derived_from_title}\u201d` : tr("another volume"), join: (v.derived_filters || []).join(", ") }))}">${tr("filtered copy")}</span>`;
   }
   return "";
 }
@@ -160,7 +161,7 @@ const hrefOf = (v) => (v.asset_type === "project" ? `/project.html?id=${v.id}` :
 // (while something is processing) does not fetch them all again.
 const thumbCache = new Map();
 
-const KIND_NAME = { volume: "CT volume", mesh: "mesh", pointcloud: "point cloud" };
+const KIND_NAME = { volume: tr("CT volume"), mesh: tr("mesh"), pointcloud: tr("point cloud") };
 
 // Unpacking a project shows its datasets: in the list as rows right under it (the chevron at the left of the row opens
 // and closes them), in the squares as small squares inside the project's own card. No words: the icon says it.
@@ -170,7 +171,9 @@ const GRID_CLOSE = `<svg viewBox="0 0 16 16" width="15" height="15" fill="none" 
 
 const hasDatasets = (v) => v.asset_type === "project" && (v.datasets || []).length > 0;
 const isUnpacked = (v) => hasDatasets(v) && unpacked.has(v.id);
-const toggleLabel = (v) => `${isUnpacked(v) ? "Hide" : "Show"} the ${v.datasets.length} ${v.datasets.length === 1 ? "dataset" : "datasets"} of this project`;
+const toggleLabel = (v) => (isUnpacked(v)
+  ? tn(v.datasets.length, "Hide the {n} dataset of this project", "Hide the {n} datasets of this project")
+  : tn(v.datasets.length, "Show the {n} dataset of this project", "Show the {n} datasets of this project"));
 
 /** The chevron at the left of a list row (an empty slot of the same width for everything else, so rows line up). */
 function rowToggle(v) {
@@ -230,11 +233,11 @@ const tiffOk = (v) => v.asset_type === "volume" && v.status === "ready" && v.pro
 function rowMenu(v) {
   const items = [];
   if (tiffOk(v)) {
-    items.push(`<button type="button" role="menuitem" data-tiff="${v.id}" title="Download all slices as TIFF files in a ZIP (choose the resolution)">Download TIFF stack\u2026</button>`);
+    items.push(`<button type="button" role="menuitem" data-tiff="${v.id}" title="${tr("Download all slices as TIFF files in a ZIP (choose the resolution)")}">${tr("Download TIFF stack…")}</button>`);
   }
   if (!items.length) return "";
   return `<div class="row-menu">
-    <button type="button" class="row-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="More actions">\u22ef</button>
+    <button type="button" class="row-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-label="${tr("More actions")}" title="${tr("More actions")}">⋯</button>
     <div class="row-menu-list" role="menu" hidden>${items.join("")}</div>
   </div>`;
 }
@@ -252,8 +255,8 @@ function renderRow(v, { showPath = false } = {}) {
   const viewable = isViewable(v);
   const swatch = getSwatchText(v.asset_type);
   const extraMeta = v.asset_type === "project"
-    ? ` \u00b7 ${v.dataset_count} ${v.dataset_count === 1 ? "dataset" : "datasets"}`
-    : ((v.asset_type === "volume" && v.has_mesh) ? " \u00b7 mesh available" : "") + " \u00b7 shared dataset";
+    ? ` \u00b7 ${tn(v.dataset_count, "{n} dataset", "{n} datasets")}`
+    : ((v.asset_type === "volume" && v.has_mesh) ? tr(" · mesh available") : "") + tr(" · shared dataset");
   const path = showPath && v.folder_id != null ? state.idx.pathOf(v.folder_id) : "";
   const cached = thumbCache.get(`${v.asset_type}:${v.id}`);
   return `
@@ -273,14 +276,14 @@ function renderRow(v, { showPath = false } = {}) {
         </div>
         <div class="slug">${escapeHtml(v.slug)}${extraMeta}</div>
         ${v.description ? `<div class="desc">${escapeHtml(v.description)}</div>` : ""}
-        ${path ? `<div class="where">in ${escapeHtml(path)}</div>` : ""}
+        ${path ? `<div class="where">${tr("in {path}", { path: escapeHtml(path) })}</div>` : ""}
         ${(v.tags || []).length
           ? `<div class="tags">${v.tags.map((t) => `<button type="button" class="tag-chip${state.tags.has(t.toLowerCase()) ? " active" : ""}" data-tag="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join("")}</div>`
           : ""}
         ${latestLogLine(v)}
       </div>
       <div class="actions">
-        ${isEditor ? `<button data-manage="${v.id}" data-kind="${v.asset_type}" title="Title, description, tags, folder, thumbnail, sharing and deletion">Manage</button>` : ""}
+        ${isEditor ? `<button data-manage="${v.id}" data-kind="${v.asset_type}" title="${tr("Title, description, tags, folder, thumbnail, sharing and deletion")}">${tr("Manage")}</button>` : ""}
         ${rowMenu(v)}
       </div>
     </div>`;
@@ -292,8 +295,8 @@ function renderCard(v, { showPath = false } = {}) {
   const viewable = isViewable(v);
   const cached = thumbCache.get(`${v.asset_type}:${v.id}`);
   const path = showPath && v.folder_id != null ? state.idx.pathOf(v.folder_id) : "";
-  const kind = { project: "project", volume: "CT volume", mesh: "mesh", pointcloud: "point cloud" }[v.asset_type] || v.asset_type;
-  const tip = [v.title, v.description, path ? `in ${path}` : "", (v.tags || []).join(", ")].filter(Boolean).join("\n");
+  const kind = { project: tr("project"), volume: tr("CT volume"), mesh: tr("mesh"), pointcloud: tr("point cloud") }[v.asset_type] || v.asset_type;
+  const tip = [v.title, v.description, path ? tr("in {path}", { path }) : "", (v.tags || []).join(", ")].filter(Boolean).join("\n");
   const open = isUnpacked(v); // the card holds its datasets as small squares instead of its picture
   const cls = ["asset-card", open ? "unpacked" : v.has_thumbnail ? "with-thumb" : "", hasDatasets(v) ? "has-toggle" : ""].filter(Boolean).join(" ");
   return `
@@ -303,7 +306,7 @@ function renderCard(v, { showPath = false } = {}) {
       }</div>`}
       ${statusBadge(v) && !open ? `<div class="card-badges">${statusBadge(v)}</div>` : ""}
       <div class="card-actions">
-        ${isEditor ? `<button type="button" data-manage="${v.id}" data-kind="${v.asset_type}" title="Title, description, tags, folder, thumbnail, sharing and deletion">Manage</button>` : ""}
+        ${isEditor ? `<button type="button" data-manage="${v.id}" data-kind="${v.asset_type}" title="${tr("Title, description, tags, folder, thumbnail, sharing and deletion")}">${tr("Manage")}</button>` : ""}
         ${rowMenu(v)}
       </div>
       <div class="card-info">
@@ -336,10 +339,10 @@ function renderFolderCard(f, count, preview = []) {
         <div class="folder-tab"></div>
         <div class="folder-tiles">${cells}</div>
       </div>
-      <div class="card-actions"><button type="button" data-edit-folder="${f.id}">Edit</button></div>
+      <div class="card-actions"><button type="button" data-edit-folder="${f.id}">${tr("Edit")}</button></div>
       <div class="card-info">
         <div class="card-title"><a class="card-link" href="${folderHref(f.id)}" data-open-folder="${f.id}">${escapeHtml(f.name)}</a></div>
-        <div class="card-sub">${count} ${count === 1 ? "item" : "items"}</div>
+        <div class="card-sub">${tn(count, "{n} item", "{n} items")}</div>
       </div>
     </div>`;
 }
@@ -349,12 +352,12 @@ function renderFolderRow(f, count) {
   return `
     <div class="folder-row" data-folder-row="${f.id}" draggable="true">
       <span class="unpack-toggle spacer" aria-hidden="true"></span>
-      <div class="swatch" aria-hidden="true">\u{1F4C1}</div>
+      <div class="swatch" aria-hidden="true">📁</div>
       <div class="meta">
         <div class="title"><a href="${folderHref(f.id)}" data-open-folder="${f.id}">${escapeHtml(f.name)}</a></div>
-        <div class="slug">${count} ${count === 1 ? "item" : "items"}</div>
+        <div class="slug">${tn(count, "{n} item", "{n} items")}</div>
       </div>
-      <div class="actions"><button data-edit-folder="${f.id}">Edit</button></div>
+      <div class="actions"><button data-edit-folder="${f.id}">${tr("Edit")}</button></div>
     </div>`;
 }
 
@@ -404,23 +407,23 @@ function renderTagBar() {
   const bar = document.getElementById("tag-bar");
   const chips = [...counts.entries()].sort((a, b) => compareNames(a[1][0], b[1][0]));
   bar.innerHTML = chips.length
-    ? `<span class="dim" style="font-size:0.8em">Tags:</span>` +
+    ? `<span class="dim" style="font-size:0.8em">${tr("Tags:")}</span>` +
       chips.map(([k, [label, n]]) =>
         `<button type="button" class="tag-chip${state.tags.has(k) ? " active" : ""}" data-tag="${escapeHtml(label)}">${escapeHtml(label)} <span class="n">${n}</span></button>`).join("") +
-      (state.tags.size ? `<button type="button" class="tag-chip" data-clear-tags>clear</button>` : "")
+      (state.tags.size ? `<button type="button" class="tag-chip" data-clear-tags>${tr("clear")}</button>` : "")
     : "";
 }
 
 function renderCrumbs() {
   const chain = state.idx.chain(state.folder);
-  const parts = [`<a href="${folderHref(null)}" data-open-folder="" data-drop-folder="">Gallery</a>`];
+  const parts = [`<a href="${folderHref(null)}" data-open-folder="" data-drop-folder="">${tr("Gallery")}</a>`];
   chain.forEach((f, i) => {
     parts.push(`<span class="sep">/</span>`);
     parts.push(i === chain.length - 1
       ? `<span class="here" data-drop-folder="${f.id}">${escapeHtml(f.name)}</span>`
       : `<a href="${folderHref(f.id)}" data-open-folder="${f.id}" data-drop-folder="${f.id}">${escapeHtml(f.name)}</a>`);
   });
-  return `<nav class="crumbs" aria-label="Folder">${parts.join("")}</nav>`;
+  return `<nav class="crumbs" aria-label="${tr("Folder")}">${parts.join("")}</nav>`;
 }
 
 function render() {
@@ -433,7 +436,7 @@ function render() {
     listEl.className = "";
     document.getElementById("count").textContent = "";
     listEl.innerHTML = `<div class="empty-state">
-      No projects${isDesktop() ? " on this disk" : ""} yet.${role !== "reader" ? " Use \u201cUpload\u201d to start one." : isDesktop() ? "" : " Ask an editor to grant you access."}
+      ${isDesktop() ? tr("No projects on this disk yet.") : tr("No projects yet.")}${role !== "reader" ? tr(" Use “Upload” to start one.") : isDesktop() ? "" : tr(" Ask an editor to grant you access.")}
     </div>`;
     return;
   }
@@ -444,7 +447,7 @@ function render() {
   const searching = state.search.trim() !== "" || state.tags.size > 0;
   const filtered = state.assets.filter((a) => typeOk(a) && matchesSearch(a) && matchesTags(a));
   document.getElementById("count").textContent =
-    `${filtered.length} of ${state.assets.length} ${state.assets.length === 1 ? "item" : "items"}`;
+    tn(state.assets.length, "{shown} of {n} item", "{shown} of {n} items", { shown: filtered.length });
 
   const squares = prefs.layout === "squares";
   const item = squares ? renderCard : renderRow;
@@ -465,8 +468,8 @@ function render() {
     html += subfolders.map((f) => { const list = inside(f); return folderItem(f, list.length, squares ? previewOf(list) : undefined); }).join("");
     html += here.map((a) => item(a) + renderChildren(a)).join("");
     if (!subfolders.length && !here.length) {
-      html += `<div class="empty-state">${state.folder == null ? "Nothing here." : "This folder is empty."}${
-        state.folder != null ? " Drag items onto the folder in the path above (or onto a folder in the list) to put them here." : ""}</div>`;
+      html += `<div class="empty-state">${state.folder == null ? tr("Nothing here.") : tr("This folder is empty.")}${
+        state.folder != null ? tr(" Drag items onto the folder in the path above (or onto a folder in the list) to put them here.") : ""}</div>`;
     }
   } else if (prefs.view === "by-type" && !searching) {
     for (const kind of Object.keys(TYPE_TITLES)) {
@@ -477,13 +480,13 @@ function render() {
   } else {
     // Flat list; this is also what a search or tag filter shows, across all folders.
     html += searching && prefs.view === "folders"
-      ? `<p class="dim" style="font-size:0.85em;margin-top:0">Showing matches from every folder.</p>` : "";
+      ? `<p class="dim" style="font-size:0.85em;margin-top:0">${tr("Showing matches from every folder.")}</p>` : "";
     html += sortAssets(filtered).map((a) => item(a, { showPath: true }) + renderChildren(a)).join("");
   }
   if (!filtered.length && searching) {
-    html += `<div class="empty-state">No items match.</div>`;
+    html += `<div class="empty-state">${tr("No items match.")}</div>`;
   } else if (!filtered.length && !html.includes("empty-state")) {
-    html += `<div class="empty-state">Nothing to show for this filter.</div>`;
+    html += `<div class="empty-state">${tr("Nothing to show for this filter.")}</div>`;
   }
   listEl.innerHTML = html;
   wireList(listEl);
@@ -726,7 +729,7 @@ async function load({ isPoll = false } = {}) {
 
     projects.forEach((p) => {
       p.asset_type = "project";
-      p.status = (p.datasets || []).some((d) => d.status === "processing") ? "processing" : "ready";
+      p.status = (p.datasets || []).some((d) => d.status === "processing") ? tr("processing") : "ready";
     });
     volumes.forEach((v) => (v.asset_type = "volume"));
     meshes.forEach((m) => (m.asset_type = "mesh"));

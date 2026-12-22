@@ -10,6 +10,7 @@
 //    the end in a slice pane.
 //  - "planes": on the three slice planes shown in the 3D view (exact; move them with the cursor).
 
+import { tr } from "../i18n.js";
 import { AXES } from "./geometry.js";
 import { hitHandle, loadCoarseVolume, loadCoarseVolumeFromPlanes, pickPlanes, pickVolume, pixelRay, repositionAtDepth } from "./measure.js";
 
@@ -72,11 +73,11 @@ export class Measure3D {
     const st = this.views.state;
     if (this.coarse || this._loading || st.measure3dMode !== "surface") return this._loading;
     const provider = this.viewer?.engine?.dataProvider;
-    if (!provider?.getMetadata) { this._setStatus("3D picking needs the 3D view"); return null; }
+    if (!provider?.getMetadata) { this._setStatus(tr("3D picking needs the 3D view")); return null; }
     this._abort = new AbortController();
-    this._setStatus("Preparing 3D picking\u2026");
+    this._setStatus(tr("Preparing 3D picking…"));
     const signal = this._abort.signal;
-    const onProgress = (d, t) => this._setStatus(`Preparing 3D picking\u2026 ${d} of ${t}`);
+    const onProgress = (d, t) => this._setStatus(tr("Preparing 3D picking… {d} of {t}", { d, t }));
     // (kiln's bricks hold what its atlas holds: 16-bit integers as float16 on GPUs without r16unorm, floats normalised by
     // the renderer's floatMin/floatMax, which kiln can still refine after the volume opens; see brickDecoder)
     const meta = provider.getMetadata();
@@ -89,10 +90,10 @@ export class Measure3D {
       : fromBricks();
     this._loading = build.then((vol) => {
       this.coarse = vol;
-      this.readyText = `3D picking ready (about \u00b1${+vol.accuracy.toPrecision(2)} voxels)`;
+      this.readyText = tr("3D picking ready (about ±{x} voxels)", { x: +vol.accuracy.toPrecision(2) });
       this._setStatus(this.readyText);
     }).catch((err) => {
-      if (!err.cancelled) { console.error("[measure] coarse volume:", err); this._setStatus(`3D picking is not available: ${err.message}`); }
+      if (!err.cancelled) { console.error("[measure] coarse volume:", err); this._setStatus(tr("3D picking is not available: {message}", { message: err.message })); }
     }).finally(() => { this._loading = null; });
     return this._loading;
   }
@@ -135,7 +136,7 @@ export class Measure3D {
       const hit = pickPlanes(ray, AXES.map((a) => st.paneGeom(a)), st.dims, size);
       return hit ? { point: hit.point, acc: 0 } : null;
     }
-    if (this._coarseStale()) { this.coarse = null; this._setStatus("The data range changed: preparing 3D picking again…"); }
+    if (this._coarseStale()) { this.coarse = null; this._setStatus(tr("The data range changed: preparing 3D picking again…")); }
     if (!this.coarse) { this.ensureCoarse(); return null; }
     const r = v.renderer;
     const hit = pickVolume(this.coarse, ray, size, st.dims, {
@@ -258,30 +259,30 @@ export class Measure3D {
   _place(x, y) {
     const st = this.views.state;
     if (st.measureKind === "rect" || st.measureKind === "ellipse" || st.measureKind === "polygon") {
-      this._setStatus("Slice regions are drawn in a slice pane (their outline then shows here)");
+      this._setStatus(tr("Slice regions are drawn in a slice pane (their outline then shows here)"));
       return;
     }
     const trace = {};
     const hit = this.pick(x, y, trace);
     if (!hit && trace.insideAtCamera) {
-      this._setStatus("The view starts inside material (the iso value or opacity is below the data at the camera): raise the iso value / opacity ramp, or move the camera out of the volume");
+      this._setStatus(tr("The view starts inside material (the iso value or opacity is below the data at the camera): raise the iso value / opacity ramp, or move the camera out of the volume"));
       return;
     }
     if (!hit) {
-      this._setStatus(this.coarse || st.measure3dMode === "planes" ? "Nothing there: click on the volume (or on a slice plane in Slice planes mode)" : this.status);
+      this._setStatus(this.coarse || st.measure3dMode === "planes" ? tr("Nothing there: click on the volume (or on a slice plane in Slice planes mode)") : this.status);
       return;
     }
     if (trace.onBoxFace) {
       // For diagnosis: what the coarse volume holds where the ray enters, and the settings that decide what counts as visible
       console.warn("[measure] the pick landed on the face of the volume's box, not on a structure:", JSON.parse(JSON.stringify(trace)));
-      this._setStatus(`The point is on the box face: the data there (${+trace.startValue.toPrecision(3)}) already counts as visible with the current settings. Details are in the browser console ([measure])`);
-    } else if (/^Nothing there/.test(this.status)) this._setStatus(this.readyText ?? ""); // the hint has done its job
+      this._setStatus(tr("The point is on the box face: the data there ({x}) already counts as visible with the current settings. Details are in the browser console ([measure])", { x: +trace.startValue.toPrecision(3) }));
+    } else if (this.status === tr("Nothing there: click on the volume (or on a slice plane in Slice planes mode)")) this._setStatus(this.readyText ?? ""); // the hint has done its job
     if (st.measureKind === "note") {
-      if (st.addNote(hit.point) === null) this._setStatus("At most 20 notes: delete one first");
+      if (st.addNote(hit.point) === null) this._setStatus(tr("At most 20 notes: delete one first"));
       return;
     }
     const r = st.placePoint(hit.point, hit.acc);
-    if (r.full) this._setStatus("Limit reached: delete or finish something first");
+    if (r.full) this._setStatus(tr("Limit reached: delete or finish something first"));
     if (r.done) this.views.overlay3d?.setRubber(null);
   }
 

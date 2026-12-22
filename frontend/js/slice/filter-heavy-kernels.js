@@ -5,6 +5,7 @@
 // As in filter-kernels.js, the CPU references mirror the GPU passes step by step (edges clamped, the same order of
 // operations), so the debug self-test can compare them; they work in float64 and are written for clarity.
 
+import { tr } from "../i18n.js";
 import { gaussianRef, polygonRowRanges } from "./filter-kernels.js";
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -75,12 +76,12 @@ export function heavyRegion({ view, width, height, reach, wholeBelow = WHOLE_PLA
     x0: clamp(Math.floor(view.u0), 0, width), y0: clamp(Math.floor(view.v0), 0, height),
     x1: clamp(Math.ceil(view.u0 + view.width), 0, width), y1: clamp(Math.ceil(view.v0 + view.height), 0, height),
   };
-  if (core.x1 <= core.x0 || core.y1 <= core.y0) return { ok: false, message: "The slice is not in view" };
+  if (core.x1 <= core.x0 || core.y1 <= core.y0) return { ok: false, message: tr("The slice is not in view") };
   const halo = Math.max(0, Math.min(MAX_HALO, Math.ceil(reach)));
   const region = { x0: Math.max(0, core.x0 - halo), y0: Math.max(0, core.y0 - halo), x1: Math.min(width, core.x1 + halo), y1: Math.min(height, core.y1 + halo) };
   const pixels = (region.x1 - region.x0) * (region.y1 - region.y0);
   if (pixels > maxPixels) {
-    return { ok: false, pixels, message: `Zoom in: the visible area needs ${(pixels / 1e6).toFixed(1)} Mpx, and heavy filters work on at most ${maxPixels / 1e6} Mpx at once` };
+    return { ok: false, pixels, message: tr("Zoom in: the visible area needs {size} Mpx, and heavy filters work on at most {max} Mpx at once", { size: (pixels / 1e6).toFixed(1), max: maxPixels / 1e6 }) };
   }
   return { ok: true, whole: false, core, region, pixels };
 }
@@ -106,10 +107,10 @@ export function viewRect(view, width, height) {
  * @returns {{state: "none"|"valid"|"stale", reason?: string}}
  */
 export function heavyStatus(entry, now) {
-  if (!entry) return { state: "none", reason: "Not applied" };
-  if (entry.planeKey !== now.planeKey) return { state: "stale", reason: "another slice" };
-  if (entry.prefixKey !== now.prefixKey) return { state: "stale", reason: "the settings changed" };
-  if (!rectInside(now.view, entry.core)) return { state: "stale", reason: "the view left the applied area" };
+  if (!entry) return { state: "none", reason: tr("Not applied") };
+  if (entry.planeKey !== now.planeKey) return { state: "stale", reason: tr("another slice") };
+  if (entry.prefixKey !== now.prefixKey) return { state: "stale", reason: tr("the settings changed") };
+  if (!rectInside(now.view, entry.core)) return { state: "stale", reason: tr("the view left the applied area") };
   return { state: "valid" };
 }
 
@@ -166,14 +167,14 @@ export const edgeModel = (x, { a, b, x0, sigma }) => a + b * Phi((x - x0) / sigm
  */
 export function fitEdgeSigma(profile, step) {
   const n = profile.length;
-  if (n < 8) return { ok: false, quality: 0, message: "The line is too short" };
+  if (n < 8) return { ok: false, quality: 0, message: tr("The line is too short") };
   const xs = Array.from({ length: n }, (_, i) => i * step);
   const L = xs[n - 1];
   const m = Math.max(2, Math.round(n * 0.15));
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
   const a0 = mean(Array.from(profile.slice(0, m))), a1 = mean(Array.from(profile.slice(n - m)));
   let p = { a: a0, b: a1 - a0, x0: L / 2, sigma: L / 10 };
-  if (p.b === 0) return { ok: false, quality: 0, message: "No edge along the line" };
+  if (p.b === 0) return { ok: false, quality: 0, message: tr("No edge along the line") };
   // start: where the profile crosses the middle, and the 10 - 90 % rise distance
   const frac = (v) => (v - p.a) / p.b;
   const cross = (f) => { for (let i = 1; i < n; i++) { const u = frac(profile[i - 1]), v = frac(profile[i]); if ((u - f) * (v - f) <= 0 && u !== v) return xs[i - 1] + ((f - u) / (v - u)) * step; } return null; };
@@ -211,10 +212,10 @@ export function fitEdgeSigma(profile, step) {
   const quality = tot > 0 ? 1 - err / tot : 0;
   const rmse = Math.sqrt(err / n);
   const fail = (message) => ({ ok: false, quality, sigma: p.sigma, ...p, message });
-  if (quality < 0.9) return fail("This does not look like an edge (poor fit): draw across one sharp edge");
-  if (Math.abs(p.b) < 4 * rmse) return fail("The edge is lost in the noise: choose a stronger edge");
-  if (p.x0 < 0.1 * L || p.x0 > 0.9 * L) return fail("The edge is at an end of the line: draw across its middle");
-  if (p.sigma > L / 3) return fail("The edge is too wide for this line: draw a longer line");
+  if (quality < 0.9) return fail(tr("This does not look like an edge (poor fit): draw across one sharp edge"));
+  if (Math.abs(p.b) < 4 * rmse) return fail(tr("The edge is lost in the noise: choose a stronger edge"));
+  if (p.x0 < 0.1 * L || p.x0 > 0.9 * L) return fail(tr("The edge is at an end of the line: draw across its middle"));
+  if (p.sigma > L / 3) return fail(tr("The edge is too wide for this line: draw a longer line"));
   return { ok: true, quality, ...p };
 }
 

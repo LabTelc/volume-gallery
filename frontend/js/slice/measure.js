@@ -9,10 +9,12 @@
 // coarse copy of the volume held in memory (CoarseVolume) to find where the ray first meets the rendered
 // structure (approximate: the accuracy is that of the coarse level; refine the point in a slice pane).
 
+import { tr } from "../i18n.js";
 import { clamp, dot3, nearestInPolygon, planeToPixel } from "./geometry.js";
-import { MEASURE_KIND_LABELS, decodeOne, encodeOne, liveText, measureValue, pointsOf } from "./measure-kinds.js";
+import { decodeOne, encodeOne, liveText, measureValue, pointsOf } from "./measure-kinds.js";
 
 export const MAX_MEASURES = 50;
+const CSV_KINDS = { line: "distance", angle: "angle", path: "path" }; // (a CSV is the same in every language)
 const UNIT_METRES = {
   nanometer: 1e-9, micrometer: 1e-6, millimeter: 1e-3, centimeter: 1e-2, meter: 1,
   nm: 1e-9, um: 1e-6, "\u00b5m": 1e-6, "\u03bcm": 1e-6, mm: 1e-3, cm: 1e-2, m: 1,   // (the short spellings some files carry)
@@ -95,7 +97,7 @@ export function measuresCsv(list, spacing, unit) {
     const kind = v.kind;
     let voxels = "";
     if (kind !== "angle") voxels = +pts.slice(1).reduce((sum, p, i) => sum + voxelDistance(pts[i], p), 0).toPrecision(6);
-    rows.push([m.id, `"${String(m.name ?? "").replace(/"/g, '""')}"`, MEASURE_KIND_LABELS[kind].toLowerCase(), v.value === null ? "" : +v.value.toPrecision(6), kind === "angle" ? "degrees" : unit ?? "micrometer", voxels, `"${pts.map((p) => `${p.x} ${p.y} ${p.z}`).join("; ")}"`]);
+    rows.push([m.id, `"${String(m.name ?? "").replace(/"/g, '""')}"`, CSV_KINDS[kind], v.value === null ? "" : +v.value.toPrecision(6), kind === "angle" ? "degrees" : unit ?? "micrometer", voxels, `"${pts.map((p) => `${p.x} ${p.y} ${p.z}`).join("; ")}"`]);
   }
   return rows.map((r) => r.join(",")).join("\n");
 }
@@ -397,7 +399,7 @@ export async function loadCoarseVolume(provider, { maxVoxels = 8_000_000, signal
   const seen = { bricks: jobs.length, empty: 0, types: new Set(), lengths: new Set(), rawMin: Infinity, rawMax: -Infinity }; // (for the console)
   const worker = async () => {
     while (next < jobs.length) {
-      if (signal?.aborted) throw Object.assign(new Error("Cancelled"), { cancelled: true });
+      if (signal?.aborted) throw Object.assign(new Error(tr("Cancelled")), { cancelled: true });
       const [bx, by, bz] = jobs[next++];
       const res = await provider.loadBrick(level.lod, bx, by, bz, 0, signal);
       if (res?.data) {
@@ -439,13 +441,13 @@ export async function loadCoarseVolumeFromPlanes({ baseUrl, levels, fullDims, ma
   let next = 0, done = 0, rawMin = Infinity, rawMax = -Infinity, dtype = null;
   const worker = async () => {
     while (next < Z) {
-      if (signal?.aborted) throw Object.assign(new Error("Cancelled"), { cancelled: true });
+      if (signal?.aborted) throw Object.assign(new Error(tr("Cancelled")), { cancelled: true });
       const z = next++;
       const res = await fetchFn(`${baseUrl}xy/${z}?level=${level.lod}`, { signal });
       if (!res.ok) throw new Error(`plane ${z} of level ${level.lod}: HTTP ${res.status}`);
       dtype = res.headers.get("X-Plane-Dtype");
       const kind = PLANE_KINDS[dtype];
-      if (!kind) throw new Error(`planes of ${dtype} data are not supported here`);
+      if (!kind) throw new Error(tr("planes of {dtype} data are not supported here", { dtype }));
       const w = Number(res.headers.get("X-Plane-Width")), h = Number(res.headers.get("X-Plane-Height"));
       if (w !== X || h !== Y) throw new Error(`plane ${z} is ${w}x${h}, expected ${X}x${Y}`);
       const src = new kind[0](await res.arrayBuffer());

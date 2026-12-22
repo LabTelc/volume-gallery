@@ -5,6 +5,7 @@
 //
 // What the person set is kept on the SliceViews object (`segmentForm`), so the panel opened again shows the same; the preview
 // lives in SliceState (`segment`) and is switched off when the panel closes.
+import { tm, tr } from "../i18n.js";
 import { api, escapeHtml } from "../api.js";
 import { formatDuration, regionFromInputs } from "./filter-dataset.js";
 import {
@@ -30,7 +31,7 @@ const hexToRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)
  */
 export function mountSegmentMesh(host, views, { dataset, getHistogram, preview3d = null }) {
   const st = views.state;
-  host.innerHTML = `<div class="filter-dataset segment-tool" data-role="seg-body"><div class="filter-note">Asking the server\u2026</div></div>`;
+  host.innerHTML = `<div class="filter-dataset segment-tool" data-role="seg-body"><div class="filter-note">${tr("Asking the server…")}</div></div>`;
   const body = host.querySelector('[data-role="seg-body"]');
 
   // what the person set, kept across rebuilds of the panel
@@ -45,7 +46,7 @@ export function mountSegmentMesh(host, views, { dataset, getHistogram, preview3d
     form.regionId = q.regionId;
     if (q.lo != null) { form.lo = q.lo; form.hi = q.hi; }
   }
-  // the named regions (Tools > Measure & regions) the surface may be kept inside: those the Regions panel has, else asked for
+  // the named regions (Tools &gt; Measure & regions) the surface may be kept inside: those the Regions panel has, else asked for
   let regions = views.regionsData?.loaded ? views.regionsData.list : null;
 
   let options = null;
@@ -102,15 +103,15 @@ export function mountSegmentMesh(host, views, { dataset, getHistogram, preview3d
   function histogramShare() {
     const [, b] = range();
     const f = fractionInRange(getHistogram(), form.lo, upperOrNull(form.hi, b));
-    return f === null ? "" : `About ${(f * 100).toFixed(f < 0.1 ? 1 : 0)} % of the voxels are in this range (histogram).`;
+    return f === null ? "" : tr("About {toFixed} % of the voxels are in this range (histogram).", { toFixed: (f * 100).toFixed(f < 0.1 ? 1 : 0) });
   }
 
   function estimateLine() {
     if (!options?.can_process) return "";
-    if (estimate === null) return "Working out what the mesh would be\u2026";
+    if (estimate === null) return tr("Working out what the mesh would be…");
     if (estimate.error) return `<span class="filter-unavailable">${escapeHtml(estimate.error)}</span>`;
     const text = escapeHtml(estimateSentence(estimate, options.unit, formatDuration));
-    return estimate.allowed ? text : `${text} <span class="filter-unavailable">${escapeHtml(estimate.reason || "")}</span>`;
+    return estimate.allowed ? text : `${text} <span class="filter-unavailable">${escapeHtml(tm(estimate.reason) || "")}</span>`;
   }
 
   function draw() {
@@ -124,90 +125,89 @@ export function mountSegmentMesh(host, views, { dataset, getHistogram, preview3d
     const can = options.can_process;
     const noUpper = upperOrNull(form.hi, b) === null;
     body.innerHTML = `
-      <div class="filter-note">The voxels whose values are in the range become the inside of a mesh: its surface runs where the
-        data crosses the thresholds (the line in the slices). The tint shows what is inside.</div>
-      <label class="ctl-toggle-row" title="Tint the voxels in the range in the slice views">
-        <span class="ctl-row-label ctl-toggle-label">Show in slices</span>
+      <div class="filter-note">${tr("The voxels whose values are in the range become the inside of a mesh: its surface runs where the data crosses the thresholds (the line in the slices). The tint shows what is inside.")}</div>
+      <label class="ctl-toggle-row" title="${tr("Tint the voxels in the range in the slice views")}">
+        <span class="ctl-row-label ctl-toggle-label">${tr("Show in slices")}</span>
         <input type="checkbox" class="ctl-toggle-input" data-role="seg-preview" ${form.preview ? "checked" : ""}>
         <span class="ctl-toggle-track"></span>
       </label>
-      ${slider("lo", "From", form.lo, "Lower threshold, in the units of the data")}
-      ${slider("hi", "To", form.hi, "Upper threshold; at the top of the range there is none")}
+      ${slider("lo", tr("From"), form.lo, tr("Lower threshold, in the units of the data"))}
+      ${slider("hi", tr("To"), form.hi, tr("Upper threshold; at the top of the range there is none"))}
       <div class="filter-row" style="gap:6px;flex-wrap:wrap">
-        <button type="button" class="ctl-mini-btn" data-role="seg-otsu" title="Otsu's threshold of the histogram: the value that best splits it in two">Auto (Otsu)</button>
-        <button type="button" class="ctl-mini-btn" data-role="seg-open" title="No upper threshold: everything above the lower one" ${noUpper ? "disabled" : ""}>No upper limit</button>
-        ${preview3d ? `<button type="button" class="ctl-mini-btn" data-role="seg-3d" title="Show the 3D view as the isosurface at the lower threshold (the 3D view's ISO mode)">Show in 3D</button>` : ""}
-        <input type="color" data-role="seg-color" value="${escapeHtml(form.color)}" title="Colour of the tint" aria-label="Colour of the tint" style="width:2.2em;height:1.6em;padding:0;border:none;background:none">
+        <button type="button" class="ctl-mini-btn" data-role="seg-otsu" title="${tr("Otsu's threshold of the histogram: the value that best splits it in two")}">${tr("Auto (Otsu)")}</button>
+        <button type="button" class="ctl-mini-btn" data-role="seg-open" title="${tr("No upper threshold: everything above the lower one")}" ${noUpper ? "disabled" : ""}>${tr("No upper limit")}</button>
+        ${preview3d ? `<button type="button" class="ctl-mini-btn" data-role="seg-3d" title="${tr("Show the 3D view as the isosurface at the lower threshold (the 3D view's ISO mode)")}">${tr("Show in 3D")}</button>` : ""}
+        <input type="color" data-role="seg-color" value="${escapeHtml(form.color)}" title="${tr("Colour of the tint")}" aria-label="${tr("Colour of the tint")}" style="width:2.2em;height:1.6em;padding:0;border:none;background:none">
       </div>
       <div class="filter-note" data-role="seg-share">${escapeHtml(histogramShare())}</div>
       ${can ? `
-      <div class="ctl-eyebrow ctl-subhead">Mesh</div>
-      <label class="ctl-select-row"><span class="ctl-row-label ctl-select-label">Level</span>
-        <select class="ctl-select-input" data-role="seg-level" aria-label="Level of the volume the mesh is made from">
+      <div class="ctl-eyebrow ctl-subhead">${tr("Mesh")}</div>
+      <label class="ctl-select-row"><span class="ctl-row-label ctl-select-label">${tr("Level")}</span>
+        <select class="ctl-select-input" data-role="seg-level" aria-label="${tr("Level of the volume the mesh is made from")}">
           ${options.levels.map((l) => `<option value="${l.level}" ${l.level === level ? "selected" : ""}>${escapeHtml(meshLevelText(l, options.unit))}</option>`).join("")}
         </select></label>
-      <label class="ctl-select-row" title="Gaussian smoothing of the data before the threshold, in voxels of the level (0 = none): noise makes a rough surface and many small pieces. The tint does not show it.">
-        <span class="ctl-row-label ctl-select-label">Smooth data</span>
+      <label class="ctl-select-row" title="${tr("Gaussian smoothing of the data before the threshold, in voxels of the level (0 = none): noise makes a rough surface and many small pieces. The tint does not show it.")}">
+        <span class="ctl-row-label ctl-select-label">${tr("Smooth data")}</span>
         <input type="number" class="ctl-select-input" data-role="seg-sigma" min="0" max="4" step="0.25" value="${form.sigma}"></label>
-      <label class="ctl-select-row" title="Pieces of the surface with fewer triangles are dropped (specks of noise)">
-        <span class="ctl-row-label ctl-select-label">Min piece</span>
+      <label class="ctl-select-row" title="${tr("Pieces of the surface with fewer triangles are dropped (specks of noise)")}">
+        <span class="ctl-row-label ctl-select-label">${tr("Min piece")}</span>
         <input type="number" class="ctl-select-input" data-role="seg-min" min="0" step="10" value="${form.minFaces}"></label>
-      <label class="ctl-select-row" title="Keep only this many of the largest pieces (0 = all)">
-        <span class="ctl-row-label ctl-select-label">Largest</span>
+      <label class="ctl-select-row" title="${tr("Keep only this many of the largest pieces (0 = all)")}">
+        <span class="ctl-row-label ctl-select-label">${tr("Largest")}</span>
         <input type="number" class="ctl-select-input" data-role="seg-keep" min="0" step="1" value="${form.keep}"></label>
-      <label class="ctl-select-row" title="Taubin smoothing of the surface (steps; 0 = none). It removes the staircase of the voxels without shrinking the mesh.">
-        <span class="ctl-row-label ctl-select-label">Smooth mesh</span>
+      <label class="ctl-select-row" title="${tr("Taubin smoothing of the surface (steps; 0 = none). It removes the staircase of the voxels without shrinking the mesh.")}">
+        <span class="ctl-row-label ctl-select-label">${tr("Smooth mesh")}</span>
         <input type="number" class="ctl-select-input" data-role="seg-smooth" min="0" max="100" step="1" value="${form.smooth}"></label>
-      <label class="ctl-select-row" title="Simplify the mesh to at most this many triangles (0 = keep all)">
-        <span class="ctl-row-label ctl-select-label">Triangles</span>
+      <label class="ctl-select-row" title="${tr("Simplify the mesh to at most this many triangles (0 = keep all)")}">
+        <span class="ctl-row-label ctl-select-label">${tr("Triangles")}</span>
         <input type="number" class="ctl-select-input" data-role="seg-target" min="0" max="${options.max_target_faces}" step="100000" value="${form.targetFaces}"></label>
-      <label class="ctl-toggle-row" title="Close the surface where the object is cut by the edge of the volume (or of the part chosen below), so that the mesh is watertight">
-        <span class="ctl-row-label ctl-toggle-label">Closed at the edges</span>
+      <label class="ctl-toggle-row" title="${tr("Close the surface where the object is cut by the edge of the volume (or of the part chosen below), so that the mesh is watertight")}">
+        <span class="ctl-row-label ctl-toggle-label">${tr("Closed at the edges")}</span>
         <input type="checkbox" class="ctl-toggle-input" data-role="seg-close" ${form.close ? "checked" : ""}>
         <span class="ctl-toggle-track"></span>
       </label>
       ${regionSelect()}
       <details data-role="seg-region" ${form.regionOpen ? "open" : ""}>
-        <summary>Only part of the volume</summary>
-        <div class="filter-note">In voxels of the chosen level. Empty = all.</div>
-        ${[["z", "Slices"], ["y", "Rows"], ["x", "Columns"]].map(([a, label]) => `
+        <summary>${tr("Only part of the volume")}</summary>
+        <div class="filter-note">${tr("In voxels of the chosen level. Empty = all.")}</div>
+        ${[["z", tr("Slices")], ["y", tr("Rows")], ["x", tr("Columns")]].map(([a, label]) => `
         <label class="ctl-select-row"><span class="ctl-row-label ctl-select-label">${label}</span>
-          <input type="number" min="0" step="1" class="ctl-select-input" data-role="seg-${a}0" value="${escapeHtml(form.region[`${a}0`] ?? "")}" placeholder="from" aria-label="${label} from">
-          <input type="number" min="0" step="1" class="ctl-select-input" data-role="seg-${a}1" value="${escapeHtml(form.region[`${a}1`] ?? "")}" placeholder="to" aria-label="${label} to"></label>`).join("")}
+          <input type="number" min="0" step="1" class="ctl-select-input" data-role="seg-${a}0" value="${escapeHtml(form.region[`${a}0`] ?? "")}" placeholder="${tr("from")}" aria-label="${tr("{label} from", { label })}">
+          <input type="number" min="0" step="1" class="ctl-select-input" data-role="seg-${a}1" value="${escapeHtml(form.region[`${a}1`] ?? "")}" placeholder="${tr("to")}" aria-label="${tr("{label} to", { label })}"></label>`).join("")}
       </details>
-      <label class="ctl-select-row"><span class="ctl-row-label ctl-select-label">Name</span>
+      <label class="ctl-select-row"><span class="ctl-row-label ctl-select-label">${tr("Name")}</span>
         <input type="text" class="ctl-select-input" data-role="seg-name" maxlength="120" value="${escapeHtml(form.title)}"
-          placeholder="${escapeHtml(defaultMeshName(dataset.title, form.lo, upperOrNull(form.hi, b)))}" aria-label="Name of the new mesh"></label>
+          placeholder="${escapeHtml(defaultMeshName(dataset.title, form.lo, upperOrNull(form.hi, b)))}" aria-label="${tr("Name of the new mesh")}"></label>
       <div class="filter-note" data-role="seg-estimate">${estimateLine()}</div>
       <div class="filter-row">
-        <button type="button" class="ctl-mini-btn" data-role="seg-create" ${busy || running || estimate?.allowed === false ? "disabled" : ""}>Create mesh</button>
+        <button type="button" class="ctl-mini-btn" data-role="seg-create" ${busy || running || estimate?.allowed === false ? "disabled" : ""}>${tr("Create mesh")}</button>
         <span class="filter-cost" role="status" aria-live="polite">${escapeHtml(message || progressText(task))}</span>
       </div>
       ${task ? `<div class="filter-note">${task.status === "ready"
-        ? `<a href="/viewers/mesh.html?id=${task.params?.mesh_id}">Open the new mesh</a>`
-        : `<a href="/processing.html#task-${task.id}">Follow it on the Processing page</a>`}</div>` : ""}`
-      : `<div class="filter-note filter-unavailable">You may not create meshes in this project. Ask an editor to allow it for you.</div>`}`;
+        ? `<a href="/viewers/mesh.html?id=${task.params?.mesh_id}">${tr("Open the new mesh")}</a>`
+        : `<a href="/processing.html#task-${task.id}">${tr("Follow it on the Processing page")}</a>`}</div>` : ""}`
+      : `<div class="filter-note filter-unavailable">${tr("You may not create meshes in this project. Ask an editor to allow it for you.")}</div>`}`;
   }
 
-  /** "Inside region": the surface of the voxels inside one of the named regions only (Tools > Measure & regions). */
+  /** "Inside region": the surface of the voxels inside one of the named regions only (Tools &gt; Measure & regions). */
   function regionSelect() {
     const list = regions ?? [];
     if (!list.length && form.regionId == null) return "";
     if (form.regionId != null && !list.some((r) => r.id === form.regionId)) form.regionId = null;
-    return `<label class="ctl-select-row" title="Only the voxels inside this region (Tools > Measure & regions): the surface is closed where the region cuts the object">
-        <span class="ctl-row-label ctl-select-label">Inside region</span>
+    return `<label class="ctl-select-row" title="${tr("Only the voxels inside this region (Tools &gt; Measure & regions): the surface is closed where the region cuts the object")}">
+        <span class="ctl-row-label ctl-select-label">${tr("Inside region")}</span>
         <select class="ctl-select-input" data-role="seg-within">
-          <option value="">The whole volume</option>
+          <option value="">${tr("The whole volume")}</option>
           ${list.map((r) => `<option value="${r.id}" ${r.id === form.regionId ? "selected" : ""}>${escapeHtml(r.name)}</option>`).join("")}
         </select></label>`;
   }
 
   function progressText(t) {
     if (!t) return "";
-    if (t.status === "queued") return "Waiting\u2026";
-    if (t.status === "running") return t.progress_total ? `Working\u2026 ${Math.round((100 * t.progress_done) / t.progress_total)} %` : "Working\u2026";
-    if (t.status === "ready") return "Done.";
-    if (t.status === "failed") return (t.status_log || []).slice(-1)[0]?.replace(/^\S+\s+\S+\s+/, "") ?? "Failed";
+    if (t.status === "queued") return tr("Waiting…");
+    if (t.status === "running") return t.progress_total ? tr("Working… {x} %", { x: Math.round((100 * t.progress_done) / t.progress_total) }) : tr("Working…");
+    if (t.status === "ready") return tr("Done.");
+    if (t.status === "failed") return (t.status_log || []).slice(-1)[0]?.replace(/^\S+\s+\S+\s+/, "") ?? tr("Failed");
     return t.status;
   }
 
@@ -287,7 +287,7 @@ export function mountSegmentMesh(host, views, { dataset, getHistogram, preview3d
         estimate = answer;
       } catch (err) {
         if (seq !== estimateSeq || destroyed) return;
-        estimate = { error: err.message || "The server could not estimate it." };
+        estimate = { error: err.message || tr("The server could not estimate it.") };
       }
       const el = body.querySelector('[data-role="seg-estimate"]');
       if (el) el.innerHTML = estimateLine();
@@ -299,18 +299,18 @@ export function mountSegmentMesh(host, views, { dataset, getHistogram, preview3d
   async function create() {
     readForm();
     if (estimate?.seconds > CONFIRM_OVER_SECONDS
-        && !window.confirm(`This will take about ${formatDuration(estimate.seconds)} on the server. Continue?`)) return;
+        && !window.confirm(tr("This will take about {formatDuration} on the server. Continue?", { formatDuration: formatDuration(estimate.seconds) }))) return;
     if (estimate && options.max_faces && estimate.faces > 0.8 * options.max_faces
-        && !window.confirm(`The surface may have about ${shortCount(estimate.faces)} triangles, near the server's limit of ${shortCount(options.max_faces)}. Continue?`)) return;
+        && !window.confirm(tr("The surface may have about {shortCount} triangles, near the server's limit of {shortCount2}. Continue?", { shortCount: shortCount(estimate.faces), shortCount2: shortCount(options.max_faces) }))) return;
     busy = true;
-    message = "Asking the server\u2026";
+    message = tr("Asking the server…");
     draw();
     try {
       task = views.segmentTask = await api.createVolumeMesh(dataset.volumeId, request());
       message = "";
       poll();
     } catch (err) {
-      message = err.message || "The server refused.";
+      message = err.message || tr("The server refused.");
     }
     busy = false;
     draw();
@@ -344,7 +344,7 @@ export function mountSegmentMesh(host, views, { dataset, getHistogram, preview3d
     const role = e.target.closest("[data-role]")?.dataset.role;
     if (role === "seg-otsu") {
       const t = otsuThreshold(getHistogram());
-      if (t === null) { message = "The histogram cannot be split."; draw(); return; }
+      if (t === null) { message = tr("The histogram cannot be split."); draw(); return; }
       setThreshold("lo", integer() ? Math.round(t) : t);
       setThreshold("hi", range()[1]);
     } else if (role === "seg-open") {
@@ -362,7 +362,7 @@ export function mountSegmentMesh(host, views, { dataset, getHistogram, preview3d
       [options] = await Promise.all([api.volumeMeshOptions(dataset.volumeId),
         regions ? null : api.listRegions(dataset.volumeId).then((l) => { regions = l; }).catch(() => { regions = []; })]);
     } catch (err) {
-      loadError = err.message || "Could not ask the server.";
+      loadError = err.message || tr("Could not ask the server.");
     }
     if (destroyed) return;
     draw();

@@ -8,6 +8,8 @@
 // fields, a bookmark, a link, a slice sweep) are not pane input and are not checked here.
 
 /** Every kind of pane input the lock decides about. */
+import { tr } from "../i18n.js";
+
 export const INPUT_ACTIONS = Object.freeze([
   "wheel-step",   // the wheel without Ctrl: the next / previous slice
   "key-step",     // ArrowUp / ArrowDown / PageUp / PageDown: the next / previous slice
@@ -26,7 +28,7 @@ export const INPUT_ACTIONS = Object.freeze([
 const ALLOWED_WHEN_LOCKED = new Set(["zoom", "pan", "reset-view"]);
 
 /** Shown in the pane for a moment when input was refused. */
-export const LOCK_MESSAGE = "Locked: click the padlock to change slice";
+export const LOCK_MESSAGE = tr("Locked: click the padlock to change slice");
 export const LOCK_MESSAGE_MS = 1500;
 
 /**

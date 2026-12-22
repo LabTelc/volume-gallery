@@ -12,6 +12,7 @@
 // gives the one this pane shows, when it is here. A selected shape also has a handle to turn it about the pane's normal
 // (above it); a turned shape has no face handles (its size is set in the panel).
 
+import { tr } from "../i18n.js";
 import { labelSvg } from "./measure.js";
 import { planeToPixel } from "./geometry.js";
 import { PLANE_KEYS } from "./roi.js";
@@ -113,7 +114,7 @@ export function paneRegionSvg({ geom, regions, selected = null, editing = false,
       if (top) parts.push(labelSvg(top.x, top.y - 8, label, r.color));
       else if (sel) {
         const c = at(fp.cu, fp.cv - fp.hv);
-        parts.push(labelSvg(c.x, c.y - 8, `${r.name} (${!r.spec.bbox ? "not grown yet" : inBox ? "\u2026" : "not on this slice"})`, r.color));
+        parts.push(labelSvg(c.x, c.y - 8, `${r.name} (${!r.spec.bbox ? tr("not grown yet") : inBox ? "\u2026" : tr("not on this slice")})`, r.color));
       }
       if (editing && top) {
         const c = at(fp.cu, fp.cv);
@@ -134,7 +135,7 @@ export function paneRegionSvg({ geom, regions, selected = null, editing = false,
       if (top) parts.push(labelSvg(top.x, top.y - 8, label, r.color));
       else if (sel && axis === r.spec.plane) {
         const fp = footprint(b, axis), c = at(fp.cu, fp.cv - fp.hv);
-        parts.push(labelSvg(c.x, c.y - 8, `${r.name} (not on this slice)`, r.color));
+        parts.push(labelSvg(c.x, c.y - 8, tr("{name} (not on this slice)", { name: r.name }), r.color));
       }
       if (editing && onPlane) {
         const fp = footprint(b, axis), c = at(fp.cu, fp.cv);
@@ -160,7 +161,7 @@ export function paneRegionSvg({ geom, regions, selected = null, editing = false,
         if (!all.length) all.push(...box);
       }
       const top = { x: all.reduce((a, q) => a + q.x, 0) / all.length, y: Math.min(...all.map((q) => q.y)) };
-      parts.push(labelSvg(top.x, top.y - 8, secs.length ? label : `${r.name} (not on this slice)`, r.color));
+      parts.push(labelSvg(top.x, top.y - 8, secs.length ? label : tr("{name} (not on this slice)", { name: r.name }), r.color));
       if (!editing) continue;
       const c = at(fp.cu, fp.cv);
       handles.push({ kind: "region", id: r.id, what: "center", x: c.x, y: c.y });
@@ -198,7 +199,7 @@ export function paneRegionSvg({ geom, regions, selected = null, editing = false,
       ring(box, r.color, { dashed: true, fill: 0, dim: true });
       if (!top) top = { x: box.reduce((s, q) => s + q.x, 0) / 4, y: Math.min(...box.map((q) => q.y)) };
     }
-    parts.push(labelSvg(top.x, top.y - 8, sec ? label : `${r.name} (not on this slice)`, r.color));
+    parts.push(labelSvg(top.x, top.y - 8, sec ? label : tr("{name} (not on this slice)", { name: r.name }), r.color));
     if (!editing) continue;
     const c = at(fp.cu, fp.cv);
     handles.push({ kind: "region", id: r.id, what: "center", x: c.x, y: c.y });

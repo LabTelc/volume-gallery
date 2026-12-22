@@ -19,6 +19,8 @@
 // play if renewing fails. Nothing is rebuilt: the view keeps running, which is what a screen that plays
 // for hours needs.
 
+import { tr } from "./i18n.js";
+
 const DATASET_PATH = "/dataset/";
 
 let watchedVolume = null;
@@ -87,11 +89,11 @@ function showReloadDialog() {
   backdrop.id = "data-access-dialog";
   backdrop.innerHTML = `
     <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="data-access-title" aria-describedby="data-access-text" tabindex="-1">
-      <h2 id="data-access-title">Session expired</h2>
-      <p id="data-access-text">Access to this volume\u2019s data has expired, so no more of it can be loaded and parts of the view may stay empty. Reload the page to get fresh access.</p>
+      <h2 id="data-access-title">${tr("Session expired")}</h2>
+      <p id="data-access-text">${tr("Access to this volume’s data has expired, so no more of it can be loaded and parts of the view may stay empty. Reload the page to get fresh access.")}</p>
       <div class="modal-actions">
-        <button type="button" id="data-access-later">Not now</button>
-        <button type="button" class="primary" id="data-access-reload">Reload page</button>
+        <button type="button" id="data-access-later">${tr("Not now")}</button>
+        <button type="button" class="primary" id="data-access-reload">${tr("Reload page")}</button>
       </div>
     </div>`;
   host.appendChild(backdrop);

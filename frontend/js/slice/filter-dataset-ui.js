@@ -1,6 +1,7 @@
 // The "New dataset" section at the bottom of the Filter layout's panel: choose a level and a name, and the server applies
 // the chain to every slice of the volume and saves the result as a new dataset in the same project. The pure parts
 // (the default name, the request, the texts) are in filter-dataset.js.
+import { tm, tr } from "../i18n.js";
 import { api, escapeHtml, formatBytes } from "../api.js";
 import { serializeChain } from "./filter-chain.js";
 import {
@@ -19,9 +20,8 @@ const CONFIRM_OVER_SECONDS = 15 * 60;
 export function mountDatasetSection(host, ctl) {
   const info = ctl.views?.dataset ?? null; // { volumeId, title, role }
   host.innerHTML = `
-    <div class="ctl-eyebrow ctl-subhead">New dataset</div>
-    <div class="filter-note">Applies this chain to every slice of the volume on the server (the XY planes, along Z) and saves the result as a
-      new dataset in this project. Strengths follow the window as it is now.</div>
+    <div class="ctl-eyebrow ctl-subhead">${tr("New dataset")}</div>
+    <div class="filter-note">${tr("Applies this chain to every slice of the volume on the server (the XY planes, along Z) and saves the result as a new dataset in this project. Strengths follow the window as it is now.")}</div>
     <div data-role="body" class="filter-dataset"></div>`;
   const body = host.querySelector('[data-role="body"]');
   let options = null;
@@ -36,11 +36,11 @@ export function mountDatasetSection(host, ctl) {
   let estimateSeq = 0;
 
   async function load() {
-    if (!info) { loadError = "Not available here."; return draw(); }
+    if (!info) { loadError = tr("Not available here."); return draw(); }
     try {
       options = await api.filterVolumeOptions(info.volumeId);
     } catch (err) {
-      loadError = err.message || "Could not ask the server.";
+      loadError = err.message || tr("Could not ask the server.");
     }
     draw();
   }
@@ -60,12 +60,12 @@ export function mountDatasetSection(host, ctl) {
     const share = regionShare(currentRegion(), chosen.dimensions);
     const size = escapeHtml(formatBytes(estimate?.estimated_bytes ?? chosen.estimated_bytes * share));
     if (!chosen.allowed) return "";
-    if (estimate === null) return `About ${size} on the server\u2019s disk. Working out how long it takes\u2026`;
-    if (estimate.error) return `About ${size} on the server\u2019s disk.`;
-    const how = `${escapeHtml(formatDuration(estimate.seconds))} on this server`;
+    if (estimate === null) return tr("About {size} on the server’s disk. Working out how long it takes…", { size });
+    if (estimate.error) return tr("About {size} on the server’s disk.", { size });
+    const how = tr("{formatDuration} on this server", { formatDuration: escapeHtml(formatDuration(estimate.seconds)) });
     return estimate.allowed
-      ? `About ${size} on the server\u2019s disk, and about ${how}.`
-      : `<span class="filter-unavailable">${escapeHtml(estimate.reason || "This would take too long.")}</span>`;
+      ? tr("About {size} on the server’s disk, and about {how}.", { size, how })
+      : `<span class="filter-unavailable">${escapeHtml(tm(estimate.reason) || tr("This would take too long."))}</span>`;
   }
 
   /** Asks the server how long this copy would take, a moment after the last change (it filters one sample slice). */
@@ -88,7 +88,7 @@ export function mountDatasetSection(host, ctl) {
         estimate = answer;
       } catch (err) {
         if (seq !== estimateSeq || destroyed) return;
-        estimate = { error: err.message || "failed" };
+        estimate = { error: err.message || tr("failed") };
       }
       const chosen = options.levels.find((l) => l.level === level) ?? options.levels[0];
       const el = body.querySelector('[data-role="ds-estimate"]');
@@ -105,9 +105,9 @@ export function mountDatasetSection(host, ctl) {
     const keepRegion = readRegionValues();
     const keepRegionOpen = body.querySelector('[data-role="ds-region"]')?.open ?? false;
     if (loadError) { body.innerHTML = `<div class="filter-note filter-unavailable">${escapeHtml(loadError)}</div>`; return; }
-    if (!options) { body.innerHTML = `<div class="filter-note">Asking the server\u2026</div>`; return; }
+    if (!options) { body.innerHTML = `<div class="filter-note">${tr("Asking the server…")}</div>`; return; }
     if (!options.can_process) {
-      body.innerHTML = `<div class="filter-note filter-unavailable">You may not create datasets in this project. Ask an editor to allow it for you.</div>`;
+      body.innerHTML = `<div class="filter-note filter-unavailable">${tr("You may not create datasets in this project. Ask an editor to allow it for you.")}</div>`;
       return;
     }
     const level = keepLevel !== undefined && options.levels.some((l) => String(l.level) === keepLevel) ? Number(keepLevel) : pickLevel(options);
@@ -118,49 +118,48 @@ export function mountDatasetSection(host, ctl) {
     const stopped = task && (task.status === "queued" || task.status === "running");
     body.innerHTML = `
       <label class="ctl-select-row">
-        <span class="ctl-row-label ctl-select-label">Level</span>
-        <select class="ctl-select-input" data-role="ds-level" aria-label="Level of the volume to filter">
+        <span class="ctl-row-label ctl-select-label">${tr("Level")}</span>
+        <select class="ctl-select-input" data-role="ds-level" aria-label="${tr("Level of the volume to filter")}">
           ${options.levels.map((l) => `<option value="${l.level}" ${l.level === level ? "selected" : ""} ${l.allowed ? "" : "disabled"}>${escapeHtml(levelOptionText(l))}</option>`).join("")}
         </select>
       </label>
       <label class="ctl-select-row">
-        <span class="ctl-row-label ctl-select-label">Name</span>
-        <input type="text" class="ctl-select-input" data-role="ds-name" maxlength="120" value="${escapeHtml(keepName)}" placeholder="${escapeHtml(placeholder)}" aria-label="Name of the new dataset">
+        <span class="ctl-row-label ctl-select-label">${tr("Name")}</span>
+        <input type="text" class="ctl-select-input" data-role="ds-name" maxlength="120" value="${escapeHtml(keepName)}" placeholder="${escapeHtml(placeholder)}" aria-label="${tr("Name of the new dataset")}">
       </label>
       <details data-role="ds-region" ${keepRegionOpen ? "open" : ""}>
-        <summary>Only part of the volume</summary>
-        <div class="filter-note">In voxels of the chosen level${chosen ? ` (${chosen.dimensions.join(" \u00d7 ")})` : ""}. Empty = all. Slices are filtered whole, so
-          the result is what the full volume would give there; only the slices and the area you give are kept.</div>
-        ${[["z", "Slices"], ["y", "Rows"], ["x", "Columns"]].map(([a, label]) => `
+        <summary>${tr("Only part of the volume")}</summary>
+        <div class="filter-note">${tr("In voxels of the chosen level{x}. Empty = all. Slices are filtered whole, so the result is what the full volume would give there; only the slices and the area you give are kept.", { x: chosen ? ` (${chosen.dimensions.join(" \u00d7 ")})` : "" })}</div>
+        ${[["z", tr("Slices")], ["y", tr("Rows")], ["x", tr("Columns")]].map(([a, label]) => `
         <label class="ctl-select-row"><span class="ctl-row-label ctl-select-label">${label}</span>
-          <input type="number" min="0" step="1" class="ctl-select-input" data-role="ds-${a}0" value="${escapeHtml(keepRegion[`${a}0`] ?? "")}" placeholder="from" aria-label="${label} from">
-          <input type="number" min="0" step="1" class="ctl-select-input" data-role="ds-${a}1" value="${escapeHtml(keepRegion[`${a}1`] ?? "")}" placeholder="to" aria-label="${label} to"></label>`).join("")}
+          <input type="number" min="0" step="1" class="ctl-select-input" data-role="ds-${a}0" value="${escapeHtml(keepRegion[`${a}0`] ?? "")}" placeholder="${tr("from")}" aria-label="${tr("{label} from", { label })}">
+          <input type="number" min="0" step="1" class="ctl-select-input" data-role="ds-${a}1" value="${escapeHtml(keepRegion[`${a}1`] ?? "")}" placeholder="${tr("to")}" aria-label="${tr("{label} to", { label })}"></label>`).join("")}
       </details>
-      ${chosen && !chosen.allowed && chosen.reason ? `<div class="filter-note filter-unavailable">${escapeHtml(chosen.reason)}</div>` : ""}
+      ${chosen && !chosen.allowed && chosen.reason ? `<div class="filter-note filter-unavailable">${escapeHtml(tm(chosen.reason))}</div>` : ""}
       ${chosen ? `<div class="filter-note" data-role="ds-estimate">${estimateText(chosen)}${budget ? ` ${escapeHtml(budget)}` : ""}</div>` : ""}
       <div class="filter-row">
         <button type="button" class="ctl-mini-btn" data-role="ds-create" ${busy || stopped || !work || !chosen || !chosen.allowed ? "disabled" : ""}
-          title="${work ? "Make the dataset" : "Add a filter first"}">Create dataset</button>
+          title="${work ? tr("Make the dataset") : tr("Add a filter first")}">${tr("Create dataset")}</button>
         <span class="filter-cost" data-role="ds-status" role="status" aria-live="polite">${escapeHtml(message || (task ? progressText(task) : ""))}</span>
       </div>
       ${task ? `<div class="filter-note">${task.status === "ready"
-        ? `<a href="/viewers/volume.html?id=${task.volume_id}">Open the new dataset</a>`
-        : `<a href="/processing.html#task-${task.id}">Follow it on the Processing page</a>`}</div>` : ""}`;
+        ? `<a href="/viewers/volume.html?id=${task.volume_id}">${tr("Open the new dataset")}</a>`
+        : `<a href="/processing.html#task-${task.id}">${tr("Follow it on the Processing page")}</a>`}</div>` : ""}`;
   }
 
   async function create() {
     const level = Number(levelSelect().value);
     if (estimate && estimate.allowed !== false && estimate.seconds > CONFIRM_OVER_SECONDS
-        && !window.confirm(`This will take about ${formatDuration(estimate.seconds)} on the server. Continue?`)) return;
+        && !window.confirm(tr("This will take about {formatDuration} on the server. Continue?", { formatDuration: formatDuration(estimate.seconds) }))) return;
     busy = true;
-    message = "Asking the server\u2026";
+    message = tr("Asking the server…");
     draw();
     try {
       task = await api.createFilterVolume(info.volumeId, requestBody(ctl.chain, level, nameInput().value, ctl.state.window, currentRegion()));
       message = "";
       poll();
     } catch (err) {
-      message = err.message || "The server refused.";
+      message = err.message || tr("The server refused.");
       task = null;
     }
     busy = false;
@@ -174,7 +173,7 @@ export function mountDatasetSection(host, ctl) {
     timer = setTimeout(async () => {
       try {
         task = await api.getTask(task.id);
-        if (task.status === "failed") message = (task.status_log || []).slice(-1)[0]?.replace(/^\S+\s+/, "") ?? "Failed";
+        if (task.status === "failed") message = (task.status_log || []).slice(-1)[0]?.replace(/^\S+\s+/, "") ?? tr("Failed");
         else message = "";
         if (task.status === "ready" || task.status === "failed") options = await api.filterVolumeOptions(info.volumeId).catch(() => options);
         draw();

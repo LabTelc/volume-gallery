@@ -2,6 +2,7 @@
 // is fetched or allocated until a slice layout is chosen), the layout switcher, URL
 // parameters, and the 3D overlay's link to the current kiln viewer.
 
+import { tm, tr } from "../i18n.js";
 import { SliceViews } from "./slice-views.js";
 import { mountSliceControls, mountSlicePlaceholder } from "./slice-controls.js";
 import { mountMeasurePanel } from "./measure-panel.js";
@@ -81,7 +82,7 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
     } catch (err) {
       console.error("[slice] cannot start the slice views:", err);
       highlight(views?.state.layout ?? "3d");
-      onError?.(`Slice views unavailable: ${err.message}`);
+      onError?.(tr("Slice views unavailable: {message}", { message: tm(err.message) }));
     } finally {
       delete seg.dataset.busy;
     }
@@ -94,7 +95,7 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
       v.state.setOption("show3dCursor", true);
     } catch (err) {
       console.error("[slice] cannot start the slice views:", err);
-      onError?.(`Slice views unavailable: ${err.message}`);
+      onError?.(tr("Slice views unavailable: {message}", { message: tm(err.message) }));
     }
   }
 
@@ -105,7 +106,7 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
       v.state.setMeasuring(true);
     } catch (err) {
       console.error("[slice] cannot start the slice views:", err);
-      onError?.(`Measuring needs the slice views, which are unavailable: ${err.message}`);
+      onError?.(tr("Measuring needs the slice views, which are unavailable: {message}", { message: tm(err.message) }));
     }
   }
 
@@ -131,7 +132,7 @@ export function setupSliceIntegration({ grid, seg, getAccessUrl, params, onError
     applyInitial() {
       const layout = params.get("layout");
       if (layout && layout !== "3d") return requestLayout(layout);
-      if (params.get("meas") || params.get("roi") || params.get("notes")) return ensure().catch((err) => onError?.(`The measurements, regions and notes in the link need the slice views: ${err.message}`)); // the link carries measurements, regions of interest or notes
+      if (params.get("meas") || params.get("roi") || params.get("notes")) return ensure().catch((err) => onError?.(tr("The measurements, regions and notes in the link need the slice views: {message}", { message: tm(err.message) }))); // the link carries measurements, regions of interest or notes
     },
     toggleMeasure,
     /**

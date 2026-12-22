@@ -2,6 +2,7 @@
 // TIFF (written here: uncompressed, 8-bit grey / 8-bit RGB for what is displayed, and the raw 8/16-bit
 // integer or 32-bit float voxel values of a slice).
 
+import { tr } from "./i18n.js";
 import { openFloatingPanel } from "./floating-panel.js";
 
 // ------------------------------------------------------------------------------------- TIFF
@@ -21,13 +22,13 @@ export function encodeTiff({ width, height, channels, data, description = "" }) 
   const bytesPer = data.BYTES_PER_ELEMENT;
   const bits = bytesPer * 8;
   const sampleFormat = data instanceof Float32Array ? 3 : data instanceof Int8Array || data instanceof Int16Array ? 2 : 1;
-  if (data.length !== width * height * channels) throw new Error("TIFF: the data does not match the image size");
+  if (data.length !== width * height * channels) throw new Error(tr("TIFF: the data does not match the image size"));
 
   const rowBytes = width * channels * bytesPer;
   const rowsPerStrip = Math.max(1, Math.min(height, Math.floor(TIFF_STRIP_BYTES / rowBytes)));
   const strips = Math.ceil(height / rowsPerStrip);
   const total = rowBytes * height;
-  if (total > 0xf0000000) throw new Error("This image is too large for a TIFF file (4 GB limit). Export the visible area instead.");
+  if (total > 0xf0000000) throw new Error(tr("This image is too large for a TIFF file (4 GB limit). Export the visible area instead."));
 
   const enc = new TextEncoder();
   const desc = enc.encode(`${description}\0`);
@@ -130,10 +131,10 @@ export async function encodeImage(image, format, quality = 0.95, description = "
     return encodeTiff({ width, height, channels: 3, data: rgb, description });
   }
 
-  if (image.raw) throw new Error("Raw voxel values can only be saved as TIFF");
+  if (image.raw) throw new Error(tr("Raw voxel values can only be saved as TIFF"));
   const f = FORMATS[format];
   if (Math.max(width, height) > MAX_DIMENSION[format]) {
-    throw new Error(`${f.label} cannot hold an image this large (${width} \u00d7 ${height}). Use TIFF, or export the visible area.`);
+    throw new Error(tr("{label} cannot hold an image this large ({width} × {height}). Use TIFF, or export the visible area.", { label: f.label, width, height }));
   }
   const data = new ImageData(image.rgba, width, height);
   let blob;
@@ -150,10 +151,10 @@ export async function encodeImage(image, format, quality = 0.95, description = "
       blob = await new Promise((resolve) => canvas.toBlob(resolve, f.mime, quality));
     }
   } catch (err) {
-    throw new Error(`The browser could not encode a ${width} \u00d7 ${height} ${f.label} image (${err.message}). Use TIFF, or export the visible area.`);
+    throw new Error(tr("The browser could not encode a {width} × {height} {label} image ({message}). Use TIFF, or export the visible area.", { width, height, label: f.label, message: err.message }));
   }
-  if (!blob) throw new Error(`The browser could not encode a ${width} \u00d7 ${height} ${f.label} image. Use TIFF, or export the visible area.`);
-  if (blob.type !== f.mime) throw new Error(`This browser cannot save ${f.label} images. Choose another format.`);
+  if (!blob) throw new Error(tr("The browser could not encode a {width} × {height} {label} image. Use TIFF, or export the visible area.", { width, height, label: f.label }));
+  if (blob.type !== f.mime) throw new Error(tr("This browser cannot save {label} images. Choose another format.", { label: f.label }));
   return blob;
 }
 
@@ -191,22 +192,22 @@ export function openExportPanel({ anchor, baseName, description, targets, sizeOf
   const root = document.createElement("div");
   root.className = "export-form";
   root.innerHTML = `
-    <div class="field"><label for="ex-what">Export</label><select id="ex-what"></select></div>
+    <div class="field"><label for="ex-what">${tr("Export")}</label><select id="ex-what"></select></div>
     <div class="row">
-      <div class="field"><label for="ex-format">Format</label>
+      <div class="field"><label for="ex-format">${tr("Format")}</label>
         <select id="ex-format">${Object.entries(FORMATS).map(([k, f]) => `<option value="${k}">${f.label}</option>`).join("")}</select></div>
-      <div class="field" id="ex-q-wrap" hidden><label for="ex-quality">Quality</label>
-        <select id="ex-quality"><option value="1">Maximum</option><option value="0.95" selected>High (95)</option><option value="0.85">Medium (85)</option></select></div>
+      <div class="field" id="ex-q-wrap" hidden><label for="ex-quality">${tr("Quality")}</label>
+        <select id="ex-quality"><option value="1">${tr("Maximum")}</option><option value="0.95" selected>${tr("High (95)")}</option><option value="0.85">${tr("Medium (85)")}</option></select></div>
     </div>
     <div id="ex-slice-opts">
-      <div class="field"><label for="ex-area">Area</label>
-        <select id="ex-area"><option value="whole">Whole slice</option><option value="visible">Visible area only</option></select></div>
-      <div class="field"><label for="ex-data">Pixel values</label>
-        <select id="ex-data"><option value="shown">As displayed (window, colours)</option><option value="raw">Raw voxel values (TIFF only)</option></select></div>
-      <div class="field" id="ex-filters-wrap" hidden><label class="remember" title="Save the slice as the right pane of the Filter view shows it (raw values are never filtered)"><input type="checkbox" id="ex-filters"> Include filters</label></div>
+      <div class="field"><label for="ex-area">${tr("Area")}</label>
+        <select id="ex-area"><option value="whole">${tr("Whole slice")}</option><option value="visible">${tr("Visible area only")}</option></select></div>
+      <div class="field"><label for="ex-data">${tr("Pixel values")}</label>
+        <select id="ex-data"><option value="shown">${tr("As displayed (window, colours)")}</option><option value="raw">${tr("Raw voxel values (TIFF only)")}</option></select></div>
+      <div class="field" id="ex-filters-wrap" hidden><label class="remember" title="${tr("Save the slice as the right pane of the Filter view shows it (raw values are never filtered)")}"><input type="checkbox" id="ex-filters"> ${tr("Include filters")}</label></div>
     </div>
     <p class="hint" id="ex-info"></p>
-    <div class="actions"><button type="button" class="primary" id="ex-go">Save image</button><span class="status" id="ex-status" role="status"></span></div>`;
+    <div class="actions"><button type="button" class="primary" id="ex-go">${tr("Save image")}</button><span class="status" id="ex-status" role="status"></span></div>`;
   const $ = (id) => root.querySelector(`#${id}`);
 
   const current = () => targets().find((t) => t.id === $("ex-what").value);
@@ -217,7 +218,7 @@ export function openExportPanel({ anchor, baseName, description, targets, sizeOf
     const list = targets();
     $("ex-what").innerHTML = list.length
       ? list.map((t) => `<option value="${t.id}">${t.label.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</option>`).join("")
-      : `<option value="">Nothing to export yet</option>`;
+      : `<option value="">${tr("Nothing to export yet")}</option>`;
     if (list.some((t) => t.id === keep)) $("ex-what").value = keep;
     refresh();
   }
@@ -241,11 +242,11 @@ export function openExportPanel({ anchor, baseName, description, targets, sizeOf
     if (t) {
       const size = sizeOf(t.id, $("ex-area").value);
       if (isSlice) {
-        info = size ? `${size.width} \u00d7 ${size.height} px, one pixel per voxel (the full resolution of the data).` : "";
-        if (filterable && $("ex-filters").checked && $("ex-data").value !== "raw") info += " Filtered for display: the filter chain and display effects of the right pane are applied (file name ends in _filtered).";
-        if (filterable && $("ex-filters").checked && $("ex-data").value !== "raw" && t.filtersSkipped?.length) info += ` Left out (Apply filters exist for the screen's area only): ${t.filtersSkipped.join(", ")}.`;
+        info = size ? tr("{width} \u00d7 {height} px, one pixel per voxel (the full resolution of the data).", size) : "";
+        if (filterable && $("ex-filters").checked && $("ex-data").value !== "raw") info += tr(" Filtered for display: the filter chain and display effects of the right pane are applied (file name ends in _filtered).");
+        if (filterable && $("ex-filters").checked && $("ex-data").value !== "raw" && t.filtersSkipped?.length) info += tr(" Left out (Apply filters exist for the screen's area only): {join}.", { join: t.filtersSkipped.join(", ") });
       } else {
-        info = `${size ? `${size.width} \u00d7 ${size.height} px. ` : ""}Drawn at render scale 1.00 once the view has finished loading.`;
+        info = tr("{x}Drawn at render scale 1.00 once the view has finished loading.", { x: size ? `${size.width} \u00d7 ${size.height} px. ` : "" });
         const extra = note3d?.();
         if (extra) info += ` ${extra}`;
       }
@@ -273,16 +274,16 @@ export function openExportPanel({ anchor, baseName, description, targets, sizeOf
     const raw = t.kind === "slice" && $("ex-data").value === "raw";
     const filtered = t.kind === "slice" && !raw && t.filters !== undefined && $("ex-filters").checked;
     $("ex-go").disabled = true;
-    setStatus("Preparing\u2026");
+    setStatus(tr("Preparing…"));
     try {
       const size = sizeOf(t.id, area);
-      if (size && size.width * size.height > MAX_PIXELS) throw new Error(`${size.width} \u00d7 ${size.height} px is too large to export in one piece. Export the visible area instead.`);
+      if (size && size.width * size.height > MAX_PIXELS) throw new Error(tr("{width} \u00d7 {height} px is too large to export in one piece. Export the visible area instead.", size));
       const image = await capture(t.id, { area, raw, filtered }, setStatus);
-      setStatus("Encoding\u2026");
+      setStatus(tr("Encoding…"));
       const blob = await encodeImage(image, format, Number($("ex-quality").value), description);
       const suffix = raw ? "_raw" : filtered ? "_filtered" : "";
       downloadBlob(blob, `${fileSafe(baseName)}_${fileSafe(t.name)}${suffix}.${FORMATS[format].ext}`);
-      setStatus(`Saved ${image.width} \u00d7 ${image.height} px, ${(blob.size / 1048576).toFixed(1)} MB.`);
+      setStatus(tr("Saved {width} \u00d7 {height} px, {size} MB.", { width: image.width, height: image.height, size: (blob.size / 1048576).toFixed(1) }));
     } catch (err) {
       console.error("[export]", err);
       setStatus(err.message || String(err), true);
@@ -291,7 +292,7 @@ export function openExportPanel({ anchor, baseName, description, targets, sizeOf
     }
   });
 
-  const panel = openFloatingPanel({ id: "export", title: "Export image", content: root, anchor, align: "right", width: 340, onClose });
+  const panel = openFloatingPanel({ id: "export", title: tr("Export image"), content: root, anchor, align: "right", width: 340, onClose });
   if (panel) fillTargets();
   return panel;
 }

@@ -21,6 +21,7 @@
 // ...] } in the plane's two axes (PLANE_KEYS): a rectangle's or an ellipse's two opposite corners (the ellipse is the one in
 // that rectangle), a polygon's corners. Which voxels are inside: helpers/region_voxels.SliceVoxels (roi.js's rule).
 
+import { tn, tr } from "../i18n.js";
 import { formatLength } from "./measure.js";
 import { PLANE_KEYS } from "./roi.js";
 import { csvCells, csvHeader, regionCsvKeys, statsSummary } from "./stats-catalogue.js";
@@ -28,9 +29,9 @@ import { csvCells, csvHeader, regionCsvKeys, statsSummary } from "./stats-catalo
 export const REGION_KINDS = ["box", "ellipsoid", "cylinder"];
 export const SLICE_KINDS = ["rectangle", "ellipse", "polygon"];
 export const isSlice = (kind) => SLICE_KINDS.includes(kind);
-export const KIND_LABELS = { box: "Box", ellipsoid: "Ellipsoid", cylinder: "Cylinder", grown: "Grown", mask: "Imported", rectangle: "Rectangle", ellipse: "Ellipse", polygon: "Polygon" };
+export const KIND_LABELS = { box: tr("Box"), ellipsoid: tr("Ellipsoid"), cylinder: tr("Cylinder"), grown: tr("Grown"), mask: tr("Imported"), rectangle: tr("Rectangle"), ellipse: tr("Ellipse"), polygon: tr("Polygon") };
 /** What a region is called in lists: its kind, a grown one as grown on its slice or in 3D. */
-export const kindLabel = (r) => (r.kind === "grown" ? (r.spec?.mode === "3d" ? "Grown in 3D" : "Grown on slice") : KIND_LABELS[r.kind] ?? r.kind);
+export const kindLabel = (r) => (r.kind === "grown" ? (r.spec?.mode === "3d" ? tr("Grown in 3D") : tr("Grown on slice")) : KIND_LABELS[r.kind] ?? r.kind);
 /** The tools of the panel: what a drag in a pane makes. */
 export const DRAW_TOOLS = { box: "box", sphere: "ellipsoid", cylinder: "cylinder", rectangle: "rectangle", ellipse: "ellipse" };   // (polygon: click by click)
 export const MAX_THICKNESS = 201;
@@ -541,40 +542,40 @@ export function sizeText(kind, spec, spacing, unit) {
   if (isSlice(kind)) {
     const k = PLANE_KEYS[spec.plane], [u0, u1, v0, v1] = sliceBounds(spec);
     const across = `${formatLength((u1 - u0) * spacing[k.u], unit)} \u00d7 ${formatLength((v1 - v0) * spacing[k.v], unit)}`;
-    const thick = spec.thickness > 1 ? `, ${spec.thickness} slices thick` : "";
-    return `${kind === "polygon" ? `polygon of ${spec.points.length} corners within` : kind} ${across} on ${spec.plane.toUpperCase()} slice ${spec.index + 1}${thick}`;
+    const thick = spec.thickness > 1 ? tn(spec.thickness, ", {n} slice thick", ", {n} slices thick") : "";
+    return `${kind === "polygon" ? tn(spec.points.length, "polygon of {n} corner within", "polygon of {n} corners within") : kind === "ellipse" ? tr("ellipse") : tr("rectangle")} ${across} ${tr("on {plane} slice {index}", { plane: spec.plane.toUpperCase(), index: spec.index + 1 })}${thick}`;
   }
   if (kind === "mask") {
     const b = boxSpec(kind, spec), sp = [spacing.x, spacing.y, spacing.z];
-    return `from ${spec.source ?? "a file"} (value ${spec.label}), within ${b.half.map((h, a) => formatLength(2 * h * sp[a], unit)).join(" \u00d7 ")}`;
+    return tr("from {source} (value {label}), within {join}", { source: spec.source ?? tr("a file"), label: spec.label, join: b.half.map((h, a) => formatLength(2 * h * sp[a], unit)).join(" \u00d7 ") });
   }
   if (spec.rotation) {
     const [ax, ay, az] = eulerFromQuat(spec.rotation);
-    return `${sizeText(kind, { ...spec, rotation: undefined }, spacing, unit)}, turned ${ax}\u00b0, ${ay}\u00b0, ${az}\u00b0 about X, Y, Z`;
+    return tr("{sizeText}, turned {ax}°, {ay}°, {az}° about X, Y, Z", { sizeText: sizeText(kind, { ...spec, rotation: undefined }, spacing, unit), ax, ay, az });
   }
   if (kind === "grown" && spec.mode === "3d") {
-    if (!spec.bbox) return "not grown yet";
+    if (!spec.bbox) return tr("not grown yet");
     const b = boxSpec(kind, spec), sp = [spacing.x, spacing.y, spacing.z];
-    return `within ${b.half.map((h, a) => formatLength(2 * h * sp[a], unit)).join(" \u00d7 ")}`;
+    return tr("within {join}", { join: b.half.map((h, a) => formatLength(2 * h * sp[a], unit)).join(" \u00d7 ") });
   }
   if (kind === "grown") {
     const b = boxSpec(kind, spec), sp = [spacing.x, spacing.y, spacing.z];
     const n = { xy: 2, xz: 1, yz: 0 }[spec.plane];
     const across = [0, 1, 2].filter((a) => a !== n).map((a) => formatLength(2 * b.half[a] * sp[a], unit));
-    return `on ${spec.plane.toUpperCase()} slice ${spec.seed[n] + 1}, ${across.join(" \u00d7 ")} across`;
+    return tr("on {toUpperCase} slice {x}, {join} across", { toUpperCase: spec.plane.toUpperCase(), x: spec.seed[n] + 1, join: across.join(" \u00d7 ") });
   }
   const sp = [spacing.x, spacing.y, spacing.z];
   const full = spec.half.map((h, i) => 2 * h * sp[i]);
   if (kind === "ellipsoid" && Math.abs(full[0] - full[1]) < 1e-6 * full[0] && Math.abs(full[1] - full[2]) < 1e-6 * full[1]) {
-    return `sphere \u2300 ${formatLength(full[0], unit)}`;
+    return tr("sphere \u2300 {diameter}", { diameter: formatLength(full[0], unit) });
   }
   if (kind === "cylinder") {
     const a = ix[spec.axis ?? "z"];
     const d = full.filter((_, i) => i !== a);
     const dia = Math.abs(d[0] - d[1]) < 1e-6 * d[0] ? `\u2300 ${formatLength(d[0], unit)}` : `${formatLength(d[0], unit)} \u00d7 ${formatLength(d[1], unit)}`;
-    return `cylinder ${dia}, ${formatLength(full[a], unit)} along ${(spec.axis ?? "z").toUpperCase()}`;
+    return tr("cylinder {dia}, {formatLength} along {toUpperCase}", { dia, formatLength: formatLength(full[a], unit), toUpperCase: (spec.axis ?? "z").toUpperCase() });
   }
-  return `${kind === "box" ? "box" : "ellipsoid"} ${full.map((f) => formatLength(f, unit)).join(" \u00d7 ")}`;
+  return `${kind === "box" ? tr("box") : tr("ellipsoid")} ${full.map((f) => formatLength(f, unit)).join(" \u00d7 ")}`;
 }
 
 /** The short line of statistics under a region's name ("" before they are known). */

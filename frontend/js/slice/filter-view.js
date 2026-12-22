@@ -21,6 +21,7 @@
 // (filter-lock.js). The chain, the display effects and the lock live for the page session only (see the TODO in
 // filter-chain.js).
 
+import { tr } from "../i18n.js";
 import { defineFilteredPane } from "./filter-pane.js";
 import { mountFilterPanel } from "./filter-panel.js";
 import { FilterPipeline } from "./filter-pipeline.js";
@@ -88,12 +89,12 @@ export class FilterView {
     this.edge = null;         // "Measure blur from an edge": { uid, p0, p1 } (plane coordinates of the original pane)
     this.edgeFits = new Map(); // uid -> { profile, fit, step } of the last measurement (the card plots it)
     this.pipeline = new FilterPipeline(views.device, {
-      onError: (message) => { this.error = `The GPU could not filter this slice: ${message}`; this.panel?.refresh(); },
+      onError: (message) => { this.error = tr("The GPU could not filter this slice: {message}", { message }); this.panel?.refresh(); },
     });
     this.slab = new SlabLoader(views, this.pipeline, {
       onProgress: (job) => { this.slabStatus = { ...job }; this.panel?.refreshSource(); },
       onDone: (job) => { this._slabKey = job.key; this.slabStatus = { ...job }; this.panel?.refreshSource(); this.views.requestRender(); },
-      onError: (job) => { this.slabStatus = { ...job }; this.error = `The slab could not be loaded: ${job.error}`; this.panel?.refresh(); },
+      onError: (job) => { this.slabStatus = { ...job }; this.error = tr("The slab could not be loaded: {error}", { error: job.error }); this.panel?.refresh(); },
     });
 
     const grid = views.grid;
@@ -129,7 +130,7 @@ export class FilterView {
     const head = pane.el.querySelector(".slice-head");
     const role = document.createElement("span");
     role.className = "filter-role";
-    role.textContent = "Original";
+    role.textContent = tr("Original");
     const lock = document.createElement("button");
     lock.type = "button";
     lock.className = "filter-lock";
@@ -171,10 +172,10 @@ export class FilterView {
     if (!b) return;
     b.textContent = this.locked ? LOCK_ICON.on : LOCK_ICON.off;
     b.setAttribute("aria-pressed", String(this.locked));
-    b.setAttribute("aria-label", this.locked ? "Slice locked; unlock" : "Slice unlocked; lock");
+    b.setAttribute("aria-label", this.locked ? tr("Slice locked; unlock") : tr("Slice unlocked; lock"));
     b.title = this.locked
-      ? "Locked: scrolling, the arrow keys and dragging cannot change the slice (zoom and pan still work). Click or press L to unlock."
-      : "Unlocked: the slice can be changed in both panes. Click or press L to lock it.";
+      ? tr("Locked: scrolling, the arrow keys and dragging cannot change the slice (zoom and pan still work). Click or press L to unlock.")
+      : tr("Unlocked: the slice can be changed in both panes. Click or press L to lock it.");
     b.classList.toggle("on", this.locked);
   }
 
@@ -299,7 +300,7 @@ export class FilterView {
   /** Runs what changed (called before every frame of the filtered pane). */
   update() {
     const sh = this.source?.shown;
-    if (!sh) { this._setStatus("Waiting for the slice…"); return; }
+    if (!sh) { this._setStatus(tr("Waiting for the slice…")); return; }
     if (this.job && this.job.planeKey !== sh.key) this.cancelJob(); // (another slice: its result would be stale anyway)
     this._updateCurve(sh);
     const { source, steps, analysis } = this.plan(sh);
@@ -309,7 +310,7 @@ export class FilterView {
       this.slab.cancel();
       if (this._result || this.pipeline.result || this.pipeline.slabTex) { this.pipeline.freeTextures(); this.pipeline.freeSlab(); this._result = null; this._slabKey = null; }
       this.slabStatus = null;
-      this._setStatus(this.bypass ? "Bypassed: the right pane shows the original" : this.chain.items.length ? "No active filter: the right pane shows the original" : "");
+      this._setStatus(this.bypass ? tr("Bypassed: the right pane shows the original") : this.chain.items.length ? tr("No active filter: the right pane shows the original") : "");
       return;
     }
     const fmt = textureFormatFor(sh.plane.dtype);
@@ -320,9 +321,9 @@ export class FilterView {
     if (source) {
       sourceKey = `${sh.key}|${JSON.stringify(source)}`;
       if (this._slabKey !== sourceKey || !this.pipeline.slabTex) {
-        if (!sh.complete) { this._setStatus("Filtering when the slice has loaded…"); return; }
+        if (!sh.complete) { this._setStatus(tr("Filtering when the slice has loaded…")); return; }
         if (this.slab.job?.key !== sourceKey) this.slab.start(sourceKey, source, this.source);
-        this._setStatus(`Loading the slab… (the right pane keeps the last result)`);
+        this._setStatus(tr("Loading the slab… (the right pane keeps the last result)"));
         return;
       }
       input = { texture: this.pipeline.slabTex, sample: "float", width: sh.plane.width, height: sh.plane.height };
@@ -333,7 +334,7 @@ export class FilterView {
     const chainKey = `${sourceKey}|${sh.plane.dtype}|${keyOf(steps)}`;
     const analysisKey = `${chainKey}|${keyOf(analysis)}`;
     if (this._result?.analysisKey === analysisKey && this.pipeline.result) { this._setStatus(""); return; }
-    if (!sh.complete) { this._setStatus("Filtering when the slice has loaded…"); return; }
+    if (!sh.complete) { this._setStatus(tr("Filtering when the slice has loaded…")); return; }
     this.error = null;
     try {
       if (this._result?.chainKey === chainKey && this.pipeline.chainOut) {
@@ -348,7 +349,7 @@ export class FilterView {
       this._result = { chainKey, analysisKey, texture: this.pipeline.result, geom: sh.geom, stride: sh.plane.stride ?? 1 };
     } catch (err) {
       console.error("[filter] cannot run the filter chain:", err);
-      this.error = `Cannot filter: ${err.message}`;
+      this.error = tr("Cannot filter: {message}", { message: err.message });
       this._result = null;
     }
     this._setStatus("", true);
@@ -392,7 +393,7 @@ export class FilterView {
 
   /** What a heavy card shows: { state, reason } plus the job when it runs and the last note. */
   heavyInfo(key) {
-    const st = this.heavyStates.get(key) ?? { state: this.heavy.has(key) ? "stale" : "none", reason: this.heavy.has(key) ? "" : "Not applied" };
+    const st = this.heavyStates.get(key) ?? { state: this.heavy.has(key) ? "stale" : "none", reason: this.heavy.has(key) ? "" : tr("Not applied") };
     return { ...st, job: this.job?.key === key ? this.job : null, note: this.heavyNote?.key === key ? this.heavyNote.text : null };
   }
 
@@ -408,7 +409,7 @@ export class FilterView {
   apply(key) {
     if (this.job) return;
     const sh = this.source?.shown;
-    if (!sh?.complete || !this.source.gpu.texture) { this._note(key, "Wait until the slice has loaded"); return; }
+    if (!sh?.complete || !this.source.gpu.texture) { this._note(key, tr("Wait until the slice has loaded")); return; }
     const ctx = this._ctx(sh);
     const view = this._view(sh);
     const raw = resolveChain(this.chain, ctx);
@@ -423,7 +424,7 @@ export class FilterView {
       prefix = this._substitute(raw, sh, ctx, view);
     } else {
       const i = raw.findIndex((s) => s.uid === key);
-      if (i < 0) { this._note(key, "Switch the filter on first"); return; }
+      if (i < 0) { this._note(key, tr("Switch the filter on first")); return; }
       step = raw[i];
       prefix = this._substitute(raw.slice(0, i), sh, ctx, view);
     }
@@ -431,13 +432,13 @@ export class FilterView {
     const reg = heavyRegion({ view: this._visible(sh), width, height, reach: heavyReach(step) });
     if (!reg.ok) { this._note(key, reg.message); return; }
     const bytes = (JOB_TEXTURES[step.id] ?? 8) * reg.pixels * 8;
-    if (bytes > HEAVY_MEMORY) { this._note(key, `Zoom in: this needs about ${Math.round(bytes / 1e6)} MB of graphics memory (at most ${HEAVY_MEMORY / 1e6} MB)`); return; }
+    if (bytes > HEAVY_MEMORY) { this._note(key, tr("Zoom in: this needs about {x} MB of graphics memory (at most {x2} MB)", { x: Math.round(bytes / 1e6), x2: HEAVY_MEMORY / 1e6 })); return; }
     // the input: the live chain before the filter (on the whole slice, as on screen), cut to the region
     const source = resolveSource(this.chain);
     const fmt = textureFormatFor(sh.plane.dtype);
     let input;
     if (source) {
-      if (!this.pipeline.slabTex || this._slabKey !== `${sh.key}|${JSON.stringify(source)}`) { this._note(key, "Wait until the slab has loaded"); return; }
+      if (!this.pipeline.slabTex || this._slabKey !== `${sh.key}|${JSON.stringify(source)}`) { this._note(key, tr("Wait until the slab has loaded")); return; }
       input = { texture: this.pipeline.slabTex, sample: "float", width, height };
     } else {
       input = { texture: this.source.gpu.texture, sample: fmt.sample, width, height };
@@ -452,7 +453,7 @@ export class FilterView {
       device.queue.submit([enc.finish()]);
     } catch (err) {
       regionTex.destroy();
-      this._note(key, `Cannot start: ${err.message}`);
+      this._note(key, tr("Cannot start: {message}", { message: err.message }));
       return;
     }
     this._result = null; // (the pipeline now holds the prefix: the next frame runs the chain again)
@@ -469,12 +470,13 @@ export class FilterView {
         if (this.job !== job) { texture.destroy(); return; }
         this._store(key, { planeKey: sh.key, prefixKey, core: reg.core, region: reg.region, texture });
         const secs = ((performance.now() - job.started) / 1000).toFixed(1);
-        this.heavyNote = { key, text: `Applied to ${reg.whole ? "the whole slice" : "the visible area"} (${(reg.pixels / 1e6).toFixed(2)} Mpx) in ${secs} s, ${heavyJob.batches} GPU batches` };
+        this.heavyNote = { key, text: (reg.whole ? tr("Applied to the whole slice ({size} Mpx) in {secs} s, GPU batches: {batches}", { size: (reg.pixels / 1e6).toFixed(2), secs, batches: heavyJob.batches })
+          : tr("Applied to the visible area ({size} Mpx) in {secs} s, GPU batches: {batches}", { size: (reg.pixels / 1e6).toFixed(2), secs, batches: heavyJob.batches })) };
       })
       .catch((err) => {
         if (err?.name === "AbortError") return;
         console.error("[filter] the heavy filter failed:", err);
-        this.heavyNote = { key, text: `Failed: ${err.message}` };
+        this.heavyNote = { key, text: tr("Failed: {message}", { message: err.message }) };
       })
       .finally(() => {
         regionTex.destroy();
@@ -554,7 +556,7 @@ export class FilterView {
     if (!sh) return;
     const st = this.state;
     const len = Math.hypot(p1.u - p0.u, p1.v - p0.v);
-    if (len < 4) { this._note(uid, "Drag a short line across a sharp edge (at least a few pixels long)"); this.panel.render(); return; }
+    if (len < 4) { this._note(uid, tr("Drag a short line across a sharp edge (at least a few pixels long)")); this.panel.render(); return; }
     const n = Math.max(32, Math.ceil(len * 4));
     const k = sh.plane.stride ?? 1; // (the points are image pixels; the plane's texels are every stride-th of them)
     const profile = sampleLine(sh.plane.data, sh.plane.width, sh.plane.height, { x: p0.u / k, y: p0.v / k }, { x: p1.u / k, y: p1.v / k }, n);
@@ -565,8 +567,8 @@ export class FilterView {
     if (fit.ok) {
       this._chainChanged(setParam(this.chain, uid, "sigma", fit.sigma));
       const it = this.chain.items.find((x) => x.uid === uid);
-      const clamped = it && Math.abs(it.params.sigma - fit.sigma) > 1e-6 ? ` (outside the field's range: set to ${it.params.sigma})` : "";
-      this.heavyNote = { key: uid, text: `Measured blur σ = ${fit.sigma.toFixed(2)} voxels, fit quality R² = ${fit.quality.toFixed(3)}${clamped}` };
+      const clamped = it && Math.abs(it.params.sigma - fit.sigma) > 1e-6 ? tr(" (outside the field's range: set to {sigma})", { sigma: it.params.sigma }) : "";
+      this.heavyNote = { key: uid, text: `${tr("Measured blur σ = {sigma} voxels, fit quality R² = {quality}", { sigma: fit.sigma.toFixed(2), quality: fit.quality.toFixed(3) })}${clamped}` };
     } else {
       this.heavyNote = { key: uid, text: fit.message };
     }
@@ -639,13 +641,13 @@ export class FilterView {
   /** The window of every pane from the 0.5 / 99.5 percentiles of the original slice (outside a tilted cut left out). */
   autoWindow() {
     const sh = this.source?.shown;
-    if (!sh) { this._setStatus("No slice yet"); return; }
+    if (!sh) { this._setStatus(tr("No slice yet")); return; }
     const { width, height, data, dtype } = sh.plane;
     const ranges = isAligned(sh.geom.n) ? null : polygonRowRanges(sh.geom.polygon(), width, height);
     const win = percentileWindow(data, dtype, 0.5, 99.5, { width, ranges });
-    if (!win) { this._setStatus("The slice has no values to set a window from"); return; }
+    if (!win) { this._setStatus(tr("The slice has no values to set a window from")); return; }
     this.state.setWindow(win);
-    this._setStatus(sh.complete ? "" : "Window set from the part of the slice that has loaded");
+    this._setStatus(sh.complete ? "" : tr("Window set from the part of the slice that has loaded"));
   }
 
   resetWindow() {
@@ -810,14 +812,14 @@ export class FilterView {
       const ks = slabIndices(idx, info.count, source.thickness);
       const planes = [];
       for (const k of ks) {
-        onProgress?.(`Loading slab plane ${planes.length + 1} of ${ks.length}…`);
+        onProgress?.(tr("Loading slab plane {x} of {length}…", { x: planes.length + 1, length: ks.length }));
         if (k === idx) { planes.push(plane.data); continue; }
         const g = st.paneGeomAt(axis, views.slicePos(axis, k), maxSide); // (the export's frame: the same size as the plane)
         const { assembler } = await views.client.loadPlane(g.spec(), { axis, channel: st.channel, priority: 2 });
-        if (assembler.plane.width !== PW || assembler.plane.height !== PH) throw new Error("A plane of the slab has a different size");
+        if (assembler.plane.width !== PW || assembler.plane.height !== PH) throw new Error(tr("A plane of the slab has a different size"));
         planes.push(assembler.plane.data);
       }
-      onProgress?.("Combining the slab…");
+      onProgress?.(tr("Combining the slab…"));
       data = Float32Array.from(slabCombineRef(planes, source.mode));
       dtype = "float32";
     }
@@ -830,7 +832,7 @@ export class FilterView {
     if (!Number.isFinite(halo)) { // (a filter that uses the whole slice: one piece, or not at all)
       if (PH > maxRows) {
         const global = this.chain.items.filter((it) => it.enabled && ["flatten", "clahe", "ring", "destripe"].includes(it.id)).map((it) => filterDef(it.id).label);
-        throw new Error(`${global.join(", ") || "A filter"} uses the whole slice, which is too large to filter in one piece: export the visible area, or switch it off for the export`);
+        throw new Error(tr("{join} uses the whole slice, which is too large to filter in one piece: export the visible area, or switch it off for the export", { join: global.join(", ") || tr("A filter") }));
       }
       bands = [{ r0: 0, r1: full.height, y0: 0, y1: PH }];
     } else {
@@ -845,7 +847,7 @@ export class FilterView {
     const out = new Uint8ClampedArray(full.width * full.height * 4);
     try {
       for (const [i, b] of bands.entries()) {
-        onProgress?.(bands.length > 1 ? `Filtering band ${i + 1} of ${bands.length}…` : "Filtering…");
+        onProgress?.(bands.length > 1 ? tr("Filtering band {x} of {length}…", { x: i + 1, length: bands.length }) : tr("Filtering…"));
         const { y0, y1 } = b, rows = y1 - y0;
         const tex = device.createTexture({ size: [PW, rows], format: fmt.format, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
         device.queue.writeTexture({ texture: tex }, data, { offset: y0 * PW * fmt.bytes, bytesPerRow: PW * fmt.bytes, rowsPerImage: rows }, [PW, rows]);

@@ -7,6 +7,7 @@
 //
 // The panel keeps its state while it is hidden (the keys, the settings), so reopening it picks up where it was.
 
+import { tn, tr } from "./i18n.js";
 import {
   hasClip, hasCrop, hasTf, isClipped, isCropped, playPose, poseOfBookmark, prepareSpec, readCrop, readPose, readTf,
   renderAnimation, resetTfSignature, SIZES, sweepIndices, writePose, keyTimes,
@@ -18,12 +19,12 @@ const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const fmtTime = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 const MIN_GAP = 0.002; // closest two keys can be, as a fraction of a pass
-const KIND_LABEL = { path: "Camera path", turntable: "Turntable", slices: "Slice sweep" };
+const KIND_LABEL = { path: tr("Camera path"), turntable: tr("Turntable"), slices: tr("Slice sweep") };
 const LANES = [
-  ["view", "View", () => true],
-  ["clip", "Clipping", hasClip],
-  ["crop", "Cropping", hasCrop],
-  ["tf", "Transfer function", hasTf],
+  ["view", tr("View"), () => true],
+  ["clip", tr("Clipping"), hasClip],
+  ["crop", tr("Cropping"), hasCrop],
+  ["tf", tr("Transfer function"), hasTf],
 ];
 const TABS = ["timeline", "settings", "render", "saved"];
 
@@ -125,37 +126,37 @@ export function createTimeline({
   const sizeOptions = Object.entries(SIZES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
   root.innerHTML = `
     <div class="tl-head">
-      <strong>Animation</strong>
-      <select id="tl-kind" aria-label="Kind of animation">${Object.entries(KIND_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
-      <button type="button" class="primary" id="tl-play" title="Play from the playhead">\u25b6</button>
-      <button type="button" id="tl-stop" title="Stop and go back to the view you had">\u23f9</button>
+      <strong>${tr("Animation")}</strong>
+      <select id="tl-kind" aria-label="${tr("Kind of animation")}">${Object.entries(KIND_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+      <button type="button" class="primary" id="tl-play" title="${tr("Play from the playhead")}">▶</button>
+      <button type="button" id="tl-stop" title="${tr("Stop and go back to the view you had")}">⏹</button>
       <span class="tl-time" id="tl-time">0:00.0 / 0:10.0</span>
-      <button type="button" id="tl-back" hidden title="Put the view back as it was before you scrubbed">Back to my view</button>
+      <button type="button" id="tl-back" hidden title="${tr("Put the view back as it was before you scrubbed")}">${tr("Back to my view")}</button>
       <span class="tl-status grow" id="tl-status" role="status"></span>
       <div class="tl-tabs" role="tablist">
-        <button type="button" role="tab" data-tab="timeline" aria-selected="true">Timeline</button>
-        <button type="button" role="tab" data-tab="settings" aria-selected="false">Settings</button>
-        <button type="button" role="tab" data-tab="render" aria-selected="false">Render</button>
-        <button type="button" role="tab" data-tab="saved" id="tl-tab-saved" aria-selected="false">Saved</button>
+        <button type="button" role="tab" data-tab="timeline" aria-selected="true">${tr("Timeline")}</button>
+        <button type="button" role="tab" data-tab="settings" aria-selected="false">${tr("Settings")}</button>
+        <button type="button" role="tab" data-tab="render" aria-selected="false">${tr("Render")}</button>
+        <button type="button" role="tab" data-tab="saved" id="tl-tab-saved" aria-selected="false">${tr("Saved")}</button>
       </div>
-      <button type="button" class="tl-close" id="tl-close" title="Close the timeline (it keeps its settings)">\u2715</button>
+      <button type="button" class="tl-close" id="tl-close" title="${tr("Close the timeline (it keeps its settings)")}">✕</button>
     </div>
     <div class="tl-body">
       <div data-pane="timeline">
         <div class="tl-tlgrid" id="tl-tlgrid">
           <div class="tl-center">
             <div class="tl-bar" data-for="path">
-              <button type="button" id="tl-addkey" title="Add the view you see now at the playhead">+ Add current view</button>
-              <span class="tl-inc" title="What a view you add records besides the camera">Include:
-                <label><input type="checkbox" id="tl-inc-clip" checked /> Clipping</label>
-                <label><input type="checkbox" id="tl-inc-crop" checked /> Cropping</label>
-                <label><input type="checkbox" id="tl-inc-tf" checked /> Transfer function</label>
+              <button type="button" id="tl-addkey" title="${tr("Add the view you see now at the playhead")}">${tr("+ Add current view")}</button>
+              <span class="tl-inc" title="${tr("What a view you add records besides the camera")}">${tr("Include:")}
+                <label><input type="checkbox" id="tl-inc-clip" checked /> ${tr("Clipping")}</label>
+                <label><input type="checkbox" id="tl-inc-crop" checked /> ${tr("Cropping")}</label>
+                <label><input type="checkbox" id="tl-inc-tf" checked /> ${tr("Transfer function")}</label>
               </span>
-              <span id="tl-bm-wrap" style="display:inline-flex;gap:0.3em"><select id="tl-bm" style="max-width:11em"></select><button type="button" id="tl-addbm">+ Saved view</button></span>
-              <button type="button" id="tl-clearkeys">Clear</button>
+              <span id="tl-bm-wrap" style="display:inline-flex;gap:0.3em"><select id="tl-bm" style="max-width:11em"></select><button type="button" id="tl-addbm">${tr("+ Saved view")}</button></span>
+              <button type="button" id="tl-clearkeys">${tr("Clear")}</button>
             </div>
             <div class="tl-tracks" id="tl-tracks">
-              <div class="tl-row ruler"><span class="tl-lbl" id="tl-rlbl">Time</span><div class="tl-axis" id="tl-ruler"></div></div>
+              <div class="tl-row ruler"><span class="tl-lbl" id="tl-rlbl">${tr("Time")}</span><div class="tl-axis" id="tl-ruler"></div></div>
               <div id="tl-lanes"></div>
               <div class="tl-over"><div><div class="tl-playhead" id="tl-playhead" style="left:0%"></div></div></div>
             </div>
@@ -167,59 +168,59 @@ export function createTimeline({
 
       <div data-pane="settings" hidden>
         <div class="tl-f">
-          <label data-for="path turntable"><span>Duration (s)</span><input id="tl-duration" type="number" min="1" max="600" step="1" value="10" /></label>
-          <label data-for="path"><span>At the end</span><select id="tl-loop"><option value="stop">Stop at the last view</option><option value="return">Return to the first</option><option value="pingpong">Back and forth</option></select></label>
-          <label data-for="path"><span>Movement</span><select id="tl-ease"><option value="smooth">Ease in and out</option><option value="linear">Constant speed</option></select></label>
-          <label data-for="turntable"><span>Turn (degrees)</span><input id="tl-angle" type="number" min="1" max="3600" value="360" /></label>
-          <label data-for="turntable" class="wide"><span>Rotate about</span><select id="tl-turnaxis" title="The X, Y and Z axes and the axes of the current view (vertical, horizontal, line of sight) run through the centre of the volume. Counter-clockwise is seen from the positive end of the axis, so the volume seems to turn the other way.">
-            <option value="up">The up axis (through the point you look at)</option>
+          <label data-for="path turntable"><span>${tr("Duration (s)")}</span><input id="tl-duration" type="number" min="1" max="600" step="1" value="10" /></label>
+          <label data-for="path"><span>${tr("At the end")}</span><select id="tl-loop"><option value="stop">${tr("Stop at the last view")}</option><option value="return">${tr("Return to the first")}</option><option value="pingpong">${tr("Back and forth")}</option></select></label>
+          <label data-for="path"><span>${tr("Movement")}</span><select id="tl-ease"><option value="smooth">${tr("Ease in and out")}</option><option value="linear">${tr("Constant speed")}</option></select></label>
+          <label data-for="turntable"><span>${tr("Turn (degrees)")}</span><input id="tl-angle" type="number" min="1" max="3600" value="360" /></label>
+          <label data-for="turntable" class="wide"><span>${tr("Rotate about")}</span><select id="tl-turnaxis" title="${tr("The X, Y and Z axes and the axes of the current view (vertical, horizontal, line of sight) run through the centre of the volume. Counter-clockwise is seen from the positive end of the axis, so the volume seems to turn the other way.")}">
+            <option value="up">${tr("The up axis (through the point you look at)")}</option>
             <optgroup label="Through the centre of the volume">
-              <option value="x">X axis</option><option value="y">Y axis</option><option value="z">Z axis</option>
-              <option value="screen-up">Screen vertical (current view)</option>
-              <option value="screen-right">Screen horizontal (current view)</option>
-              <option value="view">Line of sight (current view)</option>
+              <option value="x">${tr("X axis")}</option><option value="y">${tr("Y axis")}</option><option value="z">${tr("Z axis")}</option>
+              <option value="screen-up">${tr("Screen vertical (current view)")}</option>
+              <option value="screen-right">${tr("Screen horizontal (current view)")}</option>
+              <option value="view">${tr("Line of sight (current view)")}</option>
             </optgroup></select></label>
-          <label data-for="turntable"><span>Direction</span><select id="tl-dir"><option value="1">Counter-clockwise</option><option value="-1">Clockwise</option></select></label>
-          <label data-for="turntable"><span>Each pass</span><select id="tl-tend"><option value="return">Full turn, then again</option><option value="pingpong">Back and forth</option></select></label>
-          <label data-for="turntable" class="wide" id="tl-start-wrap"><span>Start from</span><select id="tl-start"><option value="">The current view</option></select></label>
-          <label data-for="slices" class="wide"><span>Slice view</span><select id="tl-slice"></select></label>
-          <label data-for="slices"><span>From</span><input id="tl-from" type="number" min="0" value="0" /></label>
-          <label data-for="slices"><span>To</span><input id="tl-to" type="number" min="0" value="0" /></label>
-          <label data-for="slices"><span>Every</span><input id="tl-step" type="number" min="1" value="1" /></label>
-          <label data-for="slices"><span>Slices per second</span><input id="tl-speed" type="number" min="1" max="240" value="10" /></label>
-          <label data-for="slices"><span>Direction</span><select id="tl-pingpong"><option value="0">One way</option><option value="1">Back and forth</option></select></label>
-          <label data-for="slices"><span>Area (render)</span><select id="tl-area"><option value="whole">Whole slice</option><option value="visible">Visible area</option></select></label>
-          <label class="check wide" data-for="path turntable"><input type="checkbox" id="tl-preload" checked /> <span>Load the data of the whole path first</span></label>
-          <label class="check wide"><input type="checkbox" id="tl-touch" checked /> <span>Pause when I touch the view</span></label>
+          <label data-for="turntable"><span>${tr("Direction")}</span><select id="tl-dir"><option value="1">${tr("Counter-clockwise")}</option><option value="-1">${tr("Clockwise")}</option></select></label>
+          <label data-for="turntable"><span>${tr("Each pass")}</span><select id="tl-tend"><option value="return">${tr("Full turn, then again")}</option><option value="pingpong">${tr("Back and forth")}</option></select></label>
+          <label data-for="turntable" class="wide" id="tl-start-wrap"><span>${tr("Start from")}</span><select id="tl-start"><option value="">${tr("The current view")}</option></select></label>
+          <label data-for="slices" class="wide"><span>${tr("Slice view")}</span><select id="tl-slice"></select></label>
+          <label data-for="slices"><span>${tr("From")}</span><input id="tl-from" type="number" min="0" value="0" /></label>
+          <label data-for="slices"><span>${tr("To")}</span><input id="tl-to" type="number" min="0" value="0" /></label>
+          <label data-for="slices"><span>${tr("Every")}</span><input id="tl-step" type="number" min="1" value="1" /></label>
+          <label data-for="slices"><span>${tr("Slices per second")}</span><input id="tl-speed" type="number" min="1" max="240" value="10" /></label>
+          <label data-for="slices"><span>${tr("Direction")}</span><select id="tl-pingpong"><option value="0">${tr("One way")}</option><option value="1">${tr("Back and forth")}</option></select></label>
+          <label data-for="slices"><span>${tr("Area (render)")}</span><select id="tl-area"><option value="whole">${tr("Whole slice")}</option><option value="visible">${tr("Visible area")}</option></select></label>
+          <label class="check wide" data-for="path turntable"><input type="checkbox" id="tl-preload" checked /> <span>${tr("Load the data of the whole path first")}</span></label>
+          <label class="check wide"><input type="checkbox" id="tl-touch" checked /> <span>${tr("Pause when I touch the view")}</span></label>
         </div>
-        <p class="tl-sub" data-for="turntable">The camera circles the volume from the view you have now, with the clipping, cropping and transfer function it has now. A full turn ends where it began, so it loops.</p>
-        <p class="tl-sub" data-for="slices">Rendered slices are drawn at one pixel per voxel with the window and colours of the slice view. Slices are fetched one at a time while a sweep plays.</p>
+        <p class="tl-sub" data-for="turntable">${tr("The camera circles the volume from the view you have now, with the clipping, cropping and transfer function it has now. A full turn ends where it began, so it loops.")}</p>
+        <p class="tl-sub" data-for="slices">${tr("Rendered slices are drawn at one pixel per voxel with the window and colours of the slice view. Slices are fetched one at a time while a sweep plays.")}</p>
       </div>
 
       <div data-pane="render" hidden>
         <div class="tl-f">
-          <label data-for="path turntable"><span>Image size</span><select id="tl-size">${sizeOptions}</select></label>
-          <label><span>Frames per second</span><select id="tl-fps"><option>24</option><option>25</option><option selected>30</option><option>60</option></select></label>
-          <label><span>Save as</span><select id="tl-out"><option value="mp4">MP4 video (H.264)</option><option value="zip">Image sequence (zip)</option></select></label>
-          <label id="tl-q-wrap"><span>Video quality</span><select id="tl-quality"><option value="medium">Medium</option><option value="high" selected>High</option><option value="max">Very high</option></select></label>
-          <label id="tl-fmt-wrap" hidden><span>Image format</span><select id="tl-fmt"><option value="png">PNG</option><option value="tiff">TIFF</option><option value="jpeg">JPEG</option></select></label>
+          <label data-for="path turntable"><span>${tr("Image size")}</span><select id="tl-size">${sizeOptions}</select></label>
+          <label><span>${tr("Frames per second")}</span><select id="tl-fps"><option>24</option><option>25</option><option selected>30</option><option>60</option></select></label>
+          <label><span>${tr("Save as")}</span><select id="tl-out"><option value="mp4">${tr("MP4 video (H.264)")}</option><option value="zip">${tr("Image sequence (zip)")}</option></select></label>
+          <label id="tl-q-wrap"><span>${tr("Video quality")}</span><select id="tl-quality"><option value="medium">${tr("Medium")}</option><option value="high" selected>${tr("High")}</option><option value="max">${tr("Very high")}</option></select></label>
+          <label id="tl-fmt-wrap" hidden><span>${tr("Image format")}</span><select id="tl-fmt"><option value="png">PNG</option><option value="tiff">TIFF</option><option value="jpeg">JPEG</option></select></label>
         </div>
-        <div class="tl-line"><button type="button" class="primary" id="tl-go">Render animation</button><button type="button" id="tl-copylink" title="A link that plays this animation, without saving it"${store?.local ? ' style="display:none"' : ""}>Copy link to this animation</button></div>
+        <div class="tl-line"><button type="button" class="primary" id="tl-go">${tr("Render animation")}</button><button type="button" id="tl-copylink" title="${tr("A link that plays this animation, without saving it")}"${store?.local ? ' style="display:none"' : ""}>${tr("Copy link to this animation")}</button></div>
         <p class="tl-sub" id="tl-info"></p>
       </div>
 
       <div data-pane="saved" id="tl-saved-box" hidden>
         <div class="tl-line first" id="tl-import" hidden>
-          <span class="tl-sub" id="tl-import-text"></span><button type="button" id="tl-import-btn">Move them to my paths</button>
+          <span class="tl-sub" id="tl-import-text"></span><button type="button" id="tl-import-btn">${tr("Move them to my paths")}</button>
         </div>
         <div class="tl-line first">
-          <select id="tl-saved" aria-label="Saved paths"></select>
-          <button type="button" id="tl-load">Load</button><button type="button" id="tl-playsaved">Play</button><button type="button" id="tl-link"${store?.local ? ' style="display:none"' : ""}>Copy link</button><button type="button" id="tl-short" title="Make a short /s/ link that plays this path without signing in">/s/ link</button><button type="button" id="tl-visibility">Make public</button><button type="button" id="tl-delete">Delete</button>
+          <select id="tl-saved" aria-label="${tr("Saved paths")}"></select>
+          <button type="button" id="tl-load">${tr("Load")}</button><button type="button" id="tl-playsaved">${tr("Play")}</button><button type="button" id="tl-link"${store?.local ? ' style="display:none"' : ""}>${tr("Copy link")}</button><button type="button" id="tl-short" title="${tr("Make a short /s/ link that plays this path without signing in")}">${tr("/s/ link")}</button><button type="button" id="tl-visibility">${tr("Make public")}</button><button type="button" id="tl-delete">${tr("Delete")}</button>
         </div>
         <div class="tl-line" id="tl-save-row">
-          <input id="tl-name" maxlength="80" placeholder="Name" aria-label="Name for saving" />
-          <label style="display:${store?.local ? "none" : "flex"};gap:0.3em;align-items:center" title="Everybody who can see this volume can play it"><input type="checkbox" id="tl-public" /> Public</label>
-          <button type="button" class="primary" id="tl-save">Save path</button>
+          <input id="tl-name" maxlength="80" placeholder="${tr("Name")}" aria-label="${tr("Name for saving")}" />
+          <label style="display:${store?.local ? "none" : "flex"};gap:0.3em;align-items:center" title="${tr("Everybody who can see this volume can play it")}"><input type="checkbox" id="tl-public" /> ${tr("Public")}</label>
+          <button type="button" class="primary" id="tl-save">${tr("Save path")}</button>
         </div>
         <p class="tl-sub tl-saved-hint" id="tl-save-hint"></p>
       </div>
@@ -299,7 +300,7 @@ export function createTimeline({
     const isPath = kind() === "path";
     $("tl-lanes").hidden = !isPath;
     renderRuler();
-    $("tl-rlbl").textContent = isPath ? "Time" : KIND_LABEL[kind()];
+    $("tl-rlbl").textContent = isPath ? tr("Time") : KIND_LABEL[kind()];
     if (!isPath) { $("tl-lanes").innerHTML = ""; $("tl-hint").textContent = ""; return; }
     const D = duration();
     $("tl-lanes").innerHTML = LANES.map(([lane, label, has]) => {
@@ -310,14 +311,14 @@ export function createTimeline({
       });
       const marks = mine.map(([k, i]) => {
         const cls = ["tl-key", lane === "view" ? "" : "on", i === sel ? "sel" : "", (lane === "clip" && isClipped(k)) || (lane === "crop" && isCropped(k)) ? "cut" : ""].filter(Boolean).join(" ");
-        const note = lane === "clip" ? (isClipped(k) ? " (cuts the volume)" : " (whole volume)") : lane === "crop" ? (isCropped(k) ? " (crops the volume)" : " (no cropping)") : "";
-        const title = `${k.name ? `${k.name} \u2014 ` : ""}View ${i + 1} at ${fmtTime(k.at * D)}${note}`;
+        const note = lane === "clip" ? (isClipped(k) ? tr(" (cuts the volume)") : tr(" (whole volume)")) : lane === "crop" ? (isCropped(k) ? tr(" (crops the volume)") : tr(" (no cropping)")) : "";
+        const title = tr("{x}View {x2} at {fmtTime}{note}", { x: k.name ? `${k.name} \u2014 ` : "", x2: i + 1, fmtTime: fmtTime(k.at * D), note });
         return `<button type="button" class="${cls}" data-i="${i}" data-lane="${lane}" style="left:${k.at * 100}%" title="${esc(title)}" aria-label="${esc(title)}"></button>`;
       });
       return `<div class="tl-row" data-lane="${lane}"><span class="tl-lbl">${label}</span><div class="tl-axis">${segs.join("")}${marks.join("")}</div></div>`;
     }).join("");
-    $("tl-hint").textContent = keys.length ? "Click the strip to move the playhead; drag a diamond to retime it; Delete removes the selected view."
-      : "Turn the 3D view to where the path starts and add it; move the playhead, change the view, add the next. Two views make a path.";
+    $("tl-hint").textContent = keys.length ? tr("Click the strip to move the playhead; drag a diamond to retime it; Delete removes the selected view.")
+      : tr("Turn the 3D view to where the path starts and add it; move the playhead, change the view, add the next. Two views make a path.");
     $("tl-hint").title = $("tl-hint").textContent;
   }
 
@@ -336,23 +337,23 @@ export function createTimeline({
     $("tl-tlgrid").classList.toggle("with-ins", !box.hidden);
     if (box.hidden) return;
     const D = duration();
-    const clipState = hasClip(k) ? (isClipped(k) ? "cutting" : "whole volume") : "left alone";
-    const cropState = hasCrop(k) ? (isCropped(k) ? `${k.crop.length} shape${k.crop.length === 1 ? "" : "s"}` : "none") : "left alone";
-    const tfState = hasTf(k) ? esc(k.tf.preset) : "left alone";
+    const clipState = hasClip(k) ? (isClipped(k) ? tr("cutting") : tr("whole volume")) : tr("left alone");
+    const cropState = hasCrop(k) ? (isCropped(k) ? tn(k.crop.length, "{n} shape", "{n} shapes") : tr("none")) : tr("left alone");
+    const tfState = hasTf(k) ? esc(k.tf.preset) : tr("left alone");
     // "left alone" = the view does not touch it, so it stays as it is on the way there
     box.innerHTML = `
       <div class="tl-f">
-        <label><span>View ${sel + 1} of ${keys.length}</span><input id="tl-k-name" maxlength="80" placeholder="Name (optional)" value="${esc(k.name || "")}" /></label>
-        <label><span>Time (s)</span><input id="tl-k-time" type="number" min="0" max="${D}" step="0.1" value="${(k.at * D).toFixed(2)}" /></label>
+        <label><span>${tr("View {x} of {length}", { x: sel + 1, length: keys.length })}</span><input id="tl-k-name" maxlength="80" placeholder="${tr("Name (optional)")}" value="${esc(k.name || "")}" /></label>
+        <label><span>${tr("Time (s)")}</span><input id="tl-k-time" type="number" min="0" max="${D}" step="0.1" value="${(k.at * D).toFixed(2)}" /></label>
       </div>
-      <div class="acts"><span class="lbl">Camera</span><button type="button" id="tl-k-view" title="Replace this view's camera with the one you see now">Take current</button>
-        <button type="button" id="tl-k-rm" title="Remove this view from the path">Remove</button></div>
-      <div class="acts"><span class="lbl" title="Clipping planes: ${clipState}">Clipping <em>${clipState}</em></span>
-        <button type="button" id="tl-k-clip" title="Record the clipping planes you see now">Take current</button><button type="button" id="tl-k-clip-x" ${hasClip(k) ? "" : "disabled"}>Clear</button></div>
-      <div class="acts"><span class="lbl" title="Crop shapes: ${cropState}">Cropping <em>${cropState}</em></span>
-        <button type="button" id="tl-k-crop" title="Record the crop shapes you see now (none switched on: no cropping at this view)">Take current</button><button type="button" id="tl-k-crop-x" ${hasCrop(k) ? "" : "disabled"}>Clear</button></div>
-      <div class="acts"><span class="lbl" title="Transfer function: ${tfState}">Transfer fn <em>${tfState}</em></span>
-        <button type="button" id="tl-k-tf" title="Record the transfer function you see now">Take current</button><button type="button" id="tl-k-tf-x" ${hasTf(k) ? "" : "disabled"}>Clear</button></div>`;
+      <div class="acts"><span class="lbl">${tr("Camera")}</span><button type="button" id="tl-k-view" title="${tr("Replace this view's camera with the one you see now")}">${tr("Take current")}</button>
+        <button type="button" id="tl-k-rm" title="${tr("Remove this view from the path")}">${tr("Remove")}</button></div>
+      <div class="acts"><span class="lbl" title="${tr("Clipping planes: {clipState}", { clipState })}">${tr("Clipping <em>{clipState}</em>", { clipState })}</span>
+        <button type="button" id="tl-k-clip" title="${tr("Record the clipping planes you see now")}">${tr("Take current")}</button><button type="button" id="tl-k-clip-x" ${hasClip(k) ? "" : "disabled"}>${tr("Clear")}</button></div>
+      <div class="acts"><span class="lbl" title="${tr("Crop shapes: {cropState}", { cropState })}">${tr("Cropping <em>{cropState}</em>", { cropState })}</span>
+        <button type="button" id="tl-k-crop" title="${tr("Record the crop shapes you see now (none switched on: no cropping at this view)")}">${tr("Take current")}</button><button type="button" id="tl-k-crop-x" ${hasCrop(k) ? "" : "disabled"}>${tr("Clear")}</button></div>
+      <div class="acts"><span class="lbl" title="${tr("Transfer function: {tfState}", { tfState })}">${tr("Transfer fn <em>{tfState}</em>", { tfState })}</span>
+        <button type="button" id="tl-k-tf" title="${tr("Record the transfer function you see now")}">${tr("Take current")}</button><button type="button" id="tl-k-tf-x" ${hasTf(k) ? "" : "disabled"}>${tr("Clear")}</button></div>`;
     const viewer = () => getViewer();
     const withViewer = (fn) => { try { fn(viewer()); acceptView(); changed(); } catch (err) { setStatus(err.message || String(err), true); } };
     $("tl-k-name").addEventListener("change", (e) => { keys[sel].name = e.target.value.trim().slice(0, 80) || undefined; if (!keys[sel].name) delete keys[sel].name; changed(); });
@@ -364,9 +365,9 @@ export function createTimeline({
     }));
     $("tl-k-clip").addEventListener("click", () => withViewer((v) => { const n = readPose(v.camera, v.renderer); keys[sel].clipMin = n.clipMin; keys[sel].clipMax = n.clipMax; }));
     $("tl-k-clip-x").addEventListener("click", () => { delete keys[sel].clipMin; delete keys[sel].clipMax; changed(); });
-    $("tl-k-crop").addEventListener("click", () => withViewer((v) => { const shapes = readCrop(v.renderer); if (!shapes) throw new Error("This viewer has no crop shapes"); keys[sel].crop = shapes; }));
+    $("tl-k-crop").addEventListener("click", () => withViewer((v) => { const shapes = readCrop(v.renderer); if (!shapes) throw new Error(tr("This viewer has no crop shapes")); keys[sel].crop = shapes; }));
     $("tl-k-crop-x").addEventListener("click", () => { delete keys[sel].crop; changed(); });
-    $("tl-k-tf").addEventListener("click", () => withViewer((v) => { const tf = readTf(v); if (!tf) throw new Error("This view has no transfer function"); keys[sel].tf = tf; }));
+    $("tl-k-tf").addEventListener("click", () => withViewer((v) => { const tf = readTf(v); if (!tf) throw new Error(tr("This view has no transfer function")); keys[sel].tf = tf; }));
     $("tl-k-tf-x").addEventListener("click", () => { delete keys[sel].tf; changed(); });
   }
 
@@ -455,13 +456,13 @@ export function createTimeline({
     const fps = num("tl-fps");
     if (k === "slices") {
       const s = sliceInfo();
-      if (!s) return { error: "Open a slice view first" };
+      if (!s) return { error: tr("Open a slice view first") };
       const indices = sweepIndices(Math.round(num("tl-from")), Math.round(num("tl-to")), num("tl-step"), $("tl-pingpong").value === "1");
-      if (!indices.length) return { error: "Nothing to render" };
+      if (!indices.length) return { error: tr("Nothing to render") };
       return { kind: k, count: indices.length, indices, axis: s.axis, fps };
     }
-    if (!threeDVisible()) return { error: "Switch to the 3D or quad layout first" };
-    if (k === "path" && keys.length < 2) return { error: "Add at least two views to the path" };
+    if (!threeDVisible()) return { error: tr("Switch to the 3D or quad layout first") };
+    if (k === "path" && keys.length < 2) return { error: tr("Add at least two views to the path") };
     const spec = buildSpec().spec;
     const count = Math.max(2, Math.round(duration() * fps * (spec.end === "pingpong" ? 2 : 1)));
     return { kind: k, count, fps };
@@ -496,13 +497,13 @@ export function createTimeline({
     if (k === "path") spec.end = $("tl-loop").value;
     if (k === "slices") {
       const s = sliceInfo();
-      if (!s) return { error: "Open a slice view first" };
+      if (!s) return { error: tr("Open a slice view first") };
       spec.axis = s.axis;
       spec.from_index = Math.max(0, Math.round(num("tl-from")));
       spec.to_index = Math.max(0, Math.round(num("tl-to")));
       spec.end = $("tl-pingpong").value === "1" ? "pingpong" : "return";
     }
-    if (k === "path" && spec.keys.length < 2) return { error: "Add at least two views to the path" };
+    if (k === "path" && spec.keys.length < 2) return { error: tr("Add at least two views to the path") };
     return { spec };
   }
 
@@ -522,7 +523,7 @@ export function createTimeline({
       $("tl-tend").value = spec.end === "pingpong" ? "pingpong" : "return";
       $("tl-start").querySelector('option[value="saved"]')?.remove();
       savedStart = spec.start ? structuredClone(spec.start) : null;
-      if (savedStart) $("tl-start").insertBefore(new Option(`${savedStart.name || "A saved view"} (saved with the path)`, "saved"), $("tl-start").options[1] ?? null);
+      if (savedStart) $("tl-start").insertBefore(new Option(tr("{name} (saved with the path)", { name: savedStart.name || tr("A saved view") }), "saved"), $("tl-start").options[1] ?? null);
       $("tl-start").value = savedStart ? "saved" : "";
     }
     if (spec.kind === "path") {
@@ -547,7 +548,7 @@ export function createTimeline({
   function fillSlices() {
     const keep = $("tl-slice").value;
     const list = slicesList();
-    $("tl-slice").innerHTML = list.length ? list.map((s) => `<option value="${s.axis}">${esc(s.label)}</option>`).join("") : `<option value="">No slice view is open</option>`;
+    $("tl-slice").innerHTML = list.length ? list.map((s) => `<option value="${s.axis}">${esc(s.label)}</option>`).join("") : `<option value="">${tr("No slice view is open")}</option>`;
     if (list.some((s) => s.axis === keep)) $("tl-slice").value = keep;
     const s = sliceInfo();
     if (s) {
@@ -567,11 +568,11 @@ export function createTimeline({
   async function refreshBookmarks() {
     bookmarkList = bookmarks ? (await bookmarks.list()).filter((e) => e.spec.pose) : [];
     const label = (e) => `${esc(e.name)}${e.scope === "private" ? " (private)" : ""}`;
-    $("tl-bm").innerHTML = bookmarkList.length ? bookmarkList.map((e) => `<option value="${bmKey(e)}">${label(e)}</option>`).join("") : `<option value="">No saved views</option>`;
+    $("tl-bm").innerHTML = bookmarkList.length ? bookmarkList.map((e) => `<option value="${bmKey(e)}">${label(e)}</option>`).join("") : `<option value="">${tr("No saved views")}</option>`;
     $("tl-addbm").disabled = !bookmarkList.length;
     const keep = $("tl-start").value;
     const saved = $("tl-start").querySelector('option[value="saved"]');
-    $("tl-start").innerHTML = `<option value="">The current view</option>` + (saved ? saved.outerHTML : "") + bookmarkList.map((e) => `<option value="${bmKey(e)}">${label(e)}</option>`).join("");
+    $("tl-start").innerHTML = `<option value="">${tr("The current view")}</option>` + (saved ? saved.outerHTML : "") + bookmarkList.map((e) => `<option value="${bmKey(e)}">${label(e)}</option>`).join("");
     if ([...$("tl-start").options].some((o) => o.value === keep)) $("tl-start").value = keep;
   }
 
@@ -600,7 +601,7 @@ export function createTimeline({
     $("tl-go").disabled = !!p.error || running;
     $("tl-play").disabled = !!buildSpec().error && !(player && player.state !== "idle");
     $("tl-info").textContent = p.error ? p.error
-      : `${p.count} frames, ${(p.count / p.fps).toFixed(p.count / p.fps < 10 ? 1 : 0)} s at ${p.fps} per second${size ? `, ${size.width} \u00d7 ${size.height} px` : ""}.${k === "slices" ? "" : " Each frame waits until its data is loaded and the image is clean, so this takes a while."}`;
+      : tr("{count} frames, {toFixed} s at {fps} per second{x}.{x2}", { count: p.count, toFixed: (p.count / p.fps).toFixed(p.count / p.fps < 10 ? 1 : 0), fps: p.fps, x: size ? `, ${size.width} \u00d7 ${size.height} px` : "", x2: k === "slices" ? "" : tr(" Each frame waits until its data is loaded and the image is clean, so this takes a while.") });
     $("tl-copylink").disabled = !!buildSpec().error;
   }
 
@@ -630,10 +631,10 @@ export function createTimeline({
   async function playSpec(spec, startAt = 0) {
     if (!player) return;
     await backToMyView();
-    setStatus(spec.preload && spec.kind !== "slices" ? "Loading the data first\u2026" : "");
+    setStatus(spec.preload && spec.kind !== "slices" ? tr("Loading the data first…") : "");
     try {
       await player.play(spec, { startAt });
-      setStatus(player.state === "idle" ? "" : "Playing. Drag along the timeline to jump; the bar over the view pauses or stops it.");
+      setStatus(player.state === "idle" ? "" : tr("Playing. Drag along the timeline to jump; the bar over the view pauses or stops it."));
     } catch (err) {
       console.error("[play]", err);
       setStatus(err.message || String(err), true);
@@ -641,7 +642,7 @@ export function createTimeline({
   }
 
   async function copy(url, message) {
-    try { await navigator.clipboard.writeText(url); setStatus(message); } catch (_) { window.prompt("Copy this link", url); }
+    try { await navigator.clipboard.writeText(url); setStatus(message); } catch (_) { window.prompt(tr("Copy this link"), url); }
   }
 
   // ------------------------------------------------------------------------------------ saved
@@ -652,27 +653,27 @@ export function createTimeline({
     saved = store ? await store.list() : [];
     const opt = (e) => `<option value="${skey(e)}">${esc(e.name)}${e.isPublic || store?.local ? "" : " (private)"}${!e.mine && e.author ? ` \u00b7 ${esc(e.author)}` : ""}</option>`;
     const group = (label, list) => list.length ? `<optgroup label="${label}">${list.map(opt).join("")}</optgroup>` : "";
-    $("tl-saved").innerHTML = saved.length ? group("Yours", saved.filter((e) => e.mine)) + group("Public, by others", saved.filter((e) => !e.mine)) : `<option value="">No saved paths yet</option>`;
+    $("tl-saved").innerHTML = saved.length ? group(tr("Yours"), saved.filter((e) => e.mine)) + group(tr("Public, by others"), saved.filter((e) => !e.mine)) : `<option value="">${tr("No saved paths yet")}</option>`;
     if (select && saved.some((e) => skey(e) === select)) $("tl-saved").value = select;
     updateSavedButtons();
     const n = store?.canSave ? store.localCount() : 0;
     $("tl-import").hidden = !n;
-    if (n) $("tl-import-text").textContent = `${n} path${n === 1 ? " is" : "s are"} still saved in this browser only. Paths now live in your account, private to you until you make them public.`;
+    if (n) $("tl-import-text").textContent = tn(n, "{n} path is still saved in this browser only. Paths now live in your account, private to you until you make them public.", "{n} paths are still saved in this browser only. Paths now live in your account, private to you until you make them public.");
   }
   function updateSavedButtons() {
     const e = selected();
     for (const id of ["tl-load", "tl-playsaved", "tl-link"]) $(id).disabled = !e;
     $("tl-delete").disabled = !e || !e.canEdit;
     $("tl-visibility").disabled = !e || !e.canEdit;
-    $("tl-visibility").textContent = e?.isPublic ? "Make private" : "Make public";
+    $("tl-visibility").textContent = e?.isPublic ? tr("Make private") : tr("Make public");
     $("tl-visibility").hidden = !store?.canSave || !!store?.local;
     $("tl-short").hidden = !store?.canShortLink;
     $("tl-short").disabled = !e || !store?.canShortLinkTo(e);
     $("tl-short").classList.toggle("on", !!e?.shortLink);
-    $("tl-short").textContent = e?.shortLink ? "/s/ link \u2713" : "/s/ link";
+    $("tl-short").textContent = e?.shortLink ? `${tr("/s/ link")} \u2713` : tr("/s/ link");
     $("tl-short").title = e?.shortLink
-      ? `Short link /s/${e.shortLink.code}: show, copy or delete it`
-      : "Make a short /s/ link that plays this path without signing in";
+      ? tr("Short link /s/{code}: show, copy or delete it", { code: e.shortLink.code })
+      : tr("Make a short /s/ link that plays this path without signing in");
     $("tl-playsaved").hidden = !player;
   }
 
@@ -724,8 +725,8 @@ export function createTimeline({
       const url = new URL(pageUrl());
       url.searchParams.delete("play");
       url.searchParams.set(ANIM_PARAM, text);
-      if (url.href.length > ANIM_MAX_CHARS) { setStatus(`This animation is too long for a link (${url.href.length} characters). Save it for everyone and copy that link instead.`, true); return; }
-      await copy(url.href, "Link copied. Opening it plays this animation.");
+      if (url.href.length > ANIM_MAX_CHARS) { setStatus(tr("This animation is too long for a link ({length} characters). Save it for everyone and copy that link instead.", { length: url.href.length }), true); return; }
+      await copy(url.href, tr("Link copied. Opening it plays this animation."));
     } catch (err) { setStatus(err.message || String(err), true); }
   });
 
@@ -742,7 +743,7 @@ export function createTimeline({
   if (!player) { $("tl-play").hidden = true; $("tl-stop").hidden = true; }
   const syncPlay = (state) => {
     $("tl-play").textContent = state === "playing" ? "\u23f8" : "\u25b6";
-    $("tl-play").title = state === "playing" ? "Pause" : state === "paused" ? "Continue" : "Play from the playhead";
+    $("tl-play").title = state === "playing" ? tr("Pause") : state === "paused" ? tr("Continue") : tr("Play from the playhead");
     if (state === "idle") setStatus("");
     refresh();
   };
@@ -812,20 +813,20 @@ export function createTimeline({
     let dialog = null; // the short-link dialog, while it is open
     $("tl-save-row").hidden = !store.canSave;
     $("tl-save-hint").textContent = !store.canSave
-      ? "Sign in to save paths. You can play the public ones."
-      : store.local ? "Saved paths are kept on the disk with the volume. Saving under the name of one you have replaces it."
-      : "A saved path is private to you until you make it public: then everybody who can see this volume can play it. Saving under the name of one of yours replaces it."
-        + (store.canShortLink ? " Copy link opens it for anybody who may play it (a private one only for you); /s/ link also works without an account." : " Copy link opens it for anybody who may play it (a private one only for you).");
+      ? tr("Sign in to save paths. You can play the public ones.")
+      : store.local ? tr("Saved paths are kept on the disk with the volume. Saving under the name of one you have replaces it.")
+      : tr("A saved path is private to you until you make it public: then everybody who can see this volume can play it. Saving under the name of one of yours replaces it.")
+        + (store.canShortLink ? tr(" Copy link opens it for anybody who may play it (a private one only for you); /s/ link also works without an account.") : tr(" Copy link opens it for anybody who may play it (a private one only for you)."));
     $("tl-saved").addEventListener("change", updateSavedButtons);
     $("tl-load").addEventListener("click", () => {
       const e = selected(); if (!e) return;
       applySpec(e.spec); $("tl-name").value = e.name; $("tl-public").checked = e.isPublic;
-      setStatus(`Loaded \u201c${e.name}\u201d.`);
+      setStatus(tr("Loaded “{name}”.", { name: e.name }));
     });
     $("tl-playsaved").addEventListener("click", () => { const e = selected(); if (e) { applySpec(e.spec); playSpec(e.spec); } });
     $("tl-link").addEventListener("click", () => {
       const e = selected(); const url = e && store.link(e);
-      if (url) copy(url, `Link copied. Opening it plays this path.${e.isPublic ? "" : " It works only for you while the path is private: make it public to share it."}`);
+      if (url) copy(url, tr("Link copied. Opening it plays this path.{x}", { x: e.isPublic ? "" : tr(" It works only for you while the path is private: make it public to share it.") }));
     });
     $("tl-short").addEventListener("click", () => {
       const e = selected();
@@ -836,7 +837,7 @@ export function createTimeline({
       try {
         const updated = await store.setPublic(e, !e.isPublic);
         await refreshSaved(skey(updated));
-        setStatus(updated.isPublic ? `\u201c${updated.name}\u201d is public now.` : `\u201c${updated.name}\u201d is private now.`);
+        setStatus(updated.isPublic ? tr("“{name}” is public now.", { name: updated.name }) : tr("“{name}” is private now.", { name: updated.name }));
       } catch (err) { setStatus(err.message || String(err), true); }
     });
     $("tl-delete").addEventListener("click", async () => {
@@ -857,7 +858,7 @@ export function createTimeline({
       try {
         const entry = await store.save($("tl-name").value, built.spec, { isPublic: $("tl-public").checked });
         await refreshSaved(skey(entry));
-        setStatus(store.local ? `Saved \u201c${entry.name}\u201d.` : `Saved \u201c${entry.name}\u201d (${entry.isPublic ? "public" : "private"}).`);
+        setStatus(store.local ? tr("Saved “{name}”.", { name: entry.name }) : entry.isPublic ? tr("Saved \u201c{name}\u201d (public).", { name: entry.name }) : tr("Saved \u201c{name}\u201d (private).", { name: entry.name }));
       } catch (err) { setStatus(err.message || String(err), true); }
     });
     $("tl-import-btn").addEventListener("click", async (ev) => {
@@ -865,7 +866,7 @@ export function createTimeline({
       try {
         const { moved, left } = await store.importLocal();
         await refreshSaved();
-        setStatus(`Moved ${moved} path${moved === 1 ? "" : "s"}.${left ? ` ${left} could not be saved and stay in this browser.` : ""}`, !!left);
+        setStatus(`${tn(moved, "Moved {n} path.", "Moved {n} paths.")}${left ? tr(" {left} could not be saved and stay in this browser.", { left }) : ""}`, !!left);
       } catch (err) { setStatus(err.message || String(err), true); } finally { ev.target.disabled = false; }
     });
   } else $("tl-tab-saved").hidden = true; // (the pane stays, hidden: refreshSaved() still fills its list)

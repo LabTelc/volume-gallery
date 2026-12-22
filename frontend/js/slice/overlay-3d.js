@@ -7,6 +7,7 @@
 // mode uses). The lines are drawn in an SVG layer above the canvas, so they are
 // not occluded by the volume; that is intended for position indicators.
 
+import { tr } from "../i18n.js";
 import { AXIS_COLORS, lineInBox, planeBoxPolygon } from "./geometry.js";
 import { distance, formatLength, measureLabel, voxelToWorld } from "./measure.js";
 import { KINDS, liveText, pointsOf, shown } from "./measure-kinds.js";
@@ -187,7 +188,7 @@ export class Overlay3D {
       const sel = m.id === st.measureSel;
       const color = sel ? "#ffd84a" : "#47e0c6";
       const pts = pointsOf(m);
-      chain(pts, m.kind, color, false, sel ? 2.2 : 1.5, `${measureLabel(m, st.spacing, unit)}${m.acc ? ` \u00b1${+m.acc.toPrecision(2)} vox` : ""}`);
+      chain(pts, m.kind, color, false, sel ? 2.2 : 1.5, `${measureLabel(m, st.spacing, unit)}${m.acc ? tr(" ±{x} vox", { x: +m.acc.toPrecision(2) }) : ""}`);
       pts.forEach((p, i) => ring(p, color, m.id, i, sel));
     }
     if (st.pendingPts.length && KINDS.includes(st.measureKind)) {
@@ -227,7 +228,7 @@ export class Overlay3D {
         const color = sel ? "#ffd84a" : "#7ac7ff";
         this.handles.push({ kind: "note", id: n.id, end: 0, x: px[0], y: px[1] });
         parts.push(`<circle cx="${px[0].toFixed(1)}" cy="${px[1].toFixed(1)}" r="${sel ? 6.5 : 5.5}" fill="${color}" stroke="#000" stroke-opacity="0.8" stroke-width="2"/>`);
-        text(px[0] + 10, px[1] + 4, n.text ? shortNote(n.text) : `Note ${n.id}`, color, "start");
+        text(px[0] + 10, px[1] + 4, n.text ? shortNote(n.text) : tr("Note {id}", { id: n.id }), color, "start");
       }
     }
   }

@@ -1,6 +1,7 @@
 // Where the frames of an animation go: a zip of image files (split into parts below ~1.8 GB), or an
 // H.264 MP4 video written with WebCodecs and a small built-in MP4 muxer.
 
+import { tr } from "./i18n.js";
 import { encodeImage, FORMATS, fileSafe } from "./export-image.js";
 
 // ------------------------------------------------------------------------------------- ZIP
@@ -180,8 +181,8 @@ export class Mp4Writer {
   }
 
   finish() {
-    if (this.samples.length === 0) throw new Error("The video has no frames");
-    if (this.bytes > 0xf0000000) throw new Error("The video is larger than 4 GB: lower the quality or the size, or save an image sequence");
+    if (this.samples.length === 0) throw new Error(tr("The video has no frames"));
+    if (this.bytes > 0xf0000000) throw new Error(tr("The video is larger than 4 GB: lower the quality or the size, or save an image sequence"));
     const ftyp = box("ftyp", ascii("isom"), be32(512), ascii("isom"), ascii("iso2"), ascii("avc1"), ascii("mp41"));
     const moovSize = this.#moov(0).length;
     const moov = this.#moov(ftyp.length + moovSize + 8);
@@ -227,14 +228,14 @@ export class Mp4Sink {
 
   async #start() {
     const config = await h264Config(this.width, this.height, this.fps, this.quality);
-    if (!config) throw new Error(`This browser cannot encode ${this.width} \u00d7 ${this.height} H.264 video. Save an image sequence instead, or choose a smaller size.`);
+    if (!config) throw new Error(tr("This browser cannot encode {width} × {height} H.264 video. Save an image sequence instead, or choose a smaller size.", { width: this.width, height: this.height }));
     this.encoder = new VideoEncoder({
       output: (chunk, meta) => {
         const data = new Uint8Array(chunk.byteLength);
         chunk.copyTo(data);
         if (!this.writer) {
           const description = meta?.decoderConfig?.description;
-          if (!description) { this.error = new Error("The encoder did not provide the H.264 parameters"); return; }
+          if (!description) { this.error = new Error(tr("The encoder did not provide the H.264 parameters")); return; }
           this.writer = new Mp4Writer({ width: this.width, height: this.height, fps: this.fps, avcC: new Uint8Array(description.buffer ? description.buffer.slice(description.byteOffset, description.byteOffset + description.byteLength) : description) });
         }
         this.writer.addSample(data, chunk.type === "key");
@@ -248,10 +249,10 @@ export class Mp4Sink {
     if (!this.encoder) await this.#start();
     if (this.error) throw this.error;
     const { rgba } = frame;
-    if (!rgba) throw new Error("Video needs rendered frames, not raw voxel values");
+    if (!rgba) throw new Error(tr("Video needs rendered frames, not raw voxel values"));
     let data = rgba;
     if (frame.width !== this.width || frame.height !== this.height) {
-      if (frame.width < this.width || frame.height < this.height) throw new Error("The frames changed size during the animation");
+      if (frame.width < this.width || frame.height < this.height) throw new Error(tr("The frames changed size during the animation"));
       data = new Uint8ClampedArray(this.width * this.height * 4);
       for (let y = 0; y < this.height; y++) data.set(rgba.subarray(y * frame.width * 4, (y * frame.width + this.width) * 4), y * this.width * 4);
     }
@@ -264,7 +265,7 @@ export class Mp4Sink {
   async finish() {
     if (this.encoder) await this.encoder.flush();
     if (this.error) throw this.error;
-    if (!this.writer) throw new Error("The video has no frames");
+    if (!this.writer) throw new Error(tr("The video has no frames"));
     this.encoder.close();
     return [{ blob: this.writer.finish(), filename: `${this.base}.mp4` }];
   }

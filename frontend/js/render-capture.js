@@ -1,10 +1,12 @@
 // Capturing the kiln 3D render as pixels once it has finished refining: shared by the image export and
 // the animation renderer.
 
+import { tr } from "./i18n.js";
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
-export const accessExpiredError = () => Object.assign(new Error("Access to the volume\u2019s data expired"), { expired: true });
+export const accessExpiredError = () => Object.assign(new Error(tr("Access to the volume\u2019s data expired")), { expired: true });
 
 /**
  * Waits until the view has finished: nothing left to stream in, drawn at render scale 1.00 and the
@@ -20,16 +22,16 @@ export async function waitForRefined(viewer, { isCurrent = () => true, onProgres
   const started = performance.now();
   let calm = 0;
   while (calm < 4 || performance.now() - started < minMs) {
-    if (!isCurrent()) throw new Error("The volume was reloaded. Try again.");
+    if (!isCurrent()) throw new Error(tr("The volume was reloaded. Try again."));
     if (expired()) throw accessExpiredError();
     const pending = viewer.streamingManager.getStats().pendingCount;
     const ready = pending === 0 && viewer.renderer.renderScale === 1 && viewer.renderer.isConverged;
     calm = ready ? calm + 1 : 0;
     if (performance.now() - started > timeoutMs) return { complete: false };
     onProgress(
-      document.hidden ? "Keep this tab in front: the browser pauses drawing in the background"
-        : ready ? "Rendering\u2026"
-        : `Refining the view\u2026${pending ? ` (${pending} blocks to load)` : ""}`,
+      document.hidden ? tr("Keep this tab in front: the browser pauses drawing in the background")
+        : ready ? tr("Rendering\u2026")
+        : pending ? tr("Refining the view\u2026 ({pending} blocks to load)", { pending }) : tr("Refining the view\u2026"),
     );
     await sleep(150);
   }
@@ -46,7 +48,7 @@ export async function waitForLoaded(viewer, { isCurrent = () => true, timeoutMs 
   const started = performance.now();
   let calm = 0;
   while (calm < 3 || performance.now() - started < minMs) {
-    if (!isCurrent()) throw new Error("The volume was reloaded");
+    if (!isCurrent()) throw new Error(tr("The volume was reloaded"));
     const { pendingCount } = viewer.streamingManager.getStats();
     calm = pendingCount === 0 ? calm + 1 : 0;
     if (performance.now() - started > timeoutMs) return { complete: false };
@@ -109,7 +111,7 @@ export async function resizeCanvasTo(canvas, pane, width, height) {
     if (performance.now() - started > 6000) {
       const got = `${canvas.width} \u00d7 ${canvas.height}`;
       await restore();
-      throw new Error(`The graphics card could not provide a ${width} \u00d7 ${height} image (it gave ${got}). Choose a smaller size.`);
+      throw new Error(tr("The graphics card could not provide a {width} \u00d7 {height} image (it gave {got}). Choose a smaller size.", { width, height, got }));
     }
     await sleep(100);
   }

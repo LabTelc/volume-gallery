@@ -12,6 +12,7 @@
 //     browser contact a third party just by being opened
 //   - footnotes: [^1] in the text, [^1]: the note, on a line of its own (js/report-footnotes.js)
 //   - formulas: KaTeX, whose output is made of plain elements; `trust` stays off (no \href, \includegraphics, ...)
+import { tr } from "./i18n.js";
 import MarkdownIt from "markdown-it";
 import katex from "katex";
 import { shortcodePlugin, imageNameMap, imageIdByName } from "./report-shortcodes.js";
@@ -160,8 +161,8 @@ function build() {
     // an image from elsewhere is not loaded: it would tell that site who reads the report
     const label = escapeHtml(alt || src);
     return SAFE_LINK.test(src) && /^https?:/i.test(src)
-      ? `<a href="${escapeHtml(src)}" target="_blank" rel="noopener noreferrer nofollow" title="External image (not shown)">[image: ${label}]</a>`
-      : `<span title="Only images uploaded to the report are shown">[image: ${label}]</span>`;
+      ? `<a href="${escapeHtml(src)}" target="_blank" rel="noopener noreferrer nofollow" title="${tr("External image (not shown)")}">${tr("[image: {label}]", { label })}</a>`
+      : `<span title="${tr("Only images uploaded to the report are shown")}">${tr("[image: {label}]", { label })}</span>`;
   };
   return md;
 }

@@ -11,6 +11,7 @@
 // The slice itself comes from the original pane's texture (it is never loaded twice). One AbortController per
 // slab: a new slice, a new thickness or mode, leaving the layout or Cancel abort the downloads still running.
 
+import { tr } from "../i18n.js";
 import { slabIndices, slabMemoryClamp } from "./filter-kernels.js";
 import { textureFormatFor } from "./geometry.js";
 
@@ -63,7 +64,7 @@ export class SlabLoader {
         const { assembler } = await views.client.loadPlane(geomOf(k).spec(), { axis, channel: st.channel, priority: 1, signal: job.ac.signal });
         if (this.job !== job) return;
         const plane = assembler.plane;
-        if (plane.width !== width || plane.height !== height) throw new Error("A plane of the slab has a different size");
+        if (plane.width !== width || plane.height !== height) throw new Error(tr("A plane of the slab has a different size"));
         const tex = device.createTexture({ size: [width, height], format: fmt.format, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
         device.queue.writeTexture({ texture: tex }, plane.data, { bytesPerRow: width * fmt.bytes, rowsPerImage: height }, [width, height]);
         this.pipeline.slabAdd(tex, fmt.sample);

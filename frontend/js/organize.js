@@ -4,11 +4,13 @@
 // Self-contained on purpose (no imports): the `api` object is handed in by the page, so the version
 // query string of api.js does not matter here.
 
+import { locale, tr } from "./i18n.js";
+
 export function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const collator = new Intl.Collator(locale(), { numeric: true, sensitivity: "base" });
 export const compareNames = (a, b) => collator.compare(a, b);
 
 /** "a, b ,A" -> ["a", "b"]: commas separate tags; empty ones and case-insensitive duplicates are dropped. */
@@ -67,7 +69,7 @@ export function folderIndex(folders) {
 }
 
 /** <option>s for a folder picker. `exclude` leaves out a folder and everything below it (for moving a folder). */
-export function folderOptionsHtml(idx, selectedId, { exclude = null, topLabel = "Top level (no folder)" } = {}) {
+export function folderOptionsHtml(idx, selectedId, { exclude = null, topLabel = tr("Top level (no folder)") } = {}) {
   const skip = exclude != null ? idx.subtree(exclude) : new Set();
   const opts = [`<option value=""${selectedId == null ? " selected" : ""}>${escapeHtml(topLabel)}</option>`];
   for (const { folder, depth } of idx.flatten()) {
@@ -85,16 +87,16 @@ export function detailsFormHtml(item, idx, p = "details") {
   return `
     <div id="${p}-error" class="error-box" style="display:none"></div>
     <div class="field">
-      <label for="${p}-title">Title</label>
+      <label for="${p}-title">${tr("Title")}</label>
       <input id="${p}-title" value="${escapeHtml(item.title)}" maxlength="200" required />
     </div>
     <div class="field">
-      <label for="${p}-desc">Description</label>
-      <textarea id="${p}-desc" rows="3" maxlength="5000" placeholder="Optional">${escapeHtml(item.description || "")}</textarea>
+      <label for="${p}-desc">${tr("Description")}</label>
+      <textarea id="${p}-desc" rows="3" maxlength="5000" placeholder="${tr("Optional")}">${escapeHtml(item.description || "")}</textarea>
     </div>
     <div class="field">
-      <label for="${p}-tags">Tags <span class="dim">(separated by commas)</span></label>
-      <input id="${p}-tags" value="${escapeHtml((item.tags || []).join(", "))}" placeholder="e.g. battery, 2026, reference" />
+      <label for="${p}-tags">${tr("Tags")} <span class="dim">${tr("(separated by commas)")}</span></label>
+      <input id="${p}-tags" value="${escapeHtml((item.tags || []).join(", "))}" placeholder="${tr("e.g. battery, 2026, reference")}" />
     </div>`;
 }
 
@@ -130,12 +132,12 @@ const showError = (id, message) => {
 /** The "Edit details" dialog of the gallery: the details form of an item in a modal. */
 export function openEditDialog({ api, kind, item, idx, onSaved }) {
   const { el, close } = openModal(`
-    <h2 style="margin-top:0">Edit details</h2>
+    <h2 style="margin-top:0">${tr("Edit details")}</h2>
     <p class="dim mono" style="margin-top:-0.6em;font-size:0.85em">${escapeHtml(item.slug)}</p>
     ${detailsFormHtml(item, idx, "ed")}
     <div class="modal-actions">
-      <button type="button" data-act="cancel">Cancel</button>
-      <button type="button" class="primary" data-act="save">Save</button>
+      <button type="button" data-act="cancel">${tr("Cancel")}</button>
+      <button type="button" class="primary" data-act="save">${tr("Save")}</button>
     </div>`, { className: "edit-modal" });
   el.querySelector('[data-act="cancel"]').addEventListener("click", close);
   el.querySelector('[data-act="save"]').addEventListener("click", async (e) => {
@@ -156,21 +158,21 @@ export function openEditDialog({ api, kind, item, idx, onSaved }) {
 export function openFolderDialog({ api, folder = null, parentId = null, idx, onSaved }) {
   const editing = folder !== null;
   const { el, close } = openModal(`
-    <h2 style="margin-top:0">${editing ? "Edit folder" : "New folder"}</h2>
+    <h2 style="margin-top:0">${editing ? tr("Edit folder") : tr("New folder")}</h2>
     <div id="fd-error" class="error-box" style="display:none"></div>
     <div class="field">
-      <label for="fd-name">Name</label>
+      <label for="fd-name">${tr("Name")}</label>
       <input id="fd-name" value="${escapeHtml(editing ? folder.name : "")}" maxlength="80" required />
     </div>
     <div class="field">
-      <label for="fd-parent">Inside</label>
-      <select id="fd-parent">${folderOptionsHtml(idx, editing ? folder.parent_id : parentId, { exclude: editing ? folder.id : null, topLabel: "Top level" })}</select>
+      <label for="fd-parent">${tr("Inside")}</label>
+      <select id="fd-parent">${folderOptionsHtml(idx, editing ? folder.parent_id : parentId, { exclude: editing ? folder.id : null, topLabel: tr("Top level") })}</select>
     </div>
-    ${editing ? `<p class="dim" style="font-size:0.85em">Deleting a folder keeps its items and subfolders: they move up into the folder above.</p>` : ""}
+    ${editing ? `<p class="dim" style="font-size:0.85em">${tr("Deleting a folder keeps its items and subfolders: they move up into the folder above.")}</p>` : ""}
     <div class="modal-actions">
-      ${editing ? `<button type="button" class="danger" data-act="delete" style="margin-right:auto">Delete folder</button>` : ""}
-      <button type="button" data-act="cancel">Cancel</button>
-      <button type="button" class="primary" data-act="save">${editing ? "Save" : "Create"}</button>
+      ${editing ? `<button type="button" class="danger" data-act="delete" style="margin-right:auto">${tr("Delete folder")}</button>` : ""}
+      <button type="button" data-act="cancel">${tr("Cancel")}</button>
+      <button type="button" class="primary" data-act="save">${editing ? tr("Save") : tr("Create")}</button>
     </div>`);
   const run = async (fn) => {
     try { await fn(); close(); onSaved?.(); } catch (err) { showError("fd-error", err.message); }
@@ -183,7 +185,7 @@ export function openFolderDialog({ api, folder = null, parentId = null, idx, onS
     return editing ? api.updateFolder(folder.id, { name, parent_id }) : api.createFolder(name, parent_id);
   }));
   el.querySelector('[data-act="delete"]')?.addEventListener("click", () => {
-    if (confirm(`Delete the folder \u201c${folder.name}\u201d? Its items and subfolders are kept and move up one level.`)) run(() => api.deleteFolder(folder.id));
+    if (confirm(tr("Delete the folder “{name}”? Its items and subfolders are kept and move up one level.", { name: folder.name }))) run(() => api.deleteFolder(folder.id));
   });
   el.querySelector("#fd-name").addEventListener("keydown", (e) => { if (e.key === "Enter") el.querySelector('[data-act="save"]').click(); });
   document.getElementById("fd-name").focus();

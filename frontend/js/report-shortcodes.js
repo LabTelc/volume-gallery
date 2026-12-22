@@ -29,6 +29,8 @@
 // An image is one uploaded to the report: img:12 (or 12), or the file name it was uploaded with (kaptorga.jpg, also
 // written as a path ending in it, as in the Grav pages), when renderMarkdown() was given the report's images.
 
+import { tr } from "./i18n.js";
+
 export const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const REPORT_IMAGE_ID = /^(?:img:)?(\d+)$/;
@@ -417,12 +419,12 @@ function imageHtml(attrs, md, env, token) {
   const open = `<${tagName}${idAttr} class="${classes}"${inline ? "" : lineAttr(token)}>`;
   if (!imageId) {
     // only the images uploaded to the report are shown: an address would make the reader's browser contact that site
-    return `${open}<span class="doc-image-missing" title="Only images uploaded to the report are shown">[image: ${escapeHtml(alt || src)}]</span></${tagName}>${end}`;
+    return `${open}<span class="doc-image-missing" title="${tr("Only images uploaded to the report are shown")}">${tr("[image: {alt}]", { alt: escapeHtml(alt || src) })}</span></${tagName}>${end}`;
   }
   const imgClasses = ["doc-image-img", flag(attrs.border) ? "doc-image-border" : "", flag(attrs.shadow) ? "doc-image-shadow" : ""].filter(Boolean).join(" ");
   const width = cssLength(attrs.width);
   const img = `<img data-report-image="${imageId}" alt="${escapeHtml(alt)}" class="${imgClasses}"${width ? ` style="max-width: ${width}"` : ""} loading="lazy">`;
-  const body = flag(attrs.lightbox) ? `<span class="doc-image-lightbox" data-sc-lightbox role="button" tabindex="0" aria-label="Enlarge image">${img}</span>` : img;
+  const body = flag(attrs.lightbox) ? `<span class="doc-image-lightbox" data-sc-lightbox role="button" tabindex="0" aria-label="${tr("Enlarge image")}">${img}</span>` : img;
   const cap = caption ? `<${capTag} class="doc-caption">${md.renderInline(caption, env)}</${capTag}>` : "";
   return `${open}${body}${cap}</${tagName}>${end}`;
 }
@@ -483,12 +485,12 @@ function inlineHtml(meta, md, env) {
     case "doc-copy": {
       const text = str(a.text).slice(0, 2000);
       if (!text) return "";
-      return `<span class="doc-copy"><code class="doc-copy-text">${escapeHtml(text)}</code><button type="button" class="doc-copy-btn" data-sc-copy="${escapeHtml(text)}" aria-label="Copy to clipboard">${icon("copy", "doc-copy-icon", 14)}${icon("check", "doc-copy-check hidden", 14)}</button></span>`;
+      return `<span class="doc-copy"><code class="doc-copy-text">${escapeHtml(text)}</code><button type="button" class="doc-copy-btn" data-sc-copy="${escapeHtml(text)}" aria-label="${tr("Copy to clipboard")}">${icon("copy", "doc-copy-icon", 14)}${icon("check", "doc-copy-check hidden", 14)}</button></span>`;
     }
     case "copy-link": {
       const path = str(a.path).slice(0, 2000);
       if (!path) return "";
-      const label = str(a.label, "Copy path");
+      const label = str(a.label, tr("Copy path"));
       return `<span class="doc-copylink"><span class="doc-copylink-path">${escapeHtml(path)}</span><button type="button" class="doc-copylink-btn" data-sc-copy="${escapeHtml(path)}" data-sc-label="${escapeHtml(label)}">${escapeHtml(label)}</button></span>`;
     }
     default:
@@ -516,14 +518,14 @@ function openHtml(token, md, env) {
     case "doc-accordion-item": {
       const which = parent.attrs.open === true ? "0" : str(parent.attrs.open, "none").trim();
       const isOpen = which === "all" || (which !== "none" && String(index) === which);
-      return `<div class="doc-accordion-item${isOpen ? " open" : ""}"><button type="button" class="doc-accordion-trigger" aria-expanded="${isOpen}" aria-controls="${id}-p" id="${id}-t"><span class="doc-accordion-title">${escapeHtml(str(a.title, `Item ${index + 1}`))}</span>${icon("chevron", "doc-accordion-chevron", 16)}</button>`
+      return `<div class="doc-accordion-item${isOpen ? " open" : ""}"><button type="button" class="doc-accordion-trigger" aria-expanded="${isOpen}" aria-controls="${id}-p" id="${id}-t"><span class="doc-accordion-title">${escapeHtml(str(a.title, tr("Item {x}", { x: index + 1 })))}</span>${icon("chevron", "doc-accordion-chevron", 16)}</button>`
         + `<div class="doc-accordion-content" role="region" id="${id}-p" aria-labelledby="${id}-t"><div class="doc-accordion-body doc-prose">\n`;
     }
     case "doc-tabs": {
       const active = Math.min(Math.max(0, intIn(a.active, 0, 99, 0)), Math.max(0, kids.length - 1));
       token.meta.active = active;
       const nav = kids.map((k, i) => {
-        const title = escapeHtml(str(k.attrs.title, `Tab ${i + 1}`));
+        const title = escapeHtml(str(k.attrs.title, tr("Tab {x}", { x: i + 1 })));
         return `<button type="button" role="tab" class="doc-tab-button${i === active ? " active" : ""}" data-tab-index="${i}" data-tab-label="${title}" aria-selected="${i === active}" aria-controls="${k.id}-p" id="${k.id}-t">${title}</button>`;
       }).join("");
       return `<div class="doc-tabs"${flag(a.sync_labels) ? " data-sc-sync" : ""}${line}><div class="doc-tabs-nav" role="tablist">${nav}</div><div class="doc-tabs-content">\n`;
@@ -537,7 +539,7 @@ function openHtml(token, md, env) {
     case "doc-step":
       return `<li class="doc-step"><div class="doc-step-number">${index + 1}</div><div class="doc-step-content doc-prose">\n`;
     case "doc-details":
-      return `<details class="doc-details"${flag(a.open) ? " open" : ""}${line}><summary class="doc-details-summary">${icon("chevron-right", "doc-details-chevron", 16)}<span>${escapeHtml(str(a.title, "Details"))}</span></summary><div class="doc-details-content doc-prose">\n`;
+      return `<details class="doc-details"${flag(a.open) ? " open" : ""}${line}><summary class="doc-details-summary">${icon("chevron-right", "doc-details-chevron", 16)}<span>${escapeHtml(str(a.title, tr("Details")))}</span></summary><div class="doc-details-content doc-prose">\n`;
     case "doc-img-grid": {
       const h = str(a.height, "25%").trim();
       const height = /^\d+(\.\d+)?%$/.test(h) ? `${h.slice(0, -1)}cqw` : /^\d+(\.\d+)?$/.test(h) ? `${h}px` : cssLength(h) || "25cqw";

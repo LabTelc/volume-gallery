@@ -4,6 +4,7 @@
 // waited for until all the data it needs has streamed in and the image has converged) and goes to an MP4
 // video or a zip of images. The timeline panel (timeline.js) is the user interface for all of it.
 
+import { tr } from "./i18n.js";
 import { Mp4Sink, ZipSink, canEncodeVideo } from "./animate-io.js";
 import { waitForRefined, captureRgba, afterFrames, resizeCanvasTo, accessExpiredError } from "./render-capture.js";
 import { axesOf, eulerFromAxes } from "./crop-math.js";
@@ -423,7 +424,7 @@ export function playPose(spec, base, worldUp, t) {
  * writePose gives them back; without them the pose is the camera alone.
  */
 export function readPose(camera, renderer = null, viewer = null, { clip = true, crop = true } = {}) {
-  if (!camera.back || !camera.up) throw new Error("3D animations need the free-rotation camera, which this build of the viewer does not have");
+  if (!camera.back || !camera.up) throw new Error(tr("3D animations need the free-rotation camera, which this build of the viewer does not have"));
   const pose = { back: [...camera.back], up: [...camera.up], distance: camera.distance, target: [...camera.target] };
   if (clip && renderer?.clipMin && renderer?.clipMax) {
     pose.clipMin = Array.from(renderer.clipMin, r4); // the box is stored as float32: keep the saved numbers short
@@ -512,16 +513,16 @@ function showOverlay({ title, onCancel }) {
       <div style="height:8px;background:var(--panel-raised);border-radius:4px;overflow:hidden;margin:0.8em 0 0.4em"><div data-bar style="height:100%;width:0;background:var(--accent)"></div></div>
       <div data-line style="font-size:0.9em"></div>
       <div data-sub class="dim" style="font-size:0.8em;margin-top:0.2em;min-height:1.2em"></div>
-      <div style="display:flex;justify-content:flex-end;margin-top:0.9em"><button type="button" data-cancel>Cancel</button></div>
+      <div style="display:flex;justify-content:flex-end;margin-top:0.9em"><button type="button" data-cancel>${tr("Cancel")}</button></div>
     </div>`;
   document.body.append(el);
   const $ = (s) => el.querySelector(s);
   $("[data-title]").textContent = title;
-  $("[data-cancel]").addEventListener("click", () => { $("[data-cancel]").disabled = true; $("[data-sub]").textContent = "Cancelling\u2026"; onCancel(); });
+  $("[data-cancel]").addEventListener("click", () => { $("[data-cancel]").disabled = true; $("[data-sub]").textContent = tr("Cancelling…"); onCancel(); });
   return {
     update({ done, total, text, eta }) {
       $("[data-bar]").style.width = `${total ? (100 * done) / total : 0}%`;
-      $("[data-line]").textContent = `Frame ${Math.min(done + 1, total)} of ${total}${eta ? ` \u00b7 about ${eta} left` : ""}`;
+      $("[data-line]").textContent = tr("Frame {min} of {total}{x}", { min: Math.min(done + 1, total), total, x: eta ? tr(" · about {eta} left", { eta }) : "" });
       if (text !== undefined) $("[data-sub]").textContent = text;
     },
     async preview(frame) {
@@ -540,13 +541,13 @@ function showOverlay({ title, onCancel }) {
 
 const fmtDuration = (ms) => {
   const s = Math.round(ms / 1000);
-  return s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+  return s < 90 ? `${s} s` : s < 5400 ? tr("{x} min", { x: Math.round(s / 60) }) : `${(s / 3600).toFixed(1)} h`;
 };
 
 
 // ------------------------------------------------------------------------------------- rendering
 
-export const SIZES = { current: "Current view size", "1280x720": "1280 \u00d7 720", "1920x1080": "1920 \u00d7 1080", "2560x1440": "2560 \u00d7 1440", "3840x2160": "3840 \u00d7 2160 (4K)" };
+export const SIZES = { current: tr("Current view size"), "1280x720": "1280 \u00d7 720", "1920x1080": "1920 \u00d7 1080", "2560x1440": "2560 \u00d7 1440", "3840x2160": "3840 \u00d7 2160 (4K)" };
 
 // Finishes the sink and downloads what it made; returns the file names.
 async function saveFiles(sink) {
@@ -595,12 +596,12 @@ export async function renderAnimation(o) {
   let result = { text: "" };
   try {
     if (toVideo) {
-      if (!(await canEncodeVideo(size.width, size.height, p.fps))) throw new Error("This browser cannot write H.264 video at this size. Save an image sequence instead, or choose a smaller size.");
+      if (!(await canEncodeVideo(size.width, size.height, p.fps))) throw new Error(tr("This browser cannot write H.264 video at this size. Save an image sequence instead, or choose a smaller size."));
       sink = new Mp4Sink({ width: size.width, height: size.height, fps: p.fps, quality: o.quality, baseName });
     } else {
       sink = new ZipSink({ format: o.format, quality: 0.95, baseName: `${baseName}_${kind}`, description });
     }
-    overlay = showOverlay({ title: { slices: "Rendering the slice sweep", turntable: "Rendering the turntable", path: "Rendering the camera path" }[kind], onCancel: () => abort.abort() });
+    overlay = showOverlay({ title: { slices: tr("Rendering the slice sweep"), turntable: tr("Rendering the turntable"), path: tr("Rendering the camera path") }[kind], onCancel: () => abort.abort() });
     try { wakeLock = (await navigator.wakeLock?.request("screen")) ?? null; } catch (_) { /* optional */ }
 
     let renderFrame;
@@ -643,9 +644,9 @@ export async function renderAnimation(o) {
 
       const renew = async (onProgress) => {
         if (!access) throw accessExpiredError();
-        onProgress("Renewing access to the data\u2026");
+        onProgress(tr("Renewing access to the data…"));
         const v = await access.renew();
-        if (!v) throw new Error("Access to the volume\u2019s data could not be renewed");
+        if (!v) throw new Error(tr("Access to the volume’s data could not be renewed"));
         expired = false;
         await attach(v);
       };
@@ -672,7 +673,7 @@ export async function renderAnimation(o) {
             if (expired) throw accessExpiredError(); // bricks were refused while this frame was drawn
             return frame;
           } catch (err) {
-            if (!err.expired || attempt >= 3) throw err.expired ? new Error("Access to the volume\u2019s data kept expiring; it could not be renewed") : err;
+            if (!err.expired || attempt >= 3) throw err.expired ? new Error(tr("Access to the volume’s data kept expiring; it could not be renewed")) : err;
             expired = true; // renew, then draw this frame again
           }
         }
@@ -681,30 +682,30 @@ export async function renderAnimation(o) {
 
     const started = performance.now();
     for (let i = 0; i < p.count; i++) {
-      if (abort.signal.aborted) throw Object.assign(new Error("Cancelled"), { cancelled: true });
+      if (abort.signal.aborted) throw Object.assign(new Error(tr("Cancelled")), { cancelled: true });
       const done = performance.now() - started;
       overlay.update({ done: i, total: p.count, eta: i >= 2 ? fmtDuration((done / i) * (p.count - i)) : "", text: "" });
       const frame = await renderFrame(i, (text) => overlay.update({ done: i, total: p.count, eta: i >= 2 ? fmtDuration((done / i) * (p.count - i)) : "", text }));
-      if (abort.signal.aborted) throw Object.assign(new Error("Cancelled"), { cancelled: true });
+      if (abort.signal.aborted) throw Object.assign(new Error(tr("Cancelled")), { cancelled: true });
       await sink.add(frame, i);
       framesDone = i + 1;
       if (i % 4 === 0) overlay.preview(frame).catch(() => {});
     }
-    overlay.finishing(toVideo ? "Finishing the video\u2026" : "Packing the images\u2026");
+    overlay.finishing(toVideo ? tr("Finishing the video…") : tr("Packing the images…"));
     const names = await saveFiles(sink);
-    result = { text: `Saved ${names} (${p.count} frames).` };
+    result = { text: tr("Saved {names} ({count} frames).", { names, count: p.count }) };
   } catch (err) {
     if (err.cancelled) {
       sink?.abort();
-      result = { text: "Cancelled." };
+      result = { text: tr("Cancelled.") };
     } else {
       console.error("[animate]", err);
       // Something stopped the run (access that could not be renewed, a full disk, ...): keep what was rendered.
       let kept = "";
       if (sink && framesDone > 0 && !sink.saved) {
-        try { kept = ` The ${framesDone} frames rendered so far were saved as ${await saveFiles(sink)}.`; } catch (_) { sink.abort(); }
+        try { kept = tr(" The {framesDone} frames rendered so far were saved as {x}.", { framesDone, x: await saveFiles(sink) }); } catch (_) { sink.abort(); }
       } else sink?.abort();
-      result = { text: `Stopped at frame ${framesDone + 1} of ${p.count}: ${err.message || err}.${kept}`, error: true };
+      result = { text: tr("Stopped at frame {x} of {count}: {message}.{kept}", { x: framesDone + 1, count: p.count, message: err.message || err, kept }), error: true };
     }
   } finally {
     for (const fn of restore.reverse()) { try { await fn(); } catch (e) { console.error("[animate] restore", e); } }

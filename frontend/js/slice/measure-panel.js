@@ -9,22 +9,23 @@
 // desktop viewer), Rectangle, Ellipse and Polygon are the ruler's slice regions, kept in the viewer, and the 3D shapes and
 // Grow are not offered.
 
+import { tr } from "../i18n.js";
 import { MEASURE_COMMON_HINT, MEASURE_HINTS, mountMeasureLists } from "./measure-ui.js";
 import { mountRegions, TOOLS as REGION_TOOLS } from "./regions-ui.js";
 
 const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const MEASURE_TITLES = { line: "Distance", angle: "Angle", path: "Path", rect: "Rectangle", ellipse: "Ellipse", polygon: "Polygon", note: "Note" };
+const MEASURE_TITLES = { line: tr("Distance"), angle: tr("Angle"), path: tr("Path"), rect: tr("Rectangle"), ellipse: tr("Ellipse"), polygon: tr("Polygon"), note: tr("Note") };
 const REGION_HINT = Object.fromEntries(REGION_TOOLS.map(([k, , hint]) => [k, hint]));
 
-/** The tool bar's groups: [label, [[key, label], ...]]; a key is "m:<measure kind>" or "r:<region tool>". */
+/** The tool bar's groups: [id, label, [[key, label], ...]]; a key is "m:<measure kind>" or "r:<region tool>". */
 export function toolGroups(canSaveRegions) {
   return [
-    ["Measure", [["m:line", "Distance"], ["m:angle", "Angle"], ["m:path", "Path"]]],
-    ["On a slice", canSaveRegions
-      ? [["r:rectangle", "Rectangle"], ["r:ellipse", "Ellipse"], ["r:polygon", "Polygon"], ["r:grow", "Grow"]]
-      : [["m:rect", "Rectangle"], ["m:ellipse", "Ellipse"], ["m:polygon", "Polygon"]]],
-    ...(canSaveRegions ? [["In 3D", [["r:box", "Box"], ["r:sphere", "Sphere"], ["r:cylinder", "Cylinder"]]]] : []),
-    ["Note", [["m:note", "Note"]]],
+    ["measure", tr("Measure"), [["m:line", tr("Distance")], ["m:angle", tr("Angle")], ["m:path", tr("Path")]]],
+    ["slice", tr("On a slice"), canSaveRegions
+      ? [["r:rectangle", tr("Rectangle")], ["r:ellipse", tr("Ellipse")], ["r:polygon", tr("Polygon")], ["r:grow", tr("Grow")]]
+      : [["m:rect", tr("Rectangle")], ["m:ellipse", tr("Ellipse")], ["m:polygon", tr("Polygon")]]],
+    ...(canSaveRegions ? [["shape", tr("In 3D"), [["r:box", tr("Box")], ["r:sphere", tr("Sphere")], ["r:cylinder", tr("Cylinder")]]]] : []),
+    ["note", tr("Note"), [["m:note", tr("Note")]]],
   ];
 }
 
@@ -36,9 +37,9 @@ export function activeTool({ regionTool, measuring, measureKind }) {
 
 /** The hint line for a tool key (null: none chosen). */
 export function toolHint(key) {
-  if (!key) return "Choose a tool. M turns the ruler on and off; the lists below select, show or hide, and delete.";
+  if (!key) return tr("Choose a tool. M turns the ruler on and off; the lists below select, show or hide, and delete.");
   const [kind, name] = key.split(":");
-  return kind === "r" ? `${REGION_HINT[name]} (Esc: stop.)` : `${MEASURE_HINTS[name]} ${MEASURE_COMMON_HINT}`;
+  return kind === "r" ? tr("{x} (Esc: stop.)", { x: REGION_HINT[name] }) : `${MEASURE_HINTS[name]} ${MEASURE_COMMON_HINT}`;
 }
 
 /**
@@ -53,8 +54,8 @@ export function mountMeasurePanel(host, views, { dataset, readOnly = false, requ
   const canSave = !!dataset && dataset.role !== "guest" && !readOnly;
   // the tool bar: one labelled segmented switch per group (as the layout and theme switches), the chosen tool raised
   host.innerHTML = `<div class="measure-panel">
-    <div class="mr-toolbar measure-toolbar" role="toolbar" aria-label="Tools">
-      ${toolGroups(canSave).map(([group, list]) => `<div class="mr-group" data-group="${{ Measure: "measure", "On a slice": "slice", "In 3D": "shape", Note: "note" }[group]}" role="group" aria-label="${esc(group)}">
+    <div class="mr-toolbar measure-toolbar" role="toolbar" aria-label="${tr("Tools")}">
+      ${toolGroups(canSave).map(([id, group, list]) => `<div class="mr-group" data-group="${id}" role="group" aria-label="${esc(group)}">
         <span class="mr-group-label">${esc(group)}</span>
         <span class="mr-seg">${list.map(([key, label]) => {
           const [kind, name] = key.split(":");
@@ -75,11 +76,11 @@ export function mountMeasurePanel(host, views, { dataset, readOnly = false, requ
   // the regions between the measurements and the notes, with the same heading style
   const head = document.createElement("div");
   head.className = "mr-head";
-  head.title = "Saved with the volume, with their statistics: on a slice (with a thickness) and in 3D";
-  head.innerHTML = `<span class="mr-title">Regions</span><span class="mr-count" data-role="count-regions">0</span>
+  head.title = tr("Saved with the volume, with their statistics: on a slice (with a thickness) and in 3D");
+  head.innerHTML = `<span class="mr-title">${tr("Regions")}</span><span class="mr-count" data-role="count-regions">0</span>
     <span class="mr-head-actions">
-      <button type="button" class="ctl-mini-btn" data-role="regions-csv" title="The regions and their statistics as a CSV file">Download CSV</button>
-      <label class="mr-inline-toggle" title="Draw the regions in the slice views and over the 3D view"><span class="ctl-toggle-label">Show</span>
+      <button type="button" class="ctl-mini-btn" data-role="regions-csv" title="${tr("The regions and their statistics as a CSV file")}">${tr("Download CSV")}</button>
+      <label class="mr-inline-toggle" title="${tr("Draw the regions in the slice views and over the 3D view")}"><span class="ctl-toggle-label">${tr("Show")}</span>
         <input type="checkbox" class="ctl-toggle-input" data-role="regions-show"><span class="ctl-toggle-track"></span></label>
     </span>`;
   const regionsHost = document.createElement("div");

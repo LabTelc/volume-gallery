@@ -2,6 +2,8 @@
 // dragged by its title bar and closed with the x button or Escape. Used for the full description of
 // an item and for the image export of the volume viewer.
 
+import { tr } from "./i18n.js";
+
 const panels = new Map(); // id -> { el, close }
 
 /**
@@ -38,7 +40,7 @@ export function openFloatingPanel({ id, title, content, anchor = null, align = "
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "float-panel-close";
-  closeBtn.setAttribute("aria-label", "Close");
+  closeBtn.setAttribute("aria-label", tr("Close"));
   closeBtn.textContent = "\u00d7";
   head.append(heading, closeBtn);
 

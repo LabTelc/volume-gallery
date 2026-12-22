@@ -6,9 +6,11 @@
 // reads), and `kind` is "line" (two points; the default), "angle" (three) or "path" (2..MAX_PATH_POINTS).
 // All distances and angles are taken in physical units, from the voxel spacing.
 
+import { tr } from "../i18n.js";
+
 export const KINDS = ["line", "angle", "path"];
 /** What the kinds are called (in the panel, in names and in the CSV): a "line" is a distance. */
-export const MEASURE_KIND_LABELS = { line: "Distance", angle: "Angle", path: "Path" };
+export const MEASURE_KIND_LABELS = { line: tr("Distance"), angle: tr("Angle"), path: tr("Path") };
 export const MAX_PATH_POINTS = 24;
 /** How many points complete a measurement of that kind (a path has no fixed number: it is finished by hand). */
 export const POINTS_NEEDED = { line: 2, angle: 3 };

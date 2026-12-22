@@ -9,11 +9,13 @@
 // vertices for a polygon. `thickness` is how many slices the region reaches through, centred on the drawn one (1 = this slice only).
 // A region lives on a slice that is one of the volume's own layers: it is not drawn on tilted planes.
 
+import { tr } from "../i18n.js";
 import { csvCells, csvHeader, formatValue, sliceCsvKeys, sliceRegionStats } from "./stats-catalogue.js";
 
 export const ROI_SHAPES = ["rect", "ellipse", "polygon"];
 /** What the kinds are called (in the panel, in names and in the CSV). */
-export const SLICE_KIND_LABELS = { rect: "Rectangle", ellipse: "Ellipse", polygon: "Polygon" };
+const CSV_KINDS = { rect: "rectangle", ellipse: "ellipse", polygon: "polygon" }; // (a CSV is the same in every language)
+export const SLICE_KIND_LABELS = { rect: tr("Rectangle"), ellipse: tr("Ellipse"), polygon: tr("Polygon") };
 export const MAX_ROIS = 12;
 export const MAX_ROI_POINTS = 32;
 export const MAX_ROI_DEPTH = 201;
@@ -284,7 +286,7 @@ export function roiCsv(list, statsOf, unit = "micrometer") {
   const rows = [["id", "name", "kind", "plane", "slice", "thickness (slices)", ...csvHeader(keys, unit)]];
   for (const r of list) {
     const s = sliceRegionStats(statsOf(r.id), unit);
-    rows.push([r.id, q(r.name), SLICE_KIND_LABELS[r.kind].toLowerCase(), r.plane, roiIndex(r), r.thickness, ...csvCells(s?.values, keys)]);
+    rows.push([r.id, q(r.name), CSV_KINDS[r.kind], r.plane, roiIndex(r), r.thickness, ...csvCells(s?.values, keys)]);
   }
   return rows.map((r) => r.join(",")).join("\n");
 }

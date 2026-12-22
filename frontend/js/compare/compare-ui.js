@@ -1,20 +1,21 @@
 // The entrances to the dual dataset comparison: "Compare with…" (a dialog to pick the second volume of the same project,
 // editors only) and the list of a project's or a volume's comparisons with their alignment state. Used by the project
 // page, the volume viewer and the Queue page; the comparison itself is viewers/compare.html.
+import { tn, tr } from "../i18n.js";
 import { api, escapeHtml } from "../api.js";
 import { openModal } from "../organize.js";
 
 export const compareUrl = (id, { align = false } = {}) => `/viewers/compare.html?cmp=${encodeURIComponent(id)}${align ? "&align=1" : ""}`;
 
-const STATUS_LABEL = { draft: "not aligned yet", aligned: "aligned" };
+const STATUS_LABEL = { draft: tr("not aligned yet"), aligned: tr("aligned") };
 
 /** A short line about the alignment: status, and the fit when there are landmarks. */
 export function alignmentSummary(c, fmtLength = (um) => `${Math.abs(um) < 1e-6 ? 0 : +um.toPrecision(3)} µm`) {
   const parts = [STATUS_LABEL[c.status] ?? c.status];
   const n = c.transform?.landmarks?.length ?? 0;
-  if (n) parts.push(`${n} landmark pair${n === 1 ? "" : "s"}`);
-  if (c.rms != null) parts.push(`RMS ${fmtLength(c.rms)}`);
-  if (c.scale != null && Math.abs(c.scale - 1) > 1e-6) parts.push(`scale ${+c.scale.toFixed(4)}`);
+  if (n) parts.push(tn(n, "{n} landmark pair", "{n} landmark pairs"));
+  if (c.rms != null) parts.push(tr("RMS {fmtLength}", { fmtLength: fmtLength(c.rms) }));
+  if (c.scale != null && Math.abs(c.scale - 1) > 1e-6) parts.push(tr("scale {x}", { x: +c.scale.toFixed(4) }));
   return parts.join(" · ");
 }
 
@@ -25,12 +26,12 @@ export function comparisonRows(list, { canEdit = false } = {}) {
       <div class="meta">
         <div class="title">${escapeHtml(c.title)} <span class="status-badge${c.status === "aligned" ? "" : " processing"}">${escapeHtml(STATUS_LABEL[c.status] ?? c.status)}</span></div>
         <div class="slug">A: ${escapeHtml(c.volume_a.title)} · B: ${escapeHtml(c.volume_b.title)}${c.project_title ? ` · ${escapeHtml(c.project_title)}` : ""}</div>
-        <div class="dim">${escapeHtml(alignmentSummary(c))}${c.updated_by_name ? ` · last by ${escapeHtml(c.updated_by_name)}` : ""}</div>
+        <div class="dim">${escapeHtml(alignmentSummary(c))}${c.updated_by_name ? tr(" · last by {updated_by_name}", { updated_by_name: escapeHtml(c.updated_by_name) }) : ""}</div>
       </div>
       <div class="actions">
-        <a class="primary" href="${compareUrl(c.id)}">Open</a>
-        ${canEdit && c.can_edit ? `<a href="${compareUrl(c.id, { align: true })}">Align</a>
-        <button type="button" class="danger" data-cmp-drop="${c.id}">Delete</button>` : ""}
+        <a class="primary" href="${compareUrl(c.id)}">${tr("Open")}</a>
+        ${canEdit && c.can_edit ? `<a href="${compareUrl(c.id, { align: true })}">${tr("Align")}</a>
+        <button type="button" class="danger" data-cmp-drop="${c.id}">${tr("Delete")}</button>` : ""}
       </div>
     </div>`).join("");
 }
@@ -39,7 +40,7 @@ export function comparisonRows(list, { canEdit = false } = {}) {
 export function wireComparisonRows(root, list, onChange) {
   root.querySelectorAll("[data-cmp-drop]").forEach((btn) => btn.addEventListener("click", async () => {
     const c = list.find((x) => x.id === Number(btn.dataset.cmpDrop));
-    if (!c || !window.confirm(`Delete the comparison “${c.title}” and its alignment? The two volumes stay.`)) return;
+    if (!c || !window.confirm(tr("Delete the comparison “{title}” and its alignment? The two volumes stay.", { title: c.title }))) return;
     btn.disabled = true;
     try {
       await api.deleteComparison(c.id);
@@ -61,20 +62,19 @@ export function openComparePicker({ volumes, volumeA = null }) {
     .map((v) => `<option value="${v.id}"${v.id === selected ? " selected" : ""}>${escapeHtml(v.title)}</option>`).join("");
   const firstB = ready.find((v) => v.id !== (volumeA?.id ?? ready[0]?.id));
   const { el, close } = openModal(`
-    <h2 style="margin-top:0">Compare two datasets</h2>
-    <p class="dim" style="margin-top:-0.6em">Two volumes of this project, side by side. Next you align B to A: pick matching
-      points in both, or move B by hand.</p>
-    ${ready.length < 2 ? `<p class="dim">The project needs at least two ready volumes.</p>` : `
-    <label>Volume A (the reference)
+    <h2 style="margin-top:0">${tr("Compare two datasets")}</h2>
+    <p class="dim" style="margin-top:-0.6em">${tr("Two volumes of this project, side by side. Next you align B to A: pick matching points in both, or move B by hand.")}</p>
+    ${ready.length < 2 ? `<p class="dim">${tr("The project needs at least two ready volumes.")}</p>` : `
+    <label>${tr("Volume A (the reference)")}
       <select id="cmp-a"${volumeA ? " disabled" : ""}>${options(volumeA?.id ?? ready[0].id, null)}</select></label>
-    <label style="display:block;margin-top:0.6em">Volume B (aligned to A)
+    <label style="display:block;margin-top:0.6em">${tr("Volume B (aligned to A)")}
       <select id="cmp-b">${options(firstB?.id, volumeA?.id ?? ready[0].id)}</select></label>
-    <label style="display:block;margin-top:0.6em">Title <span class="dim">(optional)</span>
+    <label style="display:block;margin-top:0.6em">${tr("Title")} <span class="dim">${tr("(optional)")}</span>
       <input type="text" id="cmp-title" maxlength="200" placeholder="A ↔ B" /></label>`}
     <div class="error-box" id="cmp-error" style="display:none"></div>
     <div class="modal-actions">
-      <button type="button" data-act="cancel">Cancel</button>
-      <button type="button" class="primary" data-act="go"${ready.length < 2 ? " disabled" : ""}>Compare and align</button>
+      <button type="button" data-act="cancel">${tr("Cancel")}</button>
+      <button type="button" class="primary" data-act="go"${ready.length < 2 ? " disabled" : ""}>${tr("Compare and align")}</button>
     </div>`, { className: "compare-modal" });
   const errorBox = el.querySelector("#cmp-error");
   const selA = el.querySelector("#cmp-a"), selB = el.querySelector("#cmp-b");
@@ -109,13 +109,13 @@ export const COMPARE_ICON = `<svg viewBox="0 0 16 16" fill="none" stroke="curren
  */
 export async function openVolumeComparisons({ volume, isEditor }) {
   const { el, close } = openModal(`
-    <h2 style="margin-top:0">Compare</h2>
-    <p class="dim" style="margin-top:-0.6em">${escapeHtml(volume.title || "")} next to another volume of its project.</p>
-    <div id="cmp-list"><p class="dim">Loading…</p></div>
+    <h2 style="margin-top:0">${tr("Compare")}</h2>
+    <p class="dim" style="margin-top:-0.6em">${tr("{title} next to another volume of its project.", { title: escapeHtml(volume.title || "") })}</p>
+    <div id="cmp-list"><p class="dim">${tr("Loading…")}</p></div>
     <div class="error-box" id="cmp-error" style="display:none"></div>
     <div class="modal-actions">
-      <button type="button" data-act="cancel">Close</button>
-      ${isEditor ? `<button type="button" class="primary" data-act="new" disabled>Compare with another volume…</button>` : ""}
+      <button type="button" data-act="cancel">${tr("Close")}</button>
+      ${isEditor ? `<button type="button" class="primary" data-act="new" disabled>${tr("Compare with another volume…")}</button>` : ""}
     </div>`, { className: "compare-modal" });
   el.querySelector('[data-act="cancel"]').addEventListener("click", close);
   const box = el.querySelector("#cmp-list");
@@ -124,7 +124,7 @@ export async function openVolumeComparisons({ volume, isEditor }) {
     try {
       const list = await api.listComparisons({ volumeId: volume.id });
       box.innerHTML = list.length ? comparisonRows(list, { canEdit: isEditor })
-        : `<p class="dim">This volume is not part of a comparison yet.${isEditor ? "" : " An editor can make one."}</p>`;
+        : `<p class="dim">${tr("This volume is not part of a comparison yet.{x}", { x: isEditor ? "" : tr(" An editor can make one.") })}</p>`;
       wireComparisonRows(box, list, load);
     } catch (err) {
       box.innerHTML = "";
@@ -138,7 +138,7 @@ export async function openVolumeComparisons({ volume, isEditor }) {
     const project = await api.getProject(volume.project_id);
     const volumes = (project.datasets || []).filter((d) => d.type === "volume");
     newBtn.disabled = volumes.filter((v) => v.status === "ready").length < 2;
-    if (newBtn.disabled) newBtn.title = "The project has no other ready volume";
+    if (newBtn.disabled) newBtn.title = tr("The project has no other ready volume");
     newBtn.addEventListener("click", () => { close(); openComparePicker({ volumes, volumeA: volume }); });
   } catch (err) {
     fail(err.message);

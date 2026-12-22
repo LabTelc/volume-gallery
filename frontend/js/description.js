@@ -1,6 +1,7 @@
 // The description of an item is clipped where space is short (the viewer's top bar, a gallery row).
 // Making that text clickable opens the whole of it in a floating panel (see floating-panel.js).
 
+import { tr } from "./i18n.js";
 import { openFloatingPanel } from "./floating-panel.js";
 
 /**
@@ -11,7 +12,7 @@ export function makeDescriptionExpandable(el, { title, text }) {
   el.classList.add("desc-expandable");
   el.tabIndex = 0;
   el.setAttribute("role", "button");
-  el.title = "Click to read the whole description";
+  el.title = tr("Click to read the whole description");
   const open = () => {
     const body = document.createElement("div");
     body.className = "desc-full";

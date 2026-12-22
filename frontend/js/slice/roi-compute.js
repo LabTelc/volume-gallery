@@ -4,6 +4,7 @@
 // The values are the stored ones (the slice views' own samples, not the picture): a thick slice (slab) counts as it is shown, and
 // a region that reaches through several slices reads each slice on its own.
 
+import { tr } from "../i18n.js";
 import { slabOn } from "./slab.js";
 import { PLANE_KEYS, StatsAccumulator, describeRoi, roiIndex, shapeInPlane, shapeMetrics } from "./roi.js";
 
@@ -31,23 +32,23 @@ export function roiSlices(roi, dims) {
 export async function computeRoiStats({ roi, state, client, channel = 0, maxSide = 16384, signal, onProgress }) {
   const keys = PLANE_KEYS[roi.plane];
   const slices = roiSlices(roi, state.dims);
-  if (!slices.length) throw new Error("The region is outside the volume");
+  if (!slices.length) throw new Error(tr("The region is outside the volume"));
   const acc = new StatsAccumulator();
   const useSlab = roi.thickness === 1;       // a thick slice is measured as shown; a stack reads plain slices
   let pixel = 0, metrics = null;
   for (let k = 0; k < slices.length; k++) {
-    if (signal?.aborted) throw Object.assign(new Error("Cancelled"), { cancelled: true });
+    if (signal?.aborted) throw Object.assign(new Error(tr("Cancelled")), { cancelled: true });
     const geom = state.paneGeomAt(roi.plane, { ...state.pos, [keys.n]: slices[k] + 0.5 }, maxSide);
     const { assembler } = await client.loadPlane(geom.spec(), { axis: roi.plane, channel, priority: 2, signal, slab: useSlab ? state.slabFor(geom) : null });
     const plane = assembler?.plane;
-    if (!plane?.data) throw new Error("The slice could not be read");
+    if (!plane?.data) throw new Error(tr("The slice could not be read"));
     const shape = shapeInPlane(roi, geom);
     if (k === 0) { pixel = geom.pixel; metrics = shapeMetrics(shape); }
     acc.addShape(plane, shape);
     onProgress?.(k + 1, slices.length);
   }
   const stats = acc.result();
-  if (!stats.count) throw new Error("The region covers no voxel (it is smaller than one pixel or outside the volume)");
+  if (!stats.count) throw new Error(tr("The region covers no voxel (it is smaller than one pixel or outside the volume)"));
   const layers = useSlab && slabOn(state.slab) ? state.slab.count : 1;
   return describeRoi({ stats, pixel, thickness: state.spacing[keys.n] * layers, slices: slices.length, metrics });
 }

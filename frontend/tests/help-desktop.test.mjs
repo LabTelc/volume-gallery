@@ -8,8 +8,8 @@ globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
 const { helpPageHtml, pageHint } = await import("../js/help.js");
 
 const topicIds = (html) => [...html.matchAll(/<section class="help-topic" id="([^"]+)"/g)].map((m) => m[1]);
-const desk = helpPageHtml({ role: "admin", branding: {}, desktop: true });
-const server = helpPageHtml({ role: "admin", branding: {} });
+const desk = await helpPageHtml({ role: "admin", branding: {}, desktop: true });
+const server = await helpPageHtml({ role: "admin", branding: {} });
 
 test("desktop: no user management, the side menu instead of the account", () => {
   assert.ok(!topicIds(desk).includes("users"));
@@ -39,8 +39,8 @@ test("page notes: desktop wording for the gallery, the project and Manage", () =
   }
 });
 
-test("read-only viewer: the viewer's introduction and no editing topics", () => {
-  const viewer = helpPageHtml({ role: "reader", branding: {}, desktop: true });
+test("read-only viewer: the viewer's introduction and no editing topics", async () => {
+  const viewer = await helpPageHtml({ role: "reader", branding: {}, desktop: true });
   assert.match(viewer, /<strong>viewer<\/strong> of the desktop edition/);
   for (const id of ["uploading", "organising", "managing", "users"]) assert.ok(!topicIds(viewer).includes(id), id);
   assert.doesNotMatch(viewer, /nothing has been shared with you|ask an editor|signed in as a/i);

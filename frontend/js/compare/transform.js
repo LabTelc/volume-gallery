@@ -12,6 +12,7 @@
 // (backend/app/comparisons.py checks it). The sliders show the same transform as angles, a scale and a shift about the
 // two volumes' centres: p_B = s Q (p_A - c_A) + c_B + d, so that "all zero" puts B's centre on A's.
 
+import { tr } from "../i18n.js";
 import { IDENTITY, eulerToMatrix, matMul, matVec, matrixToEuler, orthonormalize, pixelToPlane, planeToPixel } from "../slice/geometry.js";
 
 export const MIN_FIT_PAIRS = 3;
@@ -155,9 +156,9 @@ export function spansPlane(pts) {
  * one line. Returns the transform, or throws with a sentence for the person.
  */
 export function fitLandmarks(pairs, { scale = true } = {}) {
-  if (pairs.length < MIN_FIT_PAIRS) throw new Error(`Pick at least ${MIN_FIT_PAIRS} pairs of matching points`);
+  if (pairs.length < MIN_FIT_PAIRS) throw new Error(tr("Pick at least {n} pairs of matching points", { n: MIN_FIT_PAIRS }));
   const A = pairs.map((p) => p.a), B = pairs.map((p) => p.b);
-  if (!spansPlane(A) || !spansPlane(B)) throw new Error("The points lie on one line: pick at least one point away from it");
+  if (!spansPlane(A) || !spansPlane(B)) throw new Error(tr("The points lie on one line: pick at least one point away from it"));
   const ma = mean(A), mb = mean(B);
   const S = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   let saa = 0;
@@ -191,7 +192,7 @@ export function fitLandmarks(pairs, { scale = true } = {}) {
       sbqa += qa[0] * b[0] + qa[1] * b[1] + qa[2] * b[2];
     }
     s = saa > 0 ? sbqa / saa : 1;
-    if (!(s > 0)) throw new Error("These pairs would turn B into its mirror image: check that the points match");
+    if (!(s > 0)) throw new Error(tr("These pairs would turn B into its mirror image: check that the points match"));
   }
   const matrix = Q.map((c) => c * s);
   const qm = matVec(matrix, ma);

@@ -2,6 +2,7 @@
 // paneMeasureSvg in measure.js. No DOM: unit-tested. Regions live on axis-aligned slices, so a pane shows the
 // regions of its own plane that lie on the slice it shows; a note shows on the slice its point is on.
 
+import { tr } from "../i18n.js";
 import { labelSvg, onSlice } from "./measure.js";
 import { planeToPixel } from "./geometry.js";
 import { roiOutline } from "./roi.js";
@@ -95,7 +96,7 @@ export function paneNotesSvg({ geom, notes, selected = null, width, height, view
     parts.push(
       `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="${sel ? 6.5 : 5.5}" fill="${color}" stroke="${OUTLINE}" stroke-opacity="0.8" stroke-width="2"/>`,
       `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="1.8" fill="${OUTLINE}" fill-opacity="0.8"/>`);
-    const text = n.text ? shortNote(n.text) : `Note ${n.id}`;
+    const text = n.text ? shortNote(n.text) : tr("Note {id}", { id: n.id });
     parts.push(labelSvg(pt.x + 10, pt.y + 4, text, color, "start"));
   }
   return { svg: parts.join(""), handles };

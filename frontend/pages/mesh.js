@@ -1,4 +1,5 @@
 // The page script of viewers/mesh.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
+import { tr } from "../js/i18n.js";
 import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, safeUrl, isDesktop } from "../js/api.js";
 import { backToFolderButton } from "../js/back-link.js";
 import { toggleHelpPanel } from "../js/help.js";
@@ -35,10 +36,10 @@ const ICON = {
 // Background choices. The canvas is transparent; the page paints one of these behind it
 // (and the screenshot tool paints the same one behind the exported image).
 const BACKGROUNDS = [
-  { id: "gradient", label: "Dark gradient", top: "#3a4150", bottom: "#12151a" },
-  { id: "black",    label: "Black",         top: "#000000", bottom: "#000000" },
-  { id: "grey",     label: "Grey",          top: "#7b8089", bottom: "#7b8089" },
-  { id: "light",    label: "Light",         top: "#ffffff", bottom: "#c5c9cf" },
+  { id: "gradient", label: tr("Dark gradient"), top: "#3a4150", bottom: "#12151a" },
+  { id: "black",    label: tr("Black"),         top: "#000000", bottom: "#000000" },
+  { id: "grey",     label: tr("Grey"),          top: "#7b8089", bottom: "#7b8089" },
+  { id: "light",    label: tr("Light"),         top: "#ffffff", bottom: "#c5c9cf" },
 ];
 const UNITS = ["units", "\u00b5m", "mm", "cm", "m", "km", "in"];
 
@@ -66,14 +67,14 @@ const tool = (id, title, icon) =>
 
 async function init() {
   if (!meshId && !volumeId) {
-    content.innerHTML = `<div class="error-box" style="margin:1.4em">No mesh specified.</div>`;
+    content.innerHTML = `<div class="error-box" style="margin:1.4em">${tr("No mesh specified.")}</div>`;
     return;
   }
   let mesh;
   try {
     if (volumeId) {
       const volume = await api.getVolume(volumeId);
-      if (!volume.has_mesh) throw new Error("This volume has no mesh.");
+      if (!volume.has_mesh) throw new Error(tr("This volume has no mesh."));
       mesh = {
         title: `${volume.title} \u2014 mesh`,
         description: volume.description,
@@ -84,7 +85,7 @@ async function init() {
       mesh = await api.getMesh(meshId);
     }
   } catch (err) {
-    const safeMessage = escapeHtml(String(err?.message ?? "Failed to load mesh."));
+    const safeMessage = escapeHtml(String(err?.message ?? tr("Failed to load mesh.")));
     content.innerHTML = `<div class="error-box" style="margin:1.4em">${safeMessage}</div>`;
     return;
   }
@@ -97,10 +98,10 @@ async function init() {
         ${mesh.description ? `<div class="viewer-desc">${escapeHtml(mesh.description)}</div>` : ""}
       </div>
       <div class="viewer-topbar-actions">
-        ${volumeId ? `<a href="/viewers/volume.html?id=${encodeURIComponent(volumeId)}"><button type="button" class="icon-btn">${ICON.back}<span>Back to volume</span></button></a>` : ""}
-        ${mesh.can_download ? `<button id="download-btn" class="icon-btn">${ICON.download}<span>Download</span></button>` : ""}
-        ${isDesktop() ? "" : `<button id="share-btn" class="icon-btn" title="Copy a link to this exact view">${ICON.share}<span class="icon-btn-label">Copy link</span></button>`}
-        <button id="fullscreen-btn" class="icon-btn primary">${ICON.expand}<span>Fullscreen</span></button>
+        ${volumeId ? `<a href="/viewers/volume.html?id=${encodeURIComponent(volumeId)}"><button type="button" class="icon-btn">${ICON.back}<span>${tr("Back to volume")}</span></button></a>` : ""}
+        ${mesh.can_download ? `<button id="download-btn" class="icon-btn">${ICON.download}<span>${tr("Download")}</span></button>` : ""}
+        ${isDesktop() ? "" : `<button id="share-btn" class="icon-btn" title="${tr("Copy a link to this exact view")}">${ICON.share}<span class="icon-btn-label">${tr("Copy link")}</span></button>`}
+        <button id="fullscreen-btn" class="icon-btn primary">${ICON.expand}<span>${tr("Fullscreen")}</span></button>
       </div>
     </div>
     <div class="mesh-render-area" id="render-area">
@@ -108,74 +109,74 @@ async function init() {
 
       <div class="mesh-panels">
         <section class="mesh-panel" id="panel-measure" hidden>
-          <h2>Measure <button type="button" class="small" data-close="measure" title="Close" aria-label="Close">${ICON.close}</button></h2>
-          <p class="hint">Click two points on the model to measure the distance between them.</p>
-          <div class="readout" id="measure-value">\u2014</div>
+          <h2>${tr("Measure")} <button type="button" class="small" data-close="measure" title="${tr("Close")}" aria-label="${tr("Close")}">${ICON.close}</button></h2>
+          <p class="hint">${tr("Click two points on the model to measure the distance between them.")}</p>
+          <div class="readout" id="measure-value">—</div>
           <div class="readout-sub" id="measure-delta">&nbsp;</div>
-          <div class="row"><label for="measure-unit">Unit label</label>
-            <select id="measure-unit" class="grow">${UNITS.map((u) => `<option value="${u}">${u}</option>`).join("")}</select></div>
-          <p class="hint" style="margin-top:8px">The value is in the mesh's own coordinate units; the label is not a conversion.</p>
+          <div class="row"><label for="measure-unit">${tr("Unit label")}</label>
+            <select id="measure-unit" class="grow">${UNITS.map((u) => `<option value="${u}">${u === "units" ? tr("units") : u}</option>`).join("")}</select></div>
+          <p class="hint" style="margin-top:8px">${tr("The value is in the mesh's own coordinate units; the label is not a conversion.")}</p>
         </section>
 
         <section class="mesh-panel" id="panel-pick" hidden>
-          <h2>Pick point <button type="button" class="small" data-close="pick" title="Close" aria-label="Close">${ICON.close}</button></h2>
-          <p class="hint">Click the model to read the XYZ coordinates of that point.</p>
-          <div class="readout" id="pick-value">\u2014</div>
-          <div class="actions"><button type="button" class="small" id="pick-copy" disabled>Copy</button></div>
+          <h2>${tr("Pick point")} <button type="button" class="small" data-close="pick" title="${tr("Close")}" aria-label="${tr("Close")}">${ICON.close}</button></h2>
+          <p class="hint">${tr("Click the model to read the XYZ coordinates of that point.")}</p>
+          <div class="readout" id="pick-value">—</div>
+          <div class="actions"><button type="button" class="small" id="pick-copy" disabled>${tr("Copy")}</button></div>
         </section>
 
         <section class="mesh-panel" id="panel-sections" hidden>
-          <h2>Plane sections <button type="button" class="small" data-close="sections" title="Close" aria-label="Close">${ICON.close}</button></h2>
-          <div class="sec-head"><span>Plane</span><span>Position</span><span title="Flip direction">Flip</span></div>
+          <h2>${tr("Plane sections")} <button type="button" class="small" data-close="sections" title="${tr("Close")}" aria-label="${tr("Close")}">${ICON.close}</button></h2>
+          <div class="sec-head"><span>${tr("Plane")}</span><span>${tr("Position")}</span><span title="${tr("Flip direction")}">${tr("Flip")}</span></div>
           ${["x", "y", "z"].map((a) => `
             <div class="sec-row">
-              <button type="button" class="axis" id="sec-${a}" aria-pressed="false" title="Enable ${a.toUpperCase()} axis section">${a.toUpperCase()}</button>
-              <input type="range" id="sec-${a}-pos" min="0" max="1" step="0.01" value="0.5" title="Move ${a.toUpperCase()} section" />
-              <span class="flip-cell"><input type="checkbox" id="sec-${a}-flip" title="Flip ${a.toUpperCase()} section direction" /></span>
+              <button type="button" class="axis" id="sec-${a}" aria-pressed="false" title="${tr("Enable {toUpperCase} axis section", { toUpperCase: a.toUpperCase() })}">${a.toUpperCase()}</button>
+              <input type="range" id="sec-${a}-pos" min="0" max="1" step="0.01" value="0.5" title="${tr("Move {toUpperCase} section", { toUpperCase: a.toUpperCase() })}" />
+              <span class="flip-cell"><input type="checkbox" id="sec-${a}-flip" title="${tr("Flip {toUpperCase} section direction", { toUpperCase: a.toUpperCase() })}" /></span>
             </div>`).join("")}
           <div class="checks">
-            <label><input type="checkbox" id="sec-planes" checked /> Show planes</label>
-            <label><input type="checkbox" id="sec-edges" /> Show edges</label>
+            <label><input type="checkbox" id="sec-planes" checked /> ${tr("Show planes")}</label>
+            <label><input type="checkbox" id="sec-edges" /> ${tr("Show edges")}</label>
           </div>
-          <div class="actions"><button type="button" class="small" id="sec-reset">Reset</button></div>
+          <div class="actions"><button type="button" class="small" id="sec-reset">${tr("Reset")}</button></div>
         </section>
 
         <section class="mesh-panel" id="panel-appearance" hidden>
-          <h2>Appearance <button type="button" class="small" data-close="appearance" title="Close" aria-label="Close">${ICON.close}</button></h2>
-          <div class="bg-swatches" id="bg-swatches" role="group" aria-label="Background">
+          <h2>${tr("Appearance")} <button type="button" class="small" data-close="appearance" title="${tr("Close")}" aria-label="${tr("Close")}">${ICON.close}</button></h2>
+          <div class="bg-swatches" id="bg-swatches" role="group" aria-label="${tr("Background")}">
             ${BACKGROUNDS.map((b) => `<button type="button" data-bg="${b.id}" aria-pressed="false" title="${b.label}" aria-label="${b.label}" style="background:linear-gradient(${b.top},${b.bottom})"></button>`).join("")}
           </div>
-          <div class="row"><label for="solid-on">Solid colour</label>
-            <input type="checkbox" id="solid-on" title="Ignore vertex colours / textures and paint the whole model in one colour" />
+          <div class="row"><label for="solid-on">${tr("Solid colour")}</label>
+            <input type="checkbox" id="solid-on" title="${tr("Ignore vertex colours / textures and paint the whole model in one colour")}" />
             <input type="color" id="solid-color" value="#cccccc" /></div>
-          <div class="row"><label for="backface">Back faces</label>
+          <div class="row"><label for="backface">${tr("Back faces")}</label>
             <select id="backface" class="grow">
-              <option value="tint">Tinted</option>
-              <option value="fill">Filled</option>
-              <option value="cull">Hidden</option>
+              <option value="tint">${tr("Tinted")}</option>
+              <option value="fill">${tr("Filled")}</option>
+              <option value="cull">${tr("Hidden")}</option>
             </select></div>
         </section>
       </div>
 
-      <div class="mesh-toolbar" id="mesh-toolbar" role="toolbar" aria-label="Mesh viewer tools">
-        ${tool("home-btn", "Reset view (H)", ICON.home)}
-        ${tool("zoomin-btn", "Zoom in", ICON.zoomIn)}
-        ${tool("zoomout-btn", "Zoom out", ICON.zoomOut)}
-        ${tool("camera-btn", "Switch to orthographic camera", ICON.perspective)}
+      <div class="mesh-toolbar" id="mesh-toolbar" role="toolbar" aria-label="${tr("Mesh viewer tools")}">
+        ${tool("home-btn", tr("Reset view (H)"), ICON.home)}
+        ${tool("zoomin-btn", tr("Zoom in"), ICON.zoomIn)}
+        ${tool("zoomout-btn", tr("Zoom out"), ICON.zoomOut)}
+        ${tool("camera-btn", tr("Switch to orthographic camera"), ICON.perspective)}
         <div class="tb-sep"></div>
-        ${tool("lighting-btn", "Scene lighting (on)", ICON.lighting)}
-        ${tool("light-btn", "Move the light instead of the camera", ICON.light)}
+        ${tool("lighting-btn", tr("Scene lighting (on)"), ICON.lighting)}
+        ${tool("light-btn", tr("Move the light instead of the camera"), ICON.light)}
         <div class="tb-sep"></div>
-        ${tool("measure-btn", "Measure distance", ICON.measure)}
-        ${tool("pick-btn", "Pick a point (XYZ)", ICON.pick)}
-        ${tool("sections-btn", "Plane sections", ICON.sections)}
+        ${tool("measure-btn", tr("Measure distance"), ICON.measure)}
+        ${tool("pick-btn", tr("Pick a point (XYZ)"), ICON.pick)}
+        ${tool("sections-btn", tr("Plane sections"), ICON.sections)}
         <div class="tb-sep"></div>
-        ${tool("appearance-btn", "Appearance", ICON.appearance)}
-        ${tool("screenshot-btn", "Save screenshot", ICON.camera)}
-        ${tool("help-btn", "Help", ICON.help)}
+        ${tool("appearance-btn", tr("Appearance"), ICON.appearance)}
+        ${tool("screenshot-btn", tr("Save screenshot"), ICON.camera)}
+        ${tool("help-btn", tr("Help"), ICON.help)}
       </div>
 
-      <div class="viewer-status" id="status">Loading mesh viewer\u2026</div>
+      <div class="viewer-status" id="status">${tr("Loading mesh viewer…")}</div>
     </div>
   `;
 
@@ -188,7 +189,7 @@ async function init() {
 
   $("fullscreen-btn").addEventListener("click", () => {
     if (document.fullscreenElement) document.exitFullscreen();
-    else renderArea.requestFullscreen().catch((err) => alert(`Couldn't enter fullscreen: ${err.message}`));
+    else renderArea.requestFullscreen().catch((err) => alert(tr("Couldn't enter fullscreen: {message}", { message: err.message })));
   });
 
         // Share view URL button
@@ -200,7 +201,7 @@ async function init() {
     if (role !== "editor" && role !== "admin") {
       try {
         await navigator.clipboard.writeText(window.location.href);
-        btn.textContent = "Copied!";
+        btn.textContent = tr("Copied!");
         setTimeout(() => { btn.innerHTML = origHtml; }, 1200);
       } catch (_) {}
       return;
@@ -221,15 +222,15 @@ async function init() {
     }
 
     const DESC_DIRECT =
-      "Copies a direct link to this mesh. The recipient must sign in with an account that has access.";
+      tr("Copies a direct link to this mesh. The recipient must sign in with an account that has access.");
     const DESC_TIMED =
-      "Generates a short, time-limited public link (/s/code) that opens this mesh directly without signing in.";
+      tr("Generates a short, time-limited public link (/s/code) that opens this mesh directly without signing in.");
 
     modalRoot.innerHTML = `
       <div class="modal-backdrop" id="share-modal-backdrop">
         <div class="modal share-modal" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
           <div class="share-modal-head">
-            <h2 id="share-modal-title">Share current view</h2>
+            <h2 id="share-modal-title">${tr("Share current view")}</h2>
           </div>
 
           <div class="share-mode-switch" id="share-mode-switch" data-mode="direct" role="tablist">
@@ -239,7 +240,7 @@ async function init() {
                 <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
                 <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
               </svg>
-              <span>Members only</span>
+              <span>${tr("Members only")}</span>
             </button>
             <button type="button" class="share-mode-btn" data-set-mode="timed" role="tab" aria-selected="false">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -247,7 +248,7 @@ async function init() {
                 <line x1="2" y1="12" x2="22" y2="12"/>
                 <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
               </svg>
-              <span>Public token link</span>
+              <span>${tr("Public token link")}</span>
             </button>
           </div>
 
@@ -258,11 +259,11 @@ async function init() {
             <div class="share-drawer-inner">
               <div class="share-drawer-card">
                 <div class="field" style="margin:0">
-                  <label for="m-code">Short link name (${cfg.min_length}–${cfg.max_length} chars)</label>
+                  <label for="m-code">${tr("Short link name ({min_length}–{max_length} chars)", { min_length: cfg.min_length, max_length: cfg.max_length })}</label>
                   <div class="share-code-row">
                     <span class="share-code-prefix">/s/</span>
                     <input id="m-code" class="mono" value="${escapeHtml(cfg.suggested_code)}" minlength="${cfg.min_length}" maxlength="${cfg.max_length}" />
-                    <button type="button" class="share-regen-btn" id="m-regen" title="Generate new random code" aria-label="Generate new random code">
+                    <button type="button" class="share-regen-btn" id="m-regen" title="${tr("Generate new random code")}" aria-label="${tr("Generate new random code")}">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M21 2v6h-6"/>
                         <path d="M3 12a9 9 0 0 1 15-6.7L21 8"/>
@@ -274,15 +275,15 @@ async function init() {
                 </div>
 
                 <div class="field" style="margin:0">
-                  <label for="m-exp">Expires after</label>
+                  <label for="m-exp">${tr("Expires after")}</label>
                   <select id="m-exp">
-                    <option value="60">1 hour</option>
-                    <option value="1440" selected>24 hours</option>
-                    <option value="10080">7 days</option>
-                    <option value="43200">30 days</option>
-                    <option value="262800">6 months</option>
-                    <option value="525600">1 year</option>
-                    <option value="0">Never</option>
+                    <option value="60">${tr("1 hour")}</option>
+                    <option value="1440" selected>${tr("24 hours")}</option>
+                    <option value="10080">${tr("7 days")}</option>
+                    <option value="43200">${tr("30 days")}</option>
+                    <option value="262800">${tr("6 months")}</option>
+                    <option value="525600">${tr("1 year")}</option>
+                    <option value="0">${tr("Never")}</option>
                   </select>
                 </div>
               </div>
@@ -290,13 +291,13 @@ async function init() {
           </div>
 
           <div class="modal-actions">
-            <button type="button" id="m-cancel">Cancel</button>
+            <button type="button" id="m-cancel">${tr("Cancel")}</button>
             <button type="button" class="primary" id="m-submit" style="display:inline-flex;align-items:center;gap:0.45em">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
               </svg>
-              <span id="m-submit-label">Copy direct link</span>
+              <span id="m-submit-label">${tr("Copy direct link")}</span>
             </button>
           </div>
         </div>
@@ -327,7 +328,7 @@ async function init() {
         });
         descEl.textContent = mode === "timed" ? DESC_TIMED : DESC_DIRECT;
         drawerEl.classList.toggle("open", mode === "timed");
-        submitLabel.textContent = mode === "timed" ? "Create & copy link" : "Copy direct link";
+        submitLabel.textContent = mode === "timed" ? tr("Create & copy link") : tr("Copy direct link");
         errBox.style.display = "none";
       });
     });
@@ -353,7 +354,7 @@ async function init() {
           linkToCopy = res.url;
         }
         if (navigator.clipboard) await navigator.clipboard.writeText(linkToCopy);
-        btn.textContent = "Copied!";
+        btn.textContent = tr("Copied!");
         setTimeout(() => { btn.innerHTML = origHtml; }, 1200);
         close();
       } catch (err) {
@@ -371,7 +372,7 @@ async function init() {
           ? await api.meshAccessUrl(volumeId)
           : await api.meshDownloadAccessUrl(meshId);
         const target = safeUrl(access.url);
-        if (!target) throw new Error("The server returned an invalid download link.");
+        if (!target) throw new Error(tr("The server returned an invalid download link."));
         window.location.href = target;
       } catch (err) {
         alert(err.message);
@@ -380,7 +381,7 @@ async function init() {
   }
 
   if (!window.WebGLRenderingContext) {
-    statusEl.textContent = "This browser doesn't support WebGL, which the mesh viewer needs.";
+    statusEl.textContent = tr("This browser doesn't support WebGL, which the mesh viewer needs.");
     return;
   }
 
@@ -450,13 +451,13 @@ async function init() {
 
     // Tools that touch the scene's bounding box only work once the mesh header has loaded.
     const needsScene = ["measure-btn", "pick-btn", "sections-btn"];
-    needsScene.forEach((id) => { $(id).disabled = true; $(id).title += " (available once the mesh has loaded)"; });
+    needsScene.forEach((id) => { $(id).disabled = true; $(id).title += tr(" (available once the mesh has loaded)"); });
     const readyTimer = setInterval(() => {
       let ready = false;
       try { ready = !!presenter._isSceneReady(); } catch { /* not parsed yet */ }
       if (!ready) return;
       clearInterval(readyTimer);
-      needsScene.forEach((id) => { $(id).disabled = false; $(id).title = $(id).title.replace(" (available once the mesh has loaded)", ""); });
+      needsScene.forEach((id) => { $(id).disabled = false; $(id).title = $(id).title.replace(tr(" (available once the mesh has loaded)"), ""); });
     }, 200);
 
     // ---------------------------------------------------------------- view
@@ -469,7 +470,7 @@ async function init() {
       presenter.toggleCameraType();
       const ortho = presenter.getCameraType() === "orthographic";
       cameraBtn.innerHTML = ortho ? ICON.ortho : ICON.perspective;
-      setLabel(cameraBtn, ortho ? "Switch to perspective camera" : "Switch to orthographic camera");
+      setLabel(cameraBtn, ortho ? tr("Switch to perspective camera") : tr("Switch to orthographic camera"));
       setActive("camera-btn", ortho);
     });
 
@@ -480,7 +481,7 @@ async function init() {
     lightingBtn.addEventListener("click", () => {
       const on = !presenter.isSceneLightingEnabled();
       presenter.enableSceneLighting(on);
-      setLabel(lightingBtn, `Scene lighting (${on ? "on" : "off"})`);
+      setLabel(lightingBtn, on ? tr("Scene lighting (on)") : tr("Scene lighting (off)"));
       setActive("lighting-btn", on);
       if (!on && presenter.isLightTrackballEnabled()) {
         presenter.enableLightTrackball(false);
@@ -508,7 +509,7 @@ async function init() {
       const { length, a, b } = lastMeasure;
       $("measure-value").textContent = `${fmt(length)}${unit}`;
       $("measure-delta").textContent =
-        `\u0394X ${fmt(Math.abs(b[0] - a[0]))}  \u0394Y ${fmt(Math.abs(b[1] - a[1]))}  \u0394Z ${fmt(Math.abs(b[2] - a[2]))}`;
+        tr("ΔX {fmt}  ΔY {fmt2}  ΔZ {fmt3}", { fmt: fmt(Math.abs(b[0] - a[0])), fmt2: fmt(Math.abs(b[1] - a[1])), fmt3: fmt(Math.abs(b[2] - a[2])) });
     }
     unitSelect.addEventListener("change", () => { store.set("vg_mesh_unit", unitSelect.value); renderMeasure(); });
     presenter._onEndMeasurement = (length, a, b) => { lastMeasure = { length, a, b }; renderMeasure(); };
@@ -570,7 +571,7 @@ async function init() {
     function setAxisButton(a) {
       const b = $(`sec-${a}`);
       b.setAttribute("aria-pressed", sec[a].on ? "true" : "false");
-      b.title = `${sec[a].on ? "Disable" : "Enable"} ${Cap(a)} axis section`;
+      b.title = sec[a].on ? tr("Disable {axis} axis section", { axis: Cap(a) }) : tr("Enable {axis} axis section", { axis: Cap(a) });
     }
     function applyRendermode() {
       presenter.setClippingRendermode($("sec-planes").checked, $("sec-edges").checked);
@@ -648,7 +649,7 @@ async function init() {
           ctx.drawImage(img, 0, 0);
           out.toBlob((blob) => {
             if (!blob) return;
-            const base = (mesh.title || "mesh").replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "") || "mesh";
+            const base = (mesh.title || tr("mesh")).replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "") || tr("mesh");
             const a = document.createElement("a");
             a.href = URL.createObjectURL(blob);
             a.download = `${base}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "")}.png`;
@@ -687,7 +688,7 @@ async function init() {
       }
     });
   } catch (err) {
-    statusEl.textContent = `Could not load mesh: ${err.message}`;
+    statusEl.textContent = tr("Could not load mesh: {message}", { message: err.message });
     statusEl.style.display = "flex";
   }
 }

@@ -3,6 +3,7 @@
 // comparison's transform (js/compare/transform.js), applied live: A's cursor, planes, zoom and pan put B's on the same
 // anatomy, and the other way round. Editors align the two here ("Align datasets"): matching points picked with the two
 // cursors, fitted by least squares, and a manual nudge; the transform is saved with the comparison.
+import { locale, tn, tr } from "../js/i18n.js";
 import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, escapeHtml, isDesktop } from "../js/api.js";
 import { backToFolderButton } from "../js/back-link.js";
 import { SliceViews } from "../js/slice/slice-views.js";
@@ -26,10 +27,10 @@ const ui = decodeCompareState(query);
 const SIDES = ["a", "b"];
 const OTHER = { a: "b", b: "a" };
 // (no Quad: two quad layouts side by side are too small to compare anything; the Filter layout is the volume viewer's)
-const LAYOUTS = [["3d", "3D", "The 3D views"],
-  ["xy", "XY", "XY plane: slices along Z"], ["xz", "XZ", "XZ plane: slices along Y"], ["yz", "YZ", "YZ plane: slices along X"]];
-const MODES = [["side", "Side by side", "A on the left, B on the right"], ["blend", "Blend", "B laid over A, see-through"],
-  ["swipe", "Swipe", "B over A up to a divider you drag"], ["diff", "Difference", "Where A and B differ shows bright"]];
+const LAYOUTS = [["3d", "3D", tr("The 3D views")],
+  ["xy", "XY", tr("XY plane: slices along Z")], ["xz", "XZ", tr("XZ plane: slices along Y")], ["yz", "YZ", tr("YZ plane: slices along X")]];
+const MODES = [["side", tr("Side by side"), tr("A on the left, B on the right")], ["blend", tr("Blend"), tr("B laid over A, see-through")],
+  ["swipe", tr("Swipe"), tr("B over A up to a divider you drag")], ["diff", tr("Difference"), tr("Where A and B differ shows bright")]];
 
 document.body.querySelector("#shell").innerHTML = `${renderShell("gallery", role, getUsername())}<main id="content"></main>`;
 wireLogout();
@@ -52,12 +53,12 @@ const fmtPt = (p) => p.map((v) => (Math.abs(v) >= 1000 ? Math.round(v) : +v.toFi
 
 let cmp;
 if (!ui.cmp) {
-  fail("No comparison specified.");
+  fail(tr("No comparison specified."));
 } else {
   try {
     cmp = await api.getComparison(ui.cmp);
   } catch (err) {
-    fail(/not found/i.test(err.message) ? "This comparison does not exist, or you cannot see both of its volumes." : err.message);
+    fail(/not found/i.test(err.detail ?? err.message) ? tr("This comparison does not exist, or you cannot see both of its volumes.") : err.message);
   }
 }
 if (cmp) await start();
@@ -72,7 +73,7 @@ async function start() {
 
   const col = (side) => `
     <div class="compare-col" data-side="${side}">
-      <button type="button" class="compare-label" data-tools="${side}" title="Colours and transfer function of ${side.toUpperCase()}">${side.toUpperCase()} · ${escapeHtml(S[side].vol.title)}</button>
+      <button type="button" class="compare-label" data-tools="${side}" title="${tr("Colours and transfer function of {toUpperCase}", { toUpperCase: side.toUpperCase() })}">${side.toUpperCase()} · ${escapeHtml(S[side].vol.title)}</button>
       <div class="slice-grid" data-layout="3d">
         <div class="slice-pane slice-pane-3d" data-visible="1"><canvas></canvas></div>
         <div data-axis="xy"></div><div data-axis="xz"></div><div data-axis="yz"></div>
@@ -88,21 +89,21 @@ async function start() {
           · <span id="summary">${escapeHtml(alignmentSummary(cmp, fmtLen))}</span></div>
       </div>
       <div class="viewer-topbar-actions">
-        <div class="layout-seg" id="layout-seg" role="group" aria-label="View layout">
+        <div class="layout-seg" id="layout-seg" role="group" aria-label="${tr("View layout")}">
           ${LAYOUTS.map(([k, l, t]) => `<button type="button" data-layout="${k}" title="${t}">${l}</button>`).join("")}</div>
-        <div class="layout-seg" id="mode-seg" role="group" aria-label="How A and B are shown">
+        <div class="layout-seg" id="mode-seg" role="group" aria-label="${tr("How A and B are shown")}">
           ${MODES.map(([k, l, t]) => `<button type="button" data-mode="${k}" title="${t}">${l}</button>`).join("")}</div>
-        <label class="compare-mix" id="mix-box" title="How strongly B shows over A">B <input type="range" id="mix" min="0" max="1" step="0.01" value="${mix}" aria-label="Opacity of B" /></label>
+        <label class="compare-mix" id="mix-box" title="${tr("How strongly B shows over A")}">B <input type="range" id="mix" min="0" max="1" step="0.01" value="${mix}" aria-label="${tr("Opacity of B")}" /></label>
         <div class="topbar-group">
-          <button type="button" id="link-btn" aria-pressed="${linked}" title="Move B's views with A's (and A's with B's) through the alignment">Linked</button>
-          <button type="button" id="lock-btn" aria-pressed="false" title="Lock B's slices: B keeps the slices it has loaded and moves them on screen as the alignment changes, so aligning loads nothing. Load fetches B's real slices once; unlock to have B load as it follows A">Lock B</button>
-          <button type="button" id="load-btn" hidden title="Load B's slices where the alignment puts them (B stays locked)">Load B</button>
-          ${canAlign ? `<button type="button" id="align-btn" aria-pressed="false" title="Align datasets: match points in A and B, or move B by hand">Align</button>` : ""}
-          <button type="button" id="display-btn" aria-pressed="false" title="Colours and transfer function of A and of B, for the views on screen (slices or 3D)">Display</button>
+          <button type="button" id="link-btn" aria-pressed="${linked}" title="${tr("Move B's views with A's (and A's with B's) through the alignment")}">${tr("Linked")}</button>
+          <button type="button" id="lock-btn" aria-pressed="false" title="${tr("Lock B's slices: B keeps the slices it has loaded and moves them on screen as the alignment changes, so aligning loads nothing. Load fetches B's real slices once; unlock to have B load as it follows A")}">${tr("Lock B")}</button>
+          <button type="button" id="load-btn" hidden title="${tr("Load B's slices where the alignment puts them (B stays locked)")}">${tr("Load B")}</button>
+          ${canAlign ? `<button type="button" id="align-btn" aria-pressed="false" title="${tr("Align datasets: match points in A and B, or move B by hand")}">${tr("Align")}</button>` : ""}
+          <button type="button" id="display-btn" aria-pressed="false" title="${tr("Colours and transfer function of A and of B, for the views on screen (slices or 3D)")}">${tr("Display")}</button>
         </div>
         <div class="topbar-group">
-          ${isDesktop() ? "" : `<button type="button" id="copy-btn" title="Copy a link to this view (whoever can see both volumes can open it)">Copy link</button>`}
-          ${isEditor && cmp.project_id != null && !isDesktop() ? `<button type="button" id="short-btn" title="Make a short link of the project that opens this view (30 days); a guest of it sees the project and both volumes">Short link</button>` : ""}
+          ${isDesktop() ? "" : `<button type="button" id="copy-btn" title="${tr("Copy a link to this view (whoever can see both volumes can open it)")}">${tr("Copy link")}</button>`}
+          ${isEditor && cmp.project_id != null && !isDesktop() ? `<button type="button" id="short-btn" title="${tr("Make a short link of the project that opens this view (30 days); a guest of it sees the project and both volumes")}">${tr("Short link")}</button>` : ""}
         </div>
       </div>
     </div>
@@ -110,11 +111,11 @@ async function start() {
       <div class="compare-stage" id="stage" data-mode="${mode}">
         ${col("a")}${col("b")}
         <div class="compare-held" id="held-note" hidden></div>
-        <div class="compare-divider" id="divider" role="separator" aria-orientation="vertical" aria-label="Divider between A and B" tabindex="0"></div>
-        <div class="compare-status" id="status">Loading the slice views…</div>
+        <div class="compare-divider" id="divider" role="separator" aria-orientation="vertical" aria-label="${tr("Divider between A and B")}" tabindex="0"></div>
+        <div class="compare-status" id="status">${tr("Loading the slice views…")}</div>
       </div>
       <aside class="ctl-panel" id="panel" hidden>
-        <div class="ctl-panel-header"><span id="panel-title"></span><button type="button" class="ctl-close" id="panel-close" aria-label="Close">×</button></div>
+        <div class="ctl-panel-header"><span id="panel-title"></span><button type="button" class="ctl-close" id="panel-close" aria-label="${tr("Close")}">×</button></div>
         <div class="ctl-panel-body" id="align-body" hidden></div>
         <div id="display-body" hidden style="flex:1;min-height:0;display:flex;flex-direction:column">
           <div class="cmp-tabs" style="padding:0.85em 0.85em 0"><button type="button" data-disp="a" class="active">A · ${escapeHtml(cmp.volume_a.title)}</button><button type="button" data-disp="b">B · ${escapeHtml(cmp.volume_b.title)}</button></div>
@@ -139,7 +140,7 @@ async function start() {
     S.a.views = va;
     S.b.views = vb;
   } catch (err) {
-    $("status").textContent = `The slice views are unavailable: ${err.message}`;
+    $("status").textContent = tr("The slice views are unavailable: {message}", { message: err.message });
     return;
   }
   $("status").hidden = true;
@@ -271,7 +272,7 @@ async function start() {
   function setLinked(on) {
     linked = on;
     $("link-btn").setAttribute("aria-pressed", String(on));
-    $("link-btn").textContent = on ? "Linked" : "Unlinked";
+    $("link-btn").textContent = on ? tr("Linked") : tr("Unlinked");
     if (on) { camKeys.a = camKeys.b = null; scheduleLink("a"); }
     else if (mode !== "side") { mode = "side"; applyMode(); }
     syncHeld();
@@ -290,7 +291,7 @@ async function start() {
   function setLocked(on) {
     locked = on;
     $("lock-btn").setAttribute("aria-pressed", String(on));
-    $("lock-btn").textContent = on ? "B locked" : "Lock B";
+    $("lock-btn").textContent = on ? tr("B locked") : tr("Lock B");
     if (!on) { setHeldStale(false); scheduleLink("a"); }
     syncHeld();
   }
@@ -307,7 +308,7 @@ async function start() {
     $("load-btn").hidden = !locked;
     const note = $("held-note");
     note.hidden = !on;
-    note.textContent = heldStale ? "B: held slice, moved to fit · Load B to see its real slice" : "B: held slice";
+    note.textContent = heldStale ? tr("B: held slice, moved to fit · Load B to see its real slice") : tr("B: held slice");
     requestWarp();
   }
   /** B's slices where the alignment puts them, loaded now (B stays locked). */
@@ -317,13 +318,13 @@ async function start() {
     try { link(S.a, S.b, T); } finally { linking = false; }
     setHeldStale(false);
     const btn = $("load-btn");
-    btn.textContent = "Loading…"; // (pressing it again meanwhile loads for the alignment as it is then: the latest wins)
+    btn.textContent = tr("Loading…"); // (pressing it again meanwhile loads for the alignment as it is then: the latest wins)
     const token = ++loadToken;
     const done = () => Object.values(S.b.views.panes).every((p) => !p.visible || (!p.load && p.shown?.complete));
     const wait = () => {
       if (token !== loadToken) return;
       if (!done()) { requestAnimationFrame(wait); return; }
-      btn.textContent = "Load B";
+      btn.textContent = tr("Load B");
       requestWarp();
     };
     requestAnimationFrame(wait);
@@ -356,7 +357,7 @@ async function start() {
     $("panel").hidden = !tab;
     $("align-body").hidden = tab !== "align";
     $("display-body").hidden = tab !== "display";
-    $("panel-title").textContent = tab === "align" ? "Align datasets" : "Display";
+    $("panel-title").textContent = tab === "align" ? tr("Align datasets") : tr("Display");
     $("align-btn")?.setAttribute("aria-pressed", String(tab === "align"));
     $("display-btn").setAttribute("aria-pressed", String(tab === "display"));
     if (tab === "align") buildAlignPanel();
@@ -395,15 +396,15 @@ async function start() {
       const host = dispBody(side).querySelector('[data-role="tools-3d"]');
       if (tfTools[side]) continue;
       if (three) tfTools[side] = mountTfControls(host, three[side], { getHistogram: () => S[side].histogram });
-      else host.innerHTML = `<p class="cmp-help">${error ? `The 3D view is unavailable: ${escapeHtml(error)}` : "Loading the 3D view…"}</p>`;
+      else host.innerHTML = `<p class="cmp-help">${error ? tr("The 3D view is unavailable: {error}", { error: escapeHtml(error) }) : tr("Loading the 3D view…")}</p>`;
     }
   }
 
   // ---------------------------------------------------------------------------------- the Align datasets task
   const SLIDERS = [
-    ["rx", "Turn X", -180, 180, 0.1, "°"], ["ry", "Turn Y", -90, 90, 0.1, "°"], ["rz", "Turn Z", -180, 180, 0.1, "°"],
-    ["s", "Scale", 0.5, 2, 0.0001, "×"],
-    ["tx", "Shift X", null, null, 0.1, "µm"], ["ty", "Shift Y", null, null, 0.1, "µm"], ["tz", "Shift Z", null, null, 0.1, "µm"],
+    ["rx", tr("Turn X"), -180, 180, 0.1, "°"], ["ry", tr("Turn Y"), -90, 90, 0.1, "°"], ["rz", tr("Turn Z"), -180, 180, 0.1, "°"],
+    ["s", tr("Scale"), 0.5, 2, 0.0001, "×"],
+    ["tx", tr("Shift X"), null, null, 0.1, "µm"], ["ty", tr("Shift Y"), null, null, 0.1, "µm"], ["tz", tr("Shift Z"), null, null, 0.1, "µm"],
   ];
   const shiftRange = Math.max(...S.a.frame.extent, ...S.b.frame.extent);
   let alignBuilt = false;
@@ -414,44 +415,38 @@ async function start() {
     const body = $("align-body");
     body.innerHTML = `
       <div class="cmp-sec">
-        <h3>1 · Matching points</h3>
-        <p class="cmp-help">Drag A’s cursor (the centre of its crosshair) onto a feature, scrolling through the slices as
-          needed, drag B’s cursor onto the same feature in B, then press <strong>Add pair</strong>. Three pairs or more, spread out in all directions, fit the alignment.</p>
+        <h3>${tr("1 · Matching points")}</h3>
+        <p class="cmp-help">${tr("Drag A’s cursor (the centre of its crosshair) onto a feature, scrolling through the slices as needed, drag B’s cursor onto the same feature in B, then press <strong>Add pair</strong>. Three pairs or more, spread out in all directions, fit the alignment.")}</p>
         <p class="cmp-help" id="link-hint"></p>
-        <div class="cmp-actions"><button type="button" class="primary" data-act="add">Add pair from the two cursors</button></div>
-        <table class="cmp-lm" aria-label="Matching points"><thead><tr><th>#</th><th>A (µm)</th><th>B (µm)</th><th>Error</th><th></th></tr></thead><tbody id="lm-rows"></tbody></table>
-        <div class="cmp-row" style="margin-top:8px"><label for="fit-mode">Allow</label>
-          <select id="fit-mode"><option value="similarity">turn, shift and scale</option><option value="rigid">turn and shift only (rigid)</option></select></div>
-        <div class="cmp-actions"><button type="button" data-act="fit">Fit to the points</button></div>
+        <div class="cmp-actions"><button type="button" class="primary" data-act="add">${tr("Add pair from the two cursors")}</button></div>
+        <table class="cmp-lm" aria-label="${tr("Matching points")}"><thead><tr><th>#</th><th>${tr("A (µm)")}</th><th>${tr("B (µm)")}</th><th>${tr("Error")}</th><th></th></tr></thead><tbody id="lm-rows"></tbody></table>
+        <div class="cmp-row" style="margin-top:8px"><label for="fit-mode">${tr("Allow")}</label>
+          <select id="fit-mode"><option value="similarity">${tr("turn, shift and scale")}</option><option value="rigid">${tr("turn and shift only (rigid)")}</option></select></div>
+        <div class="cmp-actions"><button type="button" data-act="fit">${tr("Fit to the points")}</button></div>
         <div class="cmp-fit" id="fit-line"></div>
       </div>
       <div class="cmp-sec">
-        <h3>2 · Adjust by hand</h3>
-        <p class="cmp-help">Turn, scale and shift B about the volumes’ centres. With the views linked, <strong>Blend</strong>,
-          <strong>Swipe</strong> or <strong>Difference</strong> above show how well B lies on A. Each change makes B load a new
-          slice; with <strong>Lock B</strong> on, B's slice is moved into place on screen instead, with nothing loaded, and
-          <strong>Load B</strong> fetches the real one when you want to check.</p>
+        <h3>${tr("2 · Adjust by hand")}</h3>
+        <p class="cmp-help">${tr("Turn, scale and shift B about the volumes’ centres. With the views linked, <strong>Blend</strong>, <strong>Swipe</strong> or <strong>Difference</strong> above show how well B lies on A. Each change makes B load a new slice; with <strong>Lock B</strong> on, B's slice is moved into place on screen instead, with nothing loaded, and <strong>Load B</strong> fetches the real one when you want to check.")}</p>
         ${SLIDERS.map(([k, label, lo, hi, step, unit]) => `
           <div class="cmp-row"><label for="sl-${k}">${label}</label>
             <input type="range" id="sl-${k}" data-param="${k}" min="${lo ?? -shiftRange}" max="${hi ?? shiftRange}" step="${step}" />
             <input type="number" id="nb-${k}" data-param="${k}" step="${step}" aria-label="${label} (${unit})" /><span class="dim">${unit}</span></div>`).join("")}
-        <div class="cmp-actions"><button type="button" data-act="reset">Centre on centre</button></div>
+        <div class="cmp-actions"><button type="button" data-act="reset">${tr("Centre on centre")}</button></div>
       </div>
       <div class="cmp-sec">
-        <h3>3 · Refine on the server</h3>
-        <p class="cmp-help">The server compares the voxels of A and B and improves the alignment shown now (saved or not;
-          the turn and scale allowed above apply). It should already be roughly right: within about 10–15° and a sixth of
-          the volume. The result is offered here to look at; nothing is saved until you save it.</p>
-        <div class="cmp-row"><label for="reg-metric">Compare by</label>
-          <select id="reg-metric"><option value="ncc">correlation (the same kind of scan)</option><option value="mi">mutual information (different contrast)</option></select></div>
-        <div class="cmp-row"><label for="reg-quality">Detail</label>
-          <select id="reg-quality"><option value="fast">fast (up to 128³ voxels of each)</option><option value="fine">fine (up to 256³ voxels of each)</option></select></div>
-        <div class="cmp-actions"><button type="button" data-act="register">Register on the server</button></div>
+        <h3>${tr("3 · Refine on the server")}</h3>
+        <p class="cmp-help">${tr("The server compares the voxels of A and B and improves the alignment shown now (saved or not; the turn and scale allowed above apply). It should already be roughly right: within about 10–15° and a sixth of the volume. The result is offered here to look at; nothing is saved until you save it.")}</p>
+        <div class="cmp-row"><label for="reg-metric">${tr("Compare by")}</label>
+          <select id="reg-metric"><option value="ncc">${tr("correlation (the same kind of scan)")}</option><option value="mi">${tr("mutual information (different contrast)")}</option></select></div>
+        <div class="cmp-row"><label for="reg-quality">${tr("Detail")}</label>
+          <select id="reg-quality"><option value="fast">${tr("fast (up to 128³ voxels of each)")}</option><option value="fine">${tr("fine (up to 256³ voxels of each)")}</option></select></div>
+        <div class="cmp-actions"><button type="button" data-act="register">${tr("Register on the server")}</button></div>
         <div id="reg-state" role="status"></div>
       </div>
       <div class="cmp-sec">
-        <h3>4 · Save</h3>
-        <div class="cmp-actions"><button type="button" class="primary" data-act="save">Save as aligned</button><button type="button" data-act="draft">Save as draft</button></div>
+        <h3>${tr("4 · Save")}</h3>
+        <div class="cmp-actions"><button type="button" class="primary" data-act="save">${tr("Save as aligned")}</button><button type="button" data-act="draft">${tr("Save as draft")}</button></div>
         <div class="cmp-msg" id="align-msg" role="status"></div>
       </div>`;
     body.querySelector("#fit-mode").value = fitMode;
@@ -486,8 +481,8 @@ async function start() {
     const hint = $("link-hint");
     if (!hint) return;
     hint.textContent = linked
-      ? "The views are linked: B follows A through the current alignment. To pick points, press Linked to move A and B on their own."
-      : "The views are not linked, so you can move A’s and B’s cursors on their own. Press Unlinked to link them again.";
+      ? tr("The views are linked: B follows A through the current alignment. To pick points, press Linked to move A and B on their own.")
+      : tr("The views are not linked, so you can move A’s and B’s cursors on their own. Press Unlinked to link them again.");
   }
 
   function syncSliders() {
@@ -509,9 +504,9 @@ async function start() {
     const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
     $("lm-rows").innerHTML = landmarks.length ? landmarks.map((l, i) => {
       const bad = res.length >= 3 && res[i] > Math.max(2 * (rms ?? 0), 3 * median) && res[i] > 1e-6;
-      return `<tr><td>${i + 1}</td><td>${fmtPt(l.a)}</td><td>${fmtPt(l.b)}</td><td class="res${bad ? " bad" : ""}" title="${bad ? "Much worse than the others: is this pair picked right?" : ""}">${fmtLen(res[i])}</td>
-        <td><button type="button" data-go="${i}" title="Move both cursors to this pair">Go</button><button type="button" data-set-a="${i}" title="Move this point of A to A's cursor">A</button><button type="button" data-set-b="${i}" title="Move this point of B to B's cursor">B</button><button type="button" data-del="${i}" title="Delete this pair" aria-label="Delete pair ${i + 1}">×</button></td></tr>`;
-    }).join("") : `<tr><td colspan="5" class="dim">No pairs yet.</td></tr>`;
+      return `<tr><td>${i + 1}</td><td>${fmtPt(l.a)}</td><td>${fmtPt(l.b)}</td><td class="res${bad ? " bad" : ""}" title="${bad ? tr("Much worse than the others: is this pair picked right?") : ""}">${fmtLen(res[i])}</td>
+        <td><button type="button" data-go="${i}" title="${tr("Move both cursors to this pair")}">${tr("Go")}</button><button type="button" data-set-a="${i}" title="${tr("Move this point of A to A's cursor")}">A</button><button type="button" data-set-b="${i}" title="${tr("Move this point of B to B's cursor")}">B</button><button type="button" data-del="${i}" title="${tr("Delete this pair")}" aria-label="${tr("Delete pair {x}", { x: i + 1 })}">×</button></td></tr>`;
+    }).join("") : `<tr><td colspan="5" class="dim">${tr("No pairs yet.")}</td></tr>`;
     $("align-body").querySelector('[data-act="fit"]').disabled = landmarks.length === 0;
   }
 
@@ -521,7 +516,7 @@ async function start() {
     if (!line) return;
     const { rms } = X.residuals(T, landmarks);
     const p = X.toParams(T, S.a.frame, S.b.frame);
-    line.textContent = `${rms == null ? "No pairs to measure the fit by" : `RMS error ${fmtLen(rms)} over ${landmarks.length} pair${landmarks.length === 1 ? "" : "s"}`} · scale ${+p.s.toFixed(4)}`;
+    line.textContent = tr("{x} · scale {x2}", { x: rms == null ? tr("No pairs to measure the fit by") : tn(landmarks.length, "RMS error {error} over {n} pair", "RMS error {error} over {n} pairs", { error: fmtLen(rms) }), x2: +p.s.toFixed(4) });
   }
 
   const cursorPhys = (side) => X.voxelToPhys(S[side].frame, S[side].views.state.pos);
@@ -537,8 +532,8 @@ async function start() {
     if (!b) return;
     const idx = (k) => Number(b.dataset[k]);
     if (b.dataset.act === "add") {
-      if (linked) { msg("Press Linked first: with the views linked, B's cursor only repeats the alignment there is.", true); return; }
-      if (landmarks.length >= X.MAX_LANDMARKS) { msg(`At most ${X.MAX_LANDMARKS} pairs.`, true); return; }
+      if (linked) { msg(tr("Press Linked first: with the views linked, B's cursor only repeats the alignment there is."), true); return; }
+      if (landmarks.length >= X.MAX_LANDMARKS) { msg(tr("At most {MAX_LANDMARKS} pairs.", { MAX_LANDMARKS: X.MAX_LANDMARKS }), true); return; }
       landmarks.push({ a: cursorPhys("a"), b: cursorPhys("b") });
       dirty = true;
       autoFit();
@@ -576,7 +571,7 @@ async function start() {
       regDismissed = regTask?.id ?? null;
       renderRegistration();
     } else if (b.dataset.act === "reg-stop") {
-      if (regTask && window.confirm("Stop this registration?")) {
+      if (regTask && window.confirm(tr("Stop this registration?"))) {
         try { await api.deleteTask(regTask.id); } catch (err) { msg(err.message, true); }
         regTask = null;
         renderRegistration();
@@ -620,21 +615,21 @@ async function start() {
     const button = $("align-body").querySelector('[data-act="register"]');
     if (button) button.hidden = !!busy;
     if (!t || t.id === regDismissed) { box.innerHTML = ""; return; }
-    const when = t.finished_at ? ` <span class="dim">(${escapeHtml(new Date(t.finished_at).toLocaleString())})</span>` : "";
+    const when = t.finished_at ? ` <span class="dim">(${escapeHtml(new Date(t.finished_at).toLocaleString(locale()))})</span>` : "";
     if (busy) {
       const pct = taskPercent(t);
       box.innerHTML = `<div class="task-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"${pct != null ? ` aria-valuenow="${pct}"` : ""}>
           <div class="task-progress-bar${pct == null ? " indeterminate" : ""}"${pct != null ? ` style="width:${pct}%"` : ""}></div></div>
-        <div class="cmp-help">${t.status === "queued" ? "Waiting for its turn on the server…" : `Registering… ${pct ?? 0}% · ${escapeHtml(lastLogMessage(t))}`}</div>
-        <div class="cmp-actions"><button type="button" data-act="reg-stop">Stop</button></div>`;
+        <div class="cmp-help">${t.status === "queued" ? tr("Waiting for its turn on the server…") : tr("Registering… {pct}% · {lastLogMessage}", { pct: pct ?? 0, lastLogMessage: escapeHtml(lastLogMessage(t)) })}</div>
+        <div class="cmp-actions"><button type="button" data-act="reg-stop">${tr("Stop")}</button></div>`;
     } else if (t.status === "ready" && t.params?.result) {
       const r = t.params.result;
       const applied = regApplied === t.id;
       box.innerHTML = `<div class="cmp-fit">${escapeHtml(registrationSummary(r))}${when}</div>
-        ${r.improved ? `<div class="cmp-actions">${applied ? `<span class="dim">Applied: look at it (Blend, Difference${locked ? ", Load B" : ""}), then save.</span>`
-          : `<button type="button" class="primary" data-act="reg-apply">Apply</button>`}<button type="button" data-act="reg-dismiss">Dismiss</button></div>` : ""}`;
+        ${r.improved ? `<div class="cmp-actions">${applied ? `<span class="dim">${locked ? tr("Applied: look at it (Blend, Difference, Load B), then save.") : tr("Applied: look at it (Blend, Difference), then save.")}</span>`
+          : `<button type="button" class="primary" data-act="reg-apply">${tr("Apply")}</button>`}<button type="button" data-act="reg-dismiss">${tr("Dismiss")}</button></div>` : ""}`;
     } else if (t.status === "failed") {
-      box.innerHTML = `<div class="cmp-msg error">The registration failed: ${escapeHtml(lastLogMessage(t).replace(/^Failed: /, ""))}${when}</div>`;
+      box.innerHTML = `<div class="cmp-msg error">${tr("The registration failed: {replace}{when}", { replace: escapeHtml(lastLogMessage(t).replace(/^Failed: /, "")), when })}</div>`;
     } else {
       box.innerHTML = "";
     }
@@ -647,7 +642,7 @@ async function start() {
     setTransform({ matrix: [...r.matrix], translation: [...r.translation] });
     regApplied = regTask.id;
     renderRegistration();
-    msg("The registration is applied (not saved yet).");
+    msg(tr("The registration is applied (not saved yet)."));
   }
   async function loadLatestRegistration() {
     try {
@@ -664,14 +659,14 @@ async function start() {
   // A new or moved pair fits again at once: three pairs or more fit everything, one or two only the shift
   function autoFit() {
     if (landmarks.length >= X.MIN_FIT_PAIRS) fit(false);
-    else { setTransform(X.fitTranslation(T, landmarks)); msg(`${landmarks.length} pair${landmarks.length === 1 ? "" : "s"}: B is shifted to match. ${X.MIN_FIT_PAIRS - landmarks.length} more to fit the turn${fitMode === "similarity" ? " and the scale" : ""}.`); }
+    else { setTransform(X.fitTranslation(T, landmarks)); msg(`${tr("B is shifted to match the pairs.")} ${fitMode === "similarity" ? tr("Pairs still needed to fit the turn and the scale: {n}.", { n: X.MIN_FIT_PAIRS - landmarks.length }) : tr("Pairs still needed to fit the turn: {n}.", { n: X.MIN_FIT_PAIRS - landmarks.length })}`); }
     requestMarkers();
   }
 
   function fit(loud) {
     try {
       setTransform(X.fitLandmarks(landmarks, { scale: fitMode === "similarity" }));
-      msg(loud ? "Fitted to the points." : "");
+      msg(loud ? tr("Fitted to the points.") : "");
     } catch (err) {
       if (landmarks.length) setTransform(X.fitTranslation(T, landmarks));
       msg(err.message, true);
@@ -680,7 +675,7 @@ async function start() {
 
   async function save(status, button) {
     button.disabled = true;
-    msg("Saving…");
+    msg(tr("Saving…"));
     try {
       cmp = await api.updateComparison(cmp.id, {
         transform: { matrix: T.matrix, translation: T.translation, mode: fitMode, landmarks },
@@ -688,7 +683,7 @@ async function start() {
       });
       dirty = false;
       $("summary").textContent = alignmentSummary(cmp, fmtLen);
-      msg(status === "aligned" ? "Saved. The comparison is aligned." : "Saved as a draft.");
+      msg(status === "aligned" ? tr("Saved. The comparison is aligned.") : tr("Saved as a draft."));
     } catch (err) {
       msg(err.message, true);
     } finally {
@@ -775,7 +770,7 @@ async function start() {
         mount3dTools(err.message);
         for (const side of SIDES) {
           const pane = S[side].col.querySelector(".slice-pane-3d");
-          if (!pane.querySelector(".compare-status")) pane.insertAdjacentHTML("beforeend", `<div class="compare-status">3D view unavailable: ${escapeHtml(err.message)}</div>`);
+          if (!pane.querySelector(".compare-status")) pane.insertAdjacentHTML("beforeend", `<div class="compare-status">${tr("3D view unavailable: {message}", { message: escapeHtml(err.message) })}</div>`);
         }
       } finally {
         threeStarting = null;
@@ -810,9 +805,9 @@ async function start() {
   $("copy-btn")?.addEventListener("click", async (e) => { // (none in the desktop edition)
     try {
       await navigator.clipboard.writeText(window.location.href);
-      flash(e.currentTarget, "Copied!");
+      flash(e.currentTarget, tr("Copied!"));
     } catch (_) {
-      window.prompt("Copy this link:", window.location.href);
+      window.prompt(tr("Copy this link:"), window.location.href);
     }
   });
   $("short-btn")?.addEventListener("click", async (e) => {
@@ -821,7 +816,7 @@ async function start() {
     try {
       const viewQuery = encodeCompareState({ cmp: cmp.id, mode, mix, split, linked }, S.a.views.toParams());
       const res = await api.createShare({ asset_type: "project", asset_id: cmp.project_id, expires_in_minutes: 30 * 24 * 60, view_query: viewQuery });
-      try { await navigator.clipboard.writeText(res.url); flash(btn, "Copied!"); } catch (_) { window.prompt("Copy this link:", res.url); }
+      try { await navigator.clipboard.writeText(res.url); flash(btn, tr("Copied!")); } catch (_) { window.prompt(tr("Copy this link:"), res.url); }
     } catch (err) {
       window.alert(err.message);
     } finally {

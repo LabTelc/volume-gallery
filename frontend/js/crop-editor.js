@@ -13,6 +13,7 @@
 // The shapes are the same objects the panel's sliders edit: every change calls `onChange(shape)`, which the page
 // uses to send the shapes to the renderer and to move the sliders.
 
+import { tr } from "./i18n.js";
 import { multiplyMat4, projectPoint } from "./slice/overlay-3d.js";
 import { invert4, pixelRay } from "./slice/measure.js";
 import * as M from "./crop-math.js";
@@ -61,7 +62,7 @@ export class CropEditor {
     this.pill = document.createElement("div");
     this.pill.className = "crop-mode-pill";
     this.pill.hidden = true;
-    this.pill.innerHTML = `<button type="button" data-mode="view" title="The mouse moves the camera">View</button><button type="button" data-mode="edit" title="The mouse edits the selected crop shape (Esc: back to the view)">Crop edit</button>`;
+    this.pill.innerHTML = `<button type="button" data-mode="view" title="${tr("The mouse moves the camera")}">${tr("View")}</button><button type="button" data-mode="edit" title="${tr("The mouse edits the selected crop shape (Esc: back to the view)")}">${tr("Crop edit")}</button>`;
     this.pill.addEventListener("click", (e) => { const b = e.target.closest("button[data-mode]"); if (b) this.setMode(b.dataset.mode); });
     host.appendChild(this.pill);
 

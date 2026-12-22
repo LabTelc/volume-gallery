@@ -1,4 +1,5 @@
 // The page script of shares.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
+import { locale, tm, tn, tr } from "../js/i18n.js";
 import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, escapeHtml } from "../js/api.js";
 
 await requireLogin();
@@ -10,31 +11,31 @@ document.getElementById("shell").innerHTML = `
   ${renderShell("shares", role, getUsername())}
   <main>
     <div class="toolbar">
-      <h1>Shares</h1>
-      <button type="button" id="refresh-btn" title="Load the numbers again">Refresh</button>
+      <h1>${tr("Shares")}</h1>
+      <button type="button" id="refresh-btn" title="${tr("Load the numbers again")}">${tr("Refresh")}</button>
     </div>
     <div id="error" style="display:none" class="error-box"></div>
     <section id="links-panel">
       <div class="stats" id="link-stats"></div>
       <div class="filters">
-        <input type="search" id="q" placeholder="Search code, asset, creator…" aria-label="Search" />
-        <select id="f-state" aria-label="State">
-          <option value="">All states</option><option value="active">Active</option>
-          <option value="expired">Expired</option><option value="revoked">Revoked</option>
+        <input type="search" id="q" placeholder="${tr("Search code, asset, creator…")}" aria-label="${tr("Search")}" />
+        <select id="f-state" aria-label="${tr("State")}">
+          <option value="">${tr("All states")}</option><option value="active">${tr("Active")}</option>
+          <option value="expired">${tr("Expired")}</option><option value="revoked">${tr("Revoked")}</option>
         </select>
-        <select id="f-type" aria-label="Asset type">
-          <option value="">All assets</option><option value="project">Projects</option><option value="volume">Volumes</option>
-          <option value="mesh">Meshes</option><option value="pointcloud">Point clouds</option>
+        <select id="f-type" aria-label="${tr("Asset type")}">
+          <option value="">${tr("All assets")}</option><option value="project">${tr("Projects")}</option><option value="volume">${tr("Volumes")}</option>
+          <option value="mesh">${tr("Meshes")}</option><option value="pointcloud">${tr("Point clouds")}</option>
         </select>
-        <select id="f-sort" aria-label="Sort">
-          <option value="newest">Newest first</option><option value="views">Most views</option>
-          <option value="last">Last viewed</option><option value="expiry">Expiring soonest</option>
-          <option value="size">Largest asset</option>
+        <select id="f-sort" aria-label="${tr("Sort")}">
+          <option value="newest">${tr("Newest first")}</option><option value="views">${tr("Most views")}</option>
+          <option value="last">${tr("Last viewed")}</option><option value="expiry">${tr("Expiring soonest")}</option>
+          <option value="size">${tr("Largest asset")}</option>
         </select>
       </div>
       <table class="responsive">
-        <thead><tr><th>Link</th><th>Asset</th><th>Access</th><th>Views</th><th>Created</th><th></th></tr></thead>
-        <tbody id="links-body"><tr><td colspan="6" class="dim">Loading…</td></tr></tbody>
+        <thead><tr><th>${tr("Link")}</th><th>${tr("Asset")}</th><th>${tr("Access")}</th><th>${tr("Views")}</th><th>${tr("Created")}</th><th></th></tr></thead>
+        <tbody id="links-body"><tr><td colspan="6" class="dim">${tr("Loading…")}</td></tr></tbody>
       </table>
       <p class="sub" id="links-foot"></p>
     </section>
@@ -53,22 +54,22 @@ function bytes(n) {
 }
 function left(sec) {
   if (sec == null) return "";
-  if (sec < 90) return "under a minute";
-  if (sec < 5400) return `${Math.round(sec / 60)} min`;
+  if (sec < 90) return tr("under a minute");
+  if (sec < 5400) return tr("{x} min", { x: Math.round(sec / 60) });
   if (sec < 172800) return `${Math.round(sec / 3600)} h`;
   return `${Math.round(sec / 86400)} d`;
 }
-const when = (iso) => new Date(iso).toLocaleString();
+const when = (iso) => new Date(iso).toLocaleString(locale());
 function ago(iso) {
   if (!iso) return "never";
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (s < 90) return "just now";
-  if (s < 5400) return `${Math.round(s / 60)} min ago`;
-  if (s < 129600) return `${Math.round(s / 3600)} h ago`;
-  if (s < 86400 * 60) return `${Math.round(s / 86400)} d ago`;
-  return new Date(iso).toLocaleDateString();
+  if (s < 90) return tr("just now");
+  if (s < 5400) return tr("{x} min ago", { x: Math.round(s / 60) });
+  if (s < 129600) return tr("{x} h ago", { x: Math.round(s / 3600) });
+  if (s < 86400 * 60) return tr("{x} d ago", { x: Math.round(s / 86400) });
+  return new Date(iso).toLocaleDateString(locale());
 }
-const TYPE_LABEL = { project: "Project", volume: "Volume", mesh: "Mesh", pointcloud: "Point cloud" };
+const TYPE_LABEL = { project: tr("Project"), volume: tr("Volume"), mesh: tr("Mesh"), pointcloud: tr("Point cloud") };
 const manageHref = (type, id) => `/manage.html?kind=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`;
 
 function spark(daily) {
@@ -76,9 +77,9 @@ function spark(daily) {
   const w = 4, gap = 1, h = 18;
   const bars = daily.map((n, i) => {
     const bh = n ? Math.max(2, Math.round((n / max) * h)) : 1;
-    return `<rect x="${i * (w + gap)}" y="${h - bh}" width="${w}" height="${bh}" opacity="${n ? 1 : 0.3}"><title>${n} view${n === 1 ? "" : "s"}</title></rect>`;
+    return `<rect x="${i * (w + gap)}" y="${h - bh}" width="${w}" height="${bh}" opacity="${n ? 1 : 0.3}"><title>${tn(n, "{n} view", "{n} views")}</title></rect>`;
   }).join("");
-  return `<svg class="spark" width="${daily.length * (w + gap)}" height="${h}" role="img" aria-label="Views per day, last ${daily.length} days">${bars}</svg>`;
+  return `<svg class="spark" width="${daily.length * (w + gap)}" height="${h}" role="img" aria-label="${tr("Views per day, last {n} days", { n: daily.length })}">${bars}</svg>`;
 }
 
 function showError(err) {
@@ -93,12 +94,12 @@ let overview = null;
 function renderStats() {
   const s = overview.summary;
   document.getElementById("link-stats").innerHTML = `
-    <div class="stat"><div class="l">Links</div><div class="n">${s.total}</div>
-      <div class="d"><span class="okc">${s.active} active</span> · ${s.expired} expired · ${s.revoked} revoked${s.never_expire ? ` · ${s.never_expire} never expire` : ""}</div></div>
-    <div class="stat"><div class="l">Views</div><div class="n">${s.views_total}</div>
-      <div class="d">${s.views_24h} in 24 h · ${s.views_7d} in 7 d · ${s.views_30d} in 30 d</div></div>
-    <div class="stat"><div class="l">Assets shared</div><div class="n">${s.assets_shared}</div>
-      <div class="d">${bytes(s.bytes_shared)} on disk${s.orphaned ? ` · <span class="warn">${s.orphaned} link${s.orphaned === 1 ? "" : "s"} to deleted assets</span>` : ""}</div></div>`;
+    <div class="stat"><div class="l">${tr("Links")}</div><div class="n">${s.total}</div>
+      <div class="d"><span class="okc">${tr("{active} active", { active: s.active })}</span> · ${tr("{expired} expired · {revoked} revoked", { expired: s.expired, revoked: s.revoked })}${s.never_expire ? tr(" · {never_expire} never expire", { never_expire: s.never_expire }) : ""}</div></div>
+    <div class="stat"><div class="l">${tr("Views")}</div><div class="n">${s.views_total}</div>
+      <div class="d">${tr("{views_24h} in 24 h · {views_7d} in 7 d · {views_30d} in 30 d", { views_24h: s.views_24h, views_7d: s.views_7d, views_30d: s.views_30d })}</div></div>
+    <div class="stat"><div class="l">${tr("Assets shared")}</div><div class="n">${s.assets_shared}</div>
+      <div class="d">${tr("{bytes} on disk", { bytes: bytes(s.bytes_shared) })}${s.orphaned ? ` · <span class="warn">${tn(s.orphaned, "{n} link to deleted assets", "{n} links to deleted assets")}</span>` : ""}</div></div>`;
 }
 
 function matches(x, q) {
@@ -117,40 +118,40 @@ const SORTS = {
 
 function assetCell(x) {
   const a = x.asset;
-  if (!a.exists) return `<span class="pill">${esc(TYPE_LABEL[a.type] || a.type)}</span> <span class="warn">asset deleted</span><div class="sub mono">id ${a.id}</div>`;
+  if (!a.exists) return `<span class="pill">${esc(TYPE_LABEL[a.type] || a.type)}</span> <span class="warn">${tr("asset deleted")}</span><div class="sub mono">${tr("id {id}", { id: a.id })}</div>`;
   const related = x.related.map((r) =>
     `<div>+ ${esc(TYPE_LABEL[r.type] || r.type)} <a href="${manageHref(r.type, r.id)}">${esc(r.title)}</a> · ${bytes(r.bytes)}</div>`).join("");
   const extras = [];
-  if (x.paths_count) extras.push(`${x.paths_count} saved path${x.paths_count === 1 ? "" : "s"}`);
-  if (x.bookmarks_count) extras.push(`${x.bookmarks_count} bookmark${x.bookmarks_count === 1 ? "" : "s"}`);
-  if (x.sibling_links) extras.push(`${x.sibling_links} other link${x.sibling_links === 1 ? "" : "s"} to it`);
+  if (x.paths_count) extras.push(tn(x.paths_count, "{n} saved path", "{n} saved paths"));
+  if (x.bookmarks_count) extras.push(tn(x.bookmarks_count, "{n} bookmark", "{n} bookmarks"));
+  if (x.sibling_links) extras.push(tn(x.sibling_links, "{n} other link to it", "{n} other links to it"));
   return `<span class="pill">${esc(TYPE_LABEL[a.type] || a.type)}</span>
     <a href="${manageHref(a.type, a.id)}">${esc(a.title)}</a>
-    <div class="sub"><span class="mono">${esc(a.slug)}</span> · ${esc(a.status)}${a.status !== "ready" ? " ⚠" : ""} · ${bytes(a.bytes)} on disk${a.created_by_name ? ` · by ${esc(a.created_by_name)}` : ""}</div>
+    <div class="sub"><span class="mono">${esc(a.slug)}</span> · ${tr("{tm}{x} · {bytes} on disk", { tm: esc(tm(a.status)), x: a.status !== "ready" ? " ⚠" : "", bytes: bytes(a.bytes) })}${a.created_by_name ? tr(" · by {created_by_name}", { created_by_name: esc(a.created_by_name) }) : ""}</div>
     ${related ? `<div class="related">${related}</div>` : ""}
     ${extras.length ? `<div class="related">${esc(extras.join(" · "))}</div>` : ""}`;
 }
 
 function accessCell(x) {
   const color = x.state === "active" ? "var(--ok)" : x.state === "revoked" ? "var(--danger)" : "var(--text-dim)";
-  const expiry = x.never_expires ? "never expires"
-    : x.state === "active" ? `<span title="${esc(when(x.expires_at))}">ends in ${left(x.seconds_left)}</span>`
+  const expiry = x.never_expires ? tr("never expires")
+    : x.state === "active" ? `<span title="${esc(when(x.expires_at))}">${tr("ends in {left}", { left: left(x.seconds_left) })}</span>`
     : `<span title="${esc(when(x.expires_at))}">${x.state === "expired" ? "ended " + ago(x.expires_at) : esc(when(x.expires_at))}</span>`;
   const flags = [];
-  if (x.can_download) flags.push("download allowed");
-  if (x.min_lod != null) flags.push(`lower resolution only (LOD ${x.min_lod}+)`);
+  if (x.can_download) flags.push(tr("download allowed"));
+  if (x.min_lod != null) flags.push(tr("lower resolution only (LOD {min_lod}+)", { min_lod: x.min_lod }));
   return `<span class="pill" style="color:${color};border-color:${color}">${esc(x.state)}</span>
     <div class="sub">${expiry}</div>
     ${flags.length ? `<div class="sub">${esc(flags.join(" · "))}</div>` : ""}
-    ${x.view_query ? `<div class="sub">opens with <span class="mono clip" title="${esc(x.view_query)}">${esc(x.view_query)}</span></div>` : ""}`;
+    ${x.view_query ? `<div class="sub">${tr("opens with")} <span class="mono clip" title="${esc(x.view_query)}">${esc(x.view_query)}</span></div>` : ""}`;
 }
 
 function viewsCell(x) {
   const st = x.stats;
   return `<strong class="mono">${st.views_total}</strong>
-    <div class="sub">${st.views_24h} · ${st.views_7d} · ${st.views_30d} <span title="views in the last 24 hours · 7 days · 30 days">(24 h · 7 d · 30 d)</span></div>
+    <div class="sub">${st.views_24h} · ${st.views_7d} · ${st.views_30d} <span title="${tr("views in the last 24 hours · 7 days · 30 days")}">(24 h · 7 d · 30 d)</span></div>
     ${spark(st.daily)}
-    <div class="sub">last viewed ${esc(ago(st.last_viewed_at))}</div>`;
+    <div class="sub">${tr("last viewed {ago}", { ago: esc(ago(st.last_viewed_at)) })}</div>`;
 }
 
 function renderLinks() {
@@ -167,14 +168,14 @@ function renderLinks() {
       <td>${assetCell(x)}</td>
       <td>${accessCell(x)}</td>
       <td>${viewsCell(x)}</td>
-      <td><span title="${esc(when(x.created_at))}">${esc(ago(x.created_at))}</span><div class="sub">${x.created_by_name ? "by " + esc(x.created_by_name) : "creator removed"}</div></td>
+      <td><span title="${esc(when(x.created_at))}">${esc(ago(x.created_at))}</span><div class="sub">${x.created_by_name ? "by " + esc(x.created_by_name) : tr("creator removed")}</div></td>
       <td class="row-actions">
-        <button type="button" data-copy="${esc(x.url)}">Copy URL</button>
-        <button type="button" class="danger" data-del="${x.id}" data-code="${esc(x.code)}">Delete</button>
+        <button type="button" data-copy="${esc(x.url)}">${tr("Copy URL")}</button>
+        <button type="button" class="danger" data-del="${x.id}" data-code="${esc(x.code)}">${tr("Delete")}</button>
       </td>
-    </tr>`).join("") || `<tr><td colspan="6" class="dim">${overview.shares.length ? "No link matches the filters." : "No share links yet."}</td></tr>`;
+    </tr>`).join("") || `<tr><td colspan="6" class="dim">${overview.shares.length ? tr("No link matches the filters.") : tr("No share links yet.")}</td></tr>`;
   document.getElementById("links-foot").textContent =
-    `Showing ${rows.length} of ${overview.shares.length}. Per-day numbers come from a view log that starts when this page was introduced; the all-time count includes earlier views.`;
+    tr("Showing {shown} of {total}. Per-day numbers come from a view log that starts when this page was introduced; the all-time count includes earlier views.", { shown: rows.length, total: overview.shares.length });
 }
 
 async function loadLinks() {
@@ -186,14 +187,14 @@ async function loadLinks() {
 document.getElementById("links-body").addEventListener("click", async (e) => {
   const copy = e.target.closest("[data-copy]");
   if (copy) {
-    try { await navigator.clipboard.writeText(copy.dataset.copy); copy.textContent = "Copied!"; }
-    catch { copy.textContent = "Copy failed"; }
-    setTimeout(() => (copy.textContent = "Copy URL"), 1500);
+    try { await navigator.clipboard.writeText(copy.dataset.copy); copy.textContent = tr("Copied!"); }
+    catch { copy.textContent = tr("Copy failed"); }
+    setTimeout(() => (copy.textContent = tr("Copy URL")), 1500);
     return;
   }
   const del = e.target.closest("[data-del]");
   if (del) {
-    if (!confirm(`Delete the share link “${del.dataset.code}”? Anyone using it loses access. This cannot be undone.`)) return;
+    if (!confirm(tr("Delete the share link “{code}”? Anyone using it loses access. This cannot be undone.", { code: del.dataset.code }))) return;
     try { await api.deleteShare(del.dataset.del); showError(null); await loadLinks(); } catch (err) { showError(err); }
   }
 });

@@ -8,6 +8,8 @@
  * of all voxels (the empty space around a CT scan, stored as zeros) is left out, or it would decide alone. Returns a value
  * in data units (the upper edge of the last bin of the lower class), or null when the histogram cannot be split.
  */
+import { tr } from "../i18n.js";
+
 export function otsuThreshold(h) {
   const counts = h?.counts;
   if (!Array.isArray(counts) || counts.length < 2 || !(h.max > h.min)) return null;
@@ -66,7 +68,7 @@ export function thresholdText(lo, hi) {
 
 /** The name the server gives the mesh unless the person chooses one. */
 export function defaultMeshName(title, lo, hi) {
-  return `${title} mesh ${thresholdText(lo, hi)}`.slice(0, 120);
+  return tr("{title} mesh {thresholdText}", { title, thresholdText: thresholdText(lo, hi) }).slice(0, 120);
 }
 
 /** "12 k", "3.4 M": a count of triangles, short. */
@@ -103,15 +105,14 @@ export function pickMeshLevel(options, wanted) {
 /** "Level 1 — 512 × 512 × 400 (voxel 20 µm)" for the level list. */
 export function meshLevelText(l, unit) {
   const size = Math.min(...l.voxel_size);
-  return `Level ${l.level} \u2014 ${l.dimensions.join(" \u00d7 ")} (voxel ${+size.toPrecision(3)}${unit ? ` ${unit}` : ""})`;
+  return tr("Level {level} — {join} (voxel {x}{x2})", { level: l.level, join: l.dimensions.join(" \u00d7 "), x: +size.toPrecision(3), x2: unit ? ` ${unit}` : "" });
 }
 
 /** The estimate in a sentence (the server's VolumeMeshEstimate). */
 export function estimateSentence(est, unit, formatDuration) {
   const pct = est.fraction * 100;
   const share = pct >= 10 ? pct.toFixed(0) : pct >= 0.1 ? pct.toFixed(1) : pct.toPrecision(1);
-  const pieces = est.pieces > 1 ? `, in about ${est.pieces.toLocaleString("en")} pieces` : "";
+  const pieces = est.pieces > 1 ? tr(", in about {toLocaleString2} pieces", { toLocaleString2: est.pieces.toLocaleString("en") }) : "";
   const vol = est.inside_volume > 0 && unit ? ` (${(+est.inside_volume.toPrecision(3)).toLocaleString("en")} ${unit}\u00b3)` : "";
-  return `${share} % of the voxels are inside${vol}. The surface would have about ${shortCount(est.faces)} triangles${pieces}, `
-    + `and take about ${formatDuration(est.seconds)} on the server.`;
+  return tr("{share} % of the voxels are inside{vol}. The surface would have about {shortCount} triangles{pieces}, and take about {formatDuration} on the server.", { share, vol, shortCount: shortCount(est.faces), pieces, formatDuration: formatDuration(est.seconds) });
 }

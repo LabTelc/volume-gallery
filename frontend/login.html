@@ -16,27 +16,28 @@
         <h1 id="app-name">Volume Gallery</h1>
         <p class="tagline" id="tagline"></p>
       </div>
-      <p class="subtitle" id="login-subtitle">Sign in to view or manage assets.</p>
+      <p class="subtitle" id="login-subtitle" data-i18n>Sign in to view or manage assets.</p>
       <div id="desktop-note" hidden>
-        <p class="subtitle"><strong>You are no longer signed in.</strong></p>
-        <p>Close this window and open <span class="desktop-app-name">Volume Gallery</span> again (<code>VolumeGallery.exe</code> on the disk). It signs you in by itself. Nothing on the disk is lost.</p>
+        <p class="subtitle" data-i18n><strong>You are no longer signed in.</strong></p>
+        <p data-i18n>Close this window and open <span class="desktop-app-name">Volume Gallery</span> again (<code>VolumeGallery.exe</code> on the disk). It signs you in by itself. Nothing on the disk is lost.</p>
       </div>
       <div id="error" style="display:none" class="error-box"></div>
-      <form id="login-form">
+      <form id="login-form" method="post">
         <div class="field">
-          <label for="username">Username</label>
+          <label for="username" data-i18n>Username</label>
           <input id="username" name="username" autocomplete="username" required />
         </div>
         <div class="field">
-          <label for="password">Password</label>
+          <label for="password" data-i18n>Password</label>
           <input id="password" name="password" type="password" autocomplete="current-password" required />
         </div>
         <div class="field">
-          <label class="remember"><input id="remember" name="remember" type="checkbox" /> Keep me signed in on this device</label>
+          <label class="remember"><input id="remember" name="remember" type="checkbox" /> <span data-i18n>Keep me signed in on this device</span></label>
         </div>
-        <button type="submit" class="primary" style="width:100%">Sign in</button>
+        <button type="submit" class="primary" style="width:100%" data-i18n>Sign in</button>
       </form>
     </div>
+    <div class="lang-switch-slot" data-lang-slot></div>
     <footer class="login-footer" id="login-footer" data-pending></footer>
    </div>
   </div>

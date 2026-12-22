@@ -1,6 +1,7 @@
 // "Create dataset" of the Filter layout: what is decided without a DOM. The chain tuned on the screen is applied by the
 // server to every slice of the volume (backend/app/helpers/filter_volume.py) and saved as a new volume in the same
 // project. Unit-tested in tests/filter-dataset.test.mjs.
+import { tr } from "../i18n.js";
 import { serializeChain } from "./filter-chain.js";
 
 /** The Filter layout is for everybody who has an account: guests of a share link and signed-out visitors do not get it. */
@@ -59,12 +60,12 @@ export function regionShare(region, dims) {
 
 /** "40 s", "12 min", "3 h 20 min": how long a copy is expected to take, in words. */
 export function formatDuration(seconds) {
-  if (!(seconds > 0)) return "a moment";
+  if (!(seconds > 0)) return tr("a moment");
   if (seconds < 90) return `${Math.max(1, Math.round(seconds))} s`;
   const minutes = Math.round(seconds / 60);
-  if (minutes < 90) return `${minutes} min`;
+  if (minutes < 90) return tr("{minutes} min", { minutes });
   const h = Math.floor(minutes / 60);
-  return minutes % 60 ? `${h} h ${minutes % 60} min` : `${h} h`;
+  return minutes % 60 ? tr("{h} h {x} min", { h, x: minutes % 60 }) : `${h} h`;
 }
 
 /** The body of POST /api/processing/filter-volume/{id} (and of .../estimate, which ignores the name). `window`: the window on
@@ -85,17 +86,19 @@ const fmt = (n) => (n >= GB ? `${(n / GB).toFixed(n >= 10 * GB ? 0 : 1)} GB` : n
 export function budgetText(quota) {
   if (!quota) return "";
   const parts = [];
-  if (quota.user_limit != null) parts.push(`You have ${fmt(Math.max(0, quota.user_limit - quota.user_used))} of ${fmt(quota.user_limit)} left for your copies.`);
-  if (quota.max_seconds != null) parts.push(`One copy may take at most ${formatDuration(quota.max_seconds)}.`);
-  if (quota.project_limit != null) parts.push(`This project has ${fmt(Math.max(0, quota.project_limit - quota.project_used))} of ${fmt(quota.project_limit)} left for copies.`);
+  if (quota.user_limit != null) parts.push(tr("You have {fmt} of {fmt2} left for your copies.", { fmt: fmt(Math.max(0, quota.user_limit - quota.user_used)), fmt2: fmt(quota.user_limit) }));
+  if (quota.max_seconds != null) parts.push(tr("One copy may take at most {formatDuration}.", { formatDuration: formatDuration(quota.max_seconds) }));
+  if (quota.project_limit != null) parts.push(tr("This project has {fmt} of {fmt2} left for copies.", { fmt: fmt(Math.max(0, quota.project_limit - quota.project_used)), fmt2: fmt(quota.project_limit) }));
   return parts.join(" ");
 }
 
 /** One line for a level in the list: "Level 1 · 1024 × 1024 × 900 · about 1.2 GB" (the reason follows when it may not be chosen). */
 export function levelOptionText(level) {
   const [x, y, z] = level.dimensions;
-  const base = `${level.level === 0 ? "Full resolution" : `1/${2 ** level.level} resolution`} \u00b7 ${x} \u00d7 ${y} \u00d7 ${z} \u00b7 about ${fmt(level.estimated_bytes)}`;
-  return level.allowed ? base : `${base} (not now)`;
+  const base = tr("{x} \u00b7 {x2} \u00d7 {y} \u00d7 {z} \u00b7 about {fmt}", {
+    x: level.level === 0 ? tr("Full resolution") : tr("1/{x} resolution", { x: 2 ** level.level }), x2: x, y, z, fmt: fmt(level.estimated_bytes),
+  });
+  return level.allowed ? base : tr("{base} (not now)", { base });
 }
 
 /** The level to start from: the server's default when it is allowed, else the finest allowed, else null. */
@@ -112,16 +115,16 @@ export function pickLevel(options) {
 export function provenanceText(v) {
   if (!v || !v.derived_from_id) return null;
   const level = Number(v.derived_level) || 0;
-  const filters = (v.derived_filters || []).join(", ") || "copy";
-  return `${filters} \u00b7 ${level === 0 ? "full resolution" : `1/${2 ** level} resolution`}`;
+  const filters = (v.derived_filters || []).join(", ") || tr("copy");
+  return `${filters} \u00b7 ${level === 0 ? tr("full resolution") : tr("1/{x} resolution", { x: 2 ** level })}`;
 }
 
 /** What the new dataset's task says while it is made, for the line under the button. */
 export function progressText(task) {
   if (!task) return "";
-  if (task.status === "failed") return "Failed";
-  if (task.status === "ready") return "Ready";
-  if (task.status === "queued") return "Waiting for its turn\u2026";
+  if (task.status === "failed") return tr("Failed");
+  if (task.status === "ready") return tr("Ready");
+  if (task.status === "queued") return tr("Waiting for its turn…");
   const pct = task.progress_total > 0 ? Math.floor((100 * task.progress_done) / task.progress_total) : 0;
-  return `Working\u2026 ${pct} %`;
+  return tr("Working… {pct} %", { pct });
 }

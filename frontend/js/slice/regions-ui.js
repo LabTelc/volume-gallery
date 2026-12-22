@@ -19,6 +19,7 @@
 // volume (a task on the Queue page: one region per label value; kind "mask"). Export downloads one region's voxels (NRRD,
 // TIFF) or all of them as OME-Zarr labels; "Create mesh…" opens Create mesh inside the region. "In 3D" draws the shown
 // regions inside the 3D rendering (region-labels-3d.js).
+import { locale, lowerLabel, tn, tr } from "../i18n.js";
 import { loadCatalogue, statsTable } from "./stats-catalogue.js";
 import { EYE_OPEN, EYE_SHUT } from "./measure-ui.js";
 import { api, escapeHtml } from "../api.js";
@@ -36,15 +37,15 @@ import {
 import { RegionLabels3d } from "./region-labels-3d.js";
 
 const POLL_MS = 2000;
-export const TOOLS = [["rectangle", "Rectangle", "Drag a rectangle in a slice pane: a slice region on that slice (its thickness, in slices, is set below)"],
-  ["ellipse", "Ellipse", "Drag the rectangle around an ellipse in a slice pane: a slice region on that slice"],
-  ["polygon", "Polygon", "Click the corners in a slice pane; click the first one again (or Enter) to close it. Backspace: take the last corner back"],
-  ["grow", "Grow", "Click a voxel in a slice pane: the region grows over the connected voxels of similar value on that slice (Grown on slice; Grow in 3D continues it through the volume)"],
-  ["box", "Box", "Drag a rectangle in a slice pane: a box as deep as it is wide"],
-  ["sphere", "Sphere", "Drag from the centre outwards in a slice pane: a sphere (an ellipsoid once its sizes differ)"],
-  ["cylinder", "Cylinder", "Drag from the centre outwards in a slice pane: a cylinder along that pane's normal, as long as it is wide"]];
+export const TOOLS = [["rectangle", tr("Rectangle"), tr("Drag a rectangle in a slice pane: a slice region on that slice (its thickness, in slices, is set below)")],
+  ["ellipse", tr("Ellipse"), tr("Drag the rectangle around an ellipse in a slice pane: a slice region on that slice")],
+  ["polygon", tr("Polygon"), tr("Click the corners in a slice pane; click the first one again (or Enter) to close it. Backspace: take the last corner back")],
+  ["grow", tr("Grow"), tr("Click a voxel in a slice pane: the region grows over the connected voxels of similar value on that slice (Grown on slice; Grow in 3D continues it through the volume)")],
+  ["box", tr("Box"), tr("Drag a rectangle in a slice pane: a box as deep as it is wide")],
+  ["sphere", tr("Sphere"), tr("Drag from the centre outwards in a slice pane: a sphere (an ellipsoid once its sizes differ)")],
+  ["cylinder", tr("Cylinder"), tr("Drag from the centre outwards in a slice pane: a cylinder along that pane's normal, as long as it is wide")]];
 const SLICE_TOOLS = new Set(["rectangle", "ellipse", "polygon", "grow"]);   // (then a gap: the 3D shapes)
-const STATE_TEXT = { queued: "Waiting on the Queue page\u2026", running: "Computing\u2026" };
+const STATE_TEXT = { queued: tr("Waiting on the Queue page…"), running: tr("Computing…") };
 
 const num = (v) => String(+Number(v).toFixed(2));
 const sig = (v) => String(+Number(v).toPrecision(6));
@@ -55,7 +56,7 @@ const GROW_VOXELS = 512_000_000;  // the server's VG_REGION_GROW_VOXELS default:
 const hasShape = (r) => r.kind !== "grown" && r.kind !== "mask";
 const is3d = (r) => r.kind === "grown" && r.spec.mode === "3d";
 const IMPORT_TYPES = ".vgobj,.tif,.tiff,.zip,.nrrd,.nhdr,.nii,.gz";
-const STYLES_3D = [["off", "Off"], ["tint", "Tinted"], ["surface", "Surface"]];
+const STYLES_3D = [["off", tr("Off")], ["tint", tr("Tinted")], ["surface", tr("Surface")]];
 
 
 /** An image of a mask's bits in a colour, as a data URL. */
@@ -102,37 +103,37 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
 
   host.innerHTML = `<div class="regions-tool">
     <div class="filter-note" data-role="msg" hidden></div>
-    ${canAdd && toolbar ? `<div class="regions-tools" role="group" aria-label="Draw a region">
-      <span class="ctl-row-label">Add</span>
+    ${canAdd && toolbar ? `<div class="regions-tools" role="group" aria-label="${tr("Draw a region")}">
+      <span class="ctl-row-label">${tr("Add")}</span>
       ${TOOLS.map(([k, label, title], i) => `${i && SLICE_TOOLS.has(TOOLS[i - 1][0]) && !SLICE_TOOLS.has(k) ? `<span class="regions-tools-gap" aria-hidden="true"></span>` : ""}<button type="button" class="ctl-mini-btn" data-tool="${k}" aria-pressed="false" title="${escapeHtml(title)}">${label}</button>`).join("")}
     </div>
     <div class="filter-note" data-role="hint" hidden></div>` : ""}
     <div class="regions-list" data-role="list"></div>
     <div data-role="detail"></div>
     <div class="regions-foot" data-role="foot-show">
-      <label class="ctl-toggle-row" title="Draw the regions in the slice views and over the 3D view">
-        <span class="ctl-row-label ctl-toggle-label">Show regions</span>
+      <label class="ctl-toggle-row" title="${tr("Draw the regions in the slice views and over the 3D view")}">
+        <span class="ctl-row-label ctl-toggle-label">${tr("Show regions")}</span>
         <input type="checkbox" class="ctl-toggle-input" data-role="show-all" ${data.showAll ? "checked" : ""}>
         <span class="ctl-toggle-track"></span>
       </label>
-      <button type="button" class="ctl-mini-btn" data-role="csv" title="The regions and their statistics as a CSV file">Download CSV</button>
+      <button type="button" class="ctl-mini-btn" data-role="csv" title="${tr("The regions and their statistics as a CSV file")}">${tr("Download CSV")}</button>
     </div>
     <div class="regions-foot">
-      <label class="ctl-select-row" title="The shown regions inside the 3D rendering, in their colours (at most 8: the selected one first). Surface: the region's surface; Tinted: the visible material inside it. Like everything in the 3D view, material in front hides a region inside the sample: lower the density or the transfer function's opacity, or crop, to see it">
-        <span class="ctl-row-label">In 3D</span>
+      <label class="ctl-select-row" title="${tr("The shown regions inside the 3D rendering, in their colours (at most 8: the selected one first). Surface: the region's surface; Tinted: the visible material inside it. Like everything in the 3D view, material in front hides a region inside the sample: lower the density or the transfer function's opacity, or crop, to see it")}">
+        <span class="ctl-row-label">${tr("In 3D")}</span>
         <select class="ctl-select-input" data-role="style3d">${STYLES_3D.map(([k, l]) => `<option value="${k}" ${k === data.style3d ? "selected" : ""}>${l}</option>`).join("")}</select>
       </label>
     </div>
     <div class="regions-foot">
-      <label class="ctl-select-row" title="What Export all saves. Voxels: every region as OME-Zarr labels (one label image per region) in a ZIP, at the level chosen next to Export (the full resolution when none is chosen). VG objects: every shape in one file, by its position and size, to import into any dataset (grown and imported regions have no shape and are left out)">
-        <span class="ctl-row-label">All</span>
+      <label class="ctl-select-row" title="${tr("What Export all saves. Voxels: every region as OME-Zarr labels (one label image per region) in a ZIP, at the level chosen next to Export (the full resolution when none is chosen). VG objects: every shape in one file, by its position and size, to import into any dataset (grown and imported regions have no shape and are left out)")}">
+        <span class="ctl-row-label">${tr("All")}</span>
         <select class="ctl-select-input" data-role="export-all-format">
-          <option value="zarr" ${data.exportAllFormat === "object" ? "" : "selected"}>Voxels (Zarr ZIP)</option>
-          <option value="object" ${data.exportAllFormat === "object" ? "selected" : ""}>VG objects</option>
+          <option value="zarr" ${data.exportAllFormat === "object" ? "" : "selected"}>${tr("Voxels (Zarr ZIP)")}</option>
+          <option value="object" ${data.exportAllFormat === "object" ? "selected" : ""}>${tr("VG objects")}</option>
         </select>
       </label>
-      <button type="button" class="ctl-mini-btn" data-role="export-all" title="Download every region in the chosen format">Export all</button>
-      ${canAdd ? `<button type="button" class="ctl-mini-btn" data-role="import" title="Bring back regions exported here (one region, or the ZIP of Export all), place a VG object (.vgobj: a shape by its position and size, from any dataset), or make regions of a label volume: a TIFF stack (one file, or a ZIP of TIFF slices as the exports make), NRRD (3D Slicer's .seg.nrrd too) or NIfTI file of the volume's size (or of one of its levels); each label value becomes a region">Import\u2026</button>
+      <button type="button" class="ctl-mini-btn" data-role="export-all" title="${tr("Download every region in the chosen format")}">${tr("Export all")}</button>
+      ${canAdd ? `<button type="button" class="ctl-mini-btn" data-role="import" title="${tr("Bring back regions exported here (one region, or the ZIP of Export all), place a VG object (.vgobj: a shape by its position and size, from any dataset), or make regions of a label volume: a TIFF stack (one file, or a ZIP of TIFF slices as the exports make), NRRD (3D Slicer's .seg.nrrd too) or NIfTI file of the volume's size (or of one of its levels); each label value becomes a region")}">${tr("Import…")}</button>
       <input type="file" data-role="import-file" accept="${IMPORT_TYPES}" hidden>` : ""}
     </div>
     <div class="filter-note" data-role="import-note" hidden></div>
@@ -210,13 +211,13 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
     const t = importTask;
     el.hidden = !t;
     if (!t) return;
-    const name = escapeHtml(t.params?.filename ?? t.filename ?? "the file");
+    const name = escapeHtml(t.params?.filename ?? t.filename ?? tr("the file"));
     let text;
-    if (t.status === "uploading") text = `Sending ${name}\u2026 ${Math.round((t.progress || 0) * 100)} %`;
-    else if (t.status === "queued") text = `Importing ${name}: waiting on the Queue page\u2026`;
-    else if (t.status === "running") text = `Importing ${name}\u2026${t.progress_total ? ` ${Math.round((100 * t.progress_done) / t.progress_total)} %` : ""}`;
-    else if (t.status === "ready") text = `Imported ${name}. <button type="button" class="link-btn" data-act="import-ok">OK</button>`;
-    else text = `${escapeHtml((t.status_log || []).slice(-1)[0]?.replace(/^\S+\s+\S+\s+/, "") ?? "The import failed")} <button type="button" class="link-btn" data-act="import-ok">OK</button>`;
+    if (t.status === "uploading") text = tr("Sending {name}… {x} %", { name, x: Math.round((t.progress || 0) * 100) });
+    else if (t.status === "queued") text = tr("Importing {name}: waiting on the Queue page…", { name });
+    else if (t.status === "running") text = tr("Importing {name}…{x}", { name, x: t.progress_total ? ` ${Math.round((100 * t.progress_done) / t.progress_total)} %` : "" });
+    else if (t.status === "ready") text = `${tr("Imported {name}.", { name })} <button type="button" class="link-btn" data-act="import-ok">${tr("OK")}</button>`;
+    else text = `${escapeHtml((t.status_log || []).slice(-1)[0]?.replace(/^\S+\s+\S+\s+/, "") ?? tr("The import failed"))} <button type="button" class="link-btn" data-act="import-ok">${tr("OK")}</button>`;
     el.innerHTML = text;
     el.classList.toggle("filter-unavailable", t.status === "failed");
   }
@@ -226,11 +227,11 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
   const formatFor = (r) => (exportFormat === "object" && !hasShape(r) ? "nrrd" : exportFormat);
 
   async function exportRegion(id) {
-    say(id == null ? "Preparing the regions\u2026" : "Preparing the file\u2026");
+    say(id == null ? tr("Preparing the regions…") : tr("Preparing the file…"));
     try {
       const level = data.exportLevel ?? 0;
       const { url, left_out: leftOut } = await api.exportRegion(volumeId, id, { format: id == null ? data.exportAllFormat ?? "zarr" : formatFor(regionOf(id)), level });
-      say(leftOut ? `${leftOut} grown or imported region${leftOut === 1 ? " has" : "s have"} no shape and ${leftOut === 1 ? "is" : "are"} not in the file.` : "");
+      say(leftOut ? tn(leftOut, "{n} grown or imported region has no shape and is not in the file.", "{n} grown or imported regions have no shape and are not in the file.") : "");
       const a = document.createElement("a");
       a.href = url;
       a.rel = "noopener";
@@ -319,13 +320,13 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
         return;
       }
     }
-    say(`${saved} slice region${saved === 1 ? "" : "s"} saved${skipped ? `, ${skipped} already there` : ""}.`);
+    say(`${tn(saved, "{n} slice region saved.", "{n} slice regions saved.")}${skipped ? ` ${tr("Already there: {skipped}.", { skipped })}` : ""}`);
   }
 
   async function onCreate(kind, spec) {
     const n = data.list.length + 1;
     const body = {
-      name: `${{ ...KIND_LABELS, ellipsoid: "Sphere" }[kind]} ${n}`, kind,
+      name: `${{ ...KIND_LABELS, ellipsoid: tr("Sphere") }[kind]} ${n}`, kind,
       spec: kind === "grown" ? spec : clampCentre(spec, st.dims, kind), color: COLORS[(n - 1) % COLORS.length],
     };
     setTool(null);
@@ -388,7 +389,7 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
 
   async function remove(id) {
     const r = regionOf(id);
-    if (!r || !window.confirm(`Delete the region \u201c${r.name}\u201d?`)) return;
+    if (!r || !window.confirm(tr("Delete the region “{name}”?", { name: r.name }))) return;
     try {
       await api.deleteRegion(volumeId, id);
       data.list = data.list.filter((q) => q.id !== id);
@@ -458,11 +459,11 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
     const pos = { x: seed.x + 0.5, y: seed.y + 0.5, z: seed.z + 0.5 };
     const geom = new PaneGeometry({ axis, R: st.R, psi: st.psi, pos, dims: st.dims, spacing: sp, pixel });
     const token = ++growToken;
-    say("Reading the slice\u2026");
+    say(tr("Reading the slice…"));
     try {
       const { assembler } = await views.client.loadPlane(geom.spec(), { axis, channel: st.channel, priority: 2 });
       const plane = assembler?.plane;
-      if (!plane?.data) throw new Error("The slice could not be read");
+      if (!plane?.data) throw new Error(tr("The slice could not be read"));
       if (destroyed || token !== growToken) return;
       const q = geom.project(pos);
       const su = Math.min(plane.width - 1, Math.max(0, Math.floor(q.a))), sv = Math.min(plane.height - 1, Math.max(0, Math.floor(q.b)));
@@ -504,11 +505,10 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
 
   function growResultText() {
     const g = grow;
-    if (!g.fill) return `The clicked value (${sig(g.value)}) is outside the range.`;
+    if (!g.fill) return tr("The clicked value ({sig}) is outside the range.", { sig: sig(g.value) });
     const share = (100 * g.fill.count) / (g.plane.width * g.plane.height);
     const px = g.geom.pixel;
-    return `${g.fill.count.toLocaleString()} pixels \u00b7 ${formatPower(g.fill.count * px * px, st.unit ?? "micrometer", 2)} \u00b7 ` +
-      `${share < 0.1 ? share.toFixed(3) : share.toFixed(1)} % of the slice \u00b7 mean ${formatValue(g.fill.mean)}`;
+    return tr("{toLocaleString2} pixels · {formatPower} · {x} % of the slice · mean {formatValue}", { toLocaleString2: g.fill.count.toLocaleString(), formatPower: formatPower(g.fill.count * px * px, st.unit ?? "micrometer", 2), x: share < 0.1 ? share.toFixed(3) : share.toFixed(1), formatValue: formatValue(g.fill.mean) });
   }
 
   function drawGrowResult() {
@@ -521,36 +521,34 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
     const g = grow, keys = PLANE_KEYS[g.axis];
     const tolPct = Math.round(g.tol * 100);
     return `
-      <div class="ctl-eyebrow ctl-subhead">Grow on ${g.axis.toUpperCase()} slice ${g.seed[keys.n] + 1}</div>
-      <div class="filter-note">From voxel ${g.seed.x}, ${g.seed.y}, ${g.seed.z} (value ${escapeHtml(sig(g.value))}). Otsu's threshold
-        around it: ${escapeHtml(sig(g.split?.t ?? g.value))}; the region takes the ${g.side === "low" ? "lower" : "higher"} values.
-        Click another voxel to start again.</div>
-      <div class="region-xyz region-range" title="The values taken in (both included)">
-        <span class="ctl-row-label">Range</span>
-        <input type="number" class="ctl-select-input" data-grow="lo" step="any" value="${sig(g.lo)}" aria-label="Lowest value">
-        <input type="number" class="ctl-select-input" data-grow="hi" step="any" value="${sig(g.hi)}" aria-label="Highest value">
+      <div class="ctl-eyebrow ctl-subhead">${tr("Grow on {toUpperCase} slice {x}", { toUpperCase: g.axis.toUpperCase(), x: g.seed[keys.n] + 1 })}</div>
+      <div class="filter-note">${tr("From voxel {x}, {y}, {z} (value {sig}). Otsu's threshold around it: {sig2}; {x2} Click another voxel to start again.", { x: g.seed.x, y: g.seed.y, z: g.seed.z, sig: escapeHtml(sig(g.value)), sig2: escapeHtml(sig(g.split?.t ?? g.value)), x2: g.side === "low" ? tr("the region takes the lower values.") : tr("the region takes the higher values.") })}</div>
+      <div class="region-xyz region-range" title="${tr("The values taken in (both included)")}">
+        <span class="ctl-row-label">${tr("Range")}</span>
+        <input type="number" class="ctl-select-input" data-grow="lo" step="any" value="${sig(g.lo)}" aria-label="${tr("Lowest value")}">
+        <input type="number" class="ctl-select-input" data-grow="hi" step="any" value="${sig(g.hi)}" aria-label="${tr("Highest value")}">
       </div>
-      <label class="ctl-select-row region-tol" title="Moves the threshold by a share of the gap between the two classes' means: to the right takes in more">
-        <span class="ctl-row-label">Tolerance</span>
+      <label class="ctl-select-row region-tol" title="${tr("Moves the threshold by a share of the gap between the two classes' means: to the right takes in more")}">
+        <span class="ctl-row-label">${tr("Tolerance")}</span>
         <input type="range" min="-50" max="50" step="1" value="${tolPct}" data-grow="tol" ${g.split ? "" : "disabled"}>
         <span class="region-tol-val" data-role="tol-val">${tolPct > 0 ? "+" : ""}${tolPct} %</span>
       </label>
-      <label class="ctl-toggle-row" title="Off: voxels join through their sides only. On: through their corners too">
-        <span class="ctl-row-label ctl-toggle-label">Corners connect</span>
+      <label class="ctl-toggle-row" title="${tr("Off: voxels join through their sides only. On: through their corners too")}">
+        <span class="ctl-row-label ctl-toggle-label">${tr("Corners connect")}</span>
         <input type="checkbox" class="ctl-toggle-input" data-grow="conn" ${g.conn === 8 ? "checked" : ""}>
         <span class="ctl-toggle-track"></span></label>
       <div class="filter-note" data-role="grow-result"></div>
-      <div class="ctl-eyebrow ctl-subhead">Through the volume</div>
-      <div class="ctl-select-row" title="The level the region is grown at: coarser is faster; its statistics can be computed at any level later">
-        <span class="ctl-row-label">Level</span>
+      <div class="ctl-eyebrow ctl-subhead">${tr("Through the volume")}</div>
+      <div class="ctl-select-row" title="${tr("The level the region is grown at: coarser is faster; its statistics can be computed at any level later")}">
+        <span class="ctl-row-label">${tr("Level")}</span>
         <select class="ctl-select-input" data-grow="level">${levelOptions(g.level)}</select></div>
-      <label class="ctl-select-row" title="Stop when the region would have more voxels than this (it has leaked out of the object); empty: no limit">
-        <span class="ctl-row-label">Limit</span>
-        <input type="number" class="ctl-select-input" data-grow="limit" min="1" step="1" placeholder="no limit" value="${g.limit ?? ""}"><span class="region-unit">voxels</span></label>
+      <label class="ctl-select-row" title="${tr("Stop when the region would have more voxels than this (it has leaked out of the object); empty: no limit")}">
+        <span class="ctl-row-label">${tr("Limit")}</span>
+        <input type="number" class="ctl-select-input" data-grow="limit" min="1" step="1" placeholder="${tr("no limit")}" value="${g.limit ?? ""}"><span class="region-unit">${tr("voxels")}</span></label>
       <div class="filter-row region-actions">
-        <button type="button" class="ctl-mini-btn primary" data-act="grow-3d" title="Grow the region from this voxel through the whole volume with this range: a task on the Queue page">Grow in 3D</button>
-        <button type="button" class="ctl-mini-btn" data-act="grow-save" title="Save the region on this slice only; the server grows it again on the voxels of the slice and measures it">Save on this slice</button>
-        <button type="button" class="ctl-mini-btn" data-act="grow-cancel">Cancel</button>
+        <button type="button" class="ctl-mini-btn primary" data-act="grow-3d" title="${tr("Grow the region from this voxel through the whole volume with this range: a task on the Queue page")}">${tr("Grow in 3D")}</button>
+        <button type="button" class="ctl-mini-btn" data-act="grow-save" title="${tr("Save the region on this slice only; the server grows it again on the voxels of the slice and measures it")}">${tr("Save on this slice")}</button>
+        <button type="button" class="ctl-mini-btn" data-act="grow-cancel">${tr("Cancel")}</button>
       </div>`;
   }
 
@@ -566,7 +564,7 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
     const levels = Math.max(0, Number(dataset.levels) || 0);
     return Array.from({ length: levels + 1 }, (_, l) => {
       const n = Math.round((st.dims.x * st.dims.y * st.dims.z) / 8 ** l);
-      return `<option value="${l}" ${l === chosen ? "selected" : ""}>${escapeHtml(levelLabel(l))} (~${n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e8 ? 0 : 1)} M` : n.toLocaleString()} voxels)</option>`;
+      return `<option value="${l}" ${l === chosen ? "selected" : ""}>${tr("{levelLabel} (~{x} voxels)", { levelLabel: escapeHtml(levelLabel(l)), x: n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e8 ? 0 : 1)} M` : n.toLocaleString() })}</option>`;
     }).join("");
   }
 
@@ -633,28 +631,28 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
     const hint = $("hint");
     if (!hint) return;   // (the Measure & regions panel's tool bar shows the tool and its hint)
     hint.hidden = !data.tool;
-    hint.textContent = data.tool ? `${TOOLS.find((t) => t[0] === data.tool)[2]} (Esc: stop).` : "";
+    hint.textContent = data.tool ? tr("{x} (Esc: stop).", { x: TOOLS.find((t) => t[0] === data.tool)[2] }) : "";
   }
 
   function stateText(r) {
-    if (r.stats_state === "ready") return statsLine(r.stats) || "statistics ready";
-    if (r.stats_state === "failed") return is3d(r) && !r.spec.bbox ? "growing failed" : "statistics failed";
-    const verb = is3d(r) && !r.stats ? "growing" : "computing";
-    if (STATE_TEXT[r.stats_state]) return r.progress != null ? `${verb}\u2026 ${Math.round(r.progress * 100)} %` : r.stats_state === "queued" ? "waiting on the Queue page" : `${verb}\u2026`;
-    return "no statistics yet";
+    if (r.stats_state === "ready") return statsLine(r.stats) || tr("statistics ready");
+    if (r.stats_state === "failed") return is3d(r) && !r.spec.bbox ? tr("growing failed") : tr("statistics failed");
+    const verb = is3d(r) && !r.stats ? tr("growing") : tr("computing");
+    if (STATE_TEXT[r.stats_state]) return r.progress != null ? `${verb}\u2026 ${Math.round(r.progress * 100)} %` : r.stats_state === "queued" ? tr("waiting on the Queue page") : `${verb}\u2026`;
+    return tr("no statistics yet");
   }
 
   function drawList() {
     const box = $("list");
-    if (!data.loaded) { box.innerHTML = `<div class="filter-note">Loading\u2026</div>`; return; }
+    if (!data.loaded) { box.innerHTML = `<div class="filter-note">${tr("Loading…")}</div>`; return; }
     if (!data.list.length) {
-      box.innerHTML = `<div class="filter-note">No regions yet.${canAdd ? " Choose a tool and draw in a slice pane (Polygon: click its corners; Grow: click a voxel), or Import a label volume." : ""}</div>`;
+      box.innerHTML = `<div class="filter-note">${tr("No regions yet.{x}", { x: canAdd ? tr(" Choose a tool and draw in a slice pane (Polygon: click its corners; Grow: click a voxel), or Import a label volume.") : "" })}</div>`;
       return;
     }
     box.innerHTML = data.list.map((r) => {
       const hidden = data.hidden.has(r.id);
       return `<div class="region-row${r.id === data.selected ? " sel" : ""}${hidden ? " is-hidden" : ""}" data-id="${r.id}">
-        <button type="button" class="region-eye" data-act="eye" aria-pressed="${!hidden}" title="${hidden ? "Show" : "Hide"} this region (in this viewer)" aria-label="${hidden ? "Show" : "Hide"} region">${hidden ? EYE_SHUT : EYE_OPEN}</button>
+        <button type="button" class="region-eye" data-act="eye" aria-pressed="${!hidden}" title="${hidden ? tr("Show this region (in this viewer)") : tr("Hide this region (in this viewer)")}" aria-label="${hidden ? tr("Show region") : tr("Hide region")}">${hidden ? EYE_SHUT : EYE_OPEN}</button>
         <span class="region-swatch" style="background:${escapeHtml(r.color)}"></span>
         <button type="button" class="region-main" data-act="select">
           <span class="region-name">${escapeHtml(r.name)}</span>
@@ -672,11 +670,11 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
         ${AXES.map((a, i) => `<input type="number" class="ctl-select-input" data-field="${key}" data-i="${i}" step="1" value="${num(values[i])}" aria-label="${label} ${a}" ${dis}>`).join("")}
       </div>`;
     const turn = eulerFromQuat(r.spec.rotation);
-    return `${row("Centre", "center", r.spec.center, "The centre, in voxels of the full resolution (x, y, z)")}
-      ${row("Size", "size", r.spec.half.map((h) => 2 * h), "The size along its own x, y and z (the volume's, when it is not turned), in voxels of the full resolution (a cylinder: its length along its axis, its diameters across)")}
-      <div class="region-xyz" title="Turned about the volume's X, then Y, then Z axis, in degrees (in physical space: with the voxel size). In a pane: drag the round handle above the shape (Shift: steps of 15\u00b0)">
-        <span class="ctl-row-label">Turn</span>
-        ${AXES.map((a, i) => `<input type="number" class="ctl-select-input" data-field="turn" data-i="${i}" step="1" min="-180" max="180" value="${num(turn[i])}" aria-label="Turn about ${a.toUpperCase()} in degrees" ${dis}>`).join("")}
+    return `${row(tr("Centre"), "center", r.spec.center, tr("The centre, in voxels of the full resolution (x, y, z)"))}
+      ${row(tr("Size"), "size", r.spec.half.map((h) => 2 * h), tr("The size along its own x, y and z (the volume's, when it is not turned), in voxels of the full resolution (a cylinder: its length along its axis, its diameters across)"))}
+      <div class="region-xyz" title="${tr("Turned about the volume's X, then Y, then Z axis, in degrees (in physical space: with the voxel size). In a pane: drag the round handle above the shape (Shift: steps of 15°)")}">
+        <span class="ctl-row-label">${tr("Turn")}</span>
+        ${AXES.map((a, i) => `<input type="number" class="ctl-select-input" data-field="turn" data-i="${i}" step="1" min="-180" max="180" value="${num(turn[i])}" aria-label="${tr("Turn about {toUpperCase} in degrees", { toUpperCase: a.toUpperCase() })}" ${dis}>`).join("")}
       </div>
       <div class="filter-note" data-role="size-text">${escapeHtml(sizeText(r.kind, r.spec, st.spacing, st.unit ?? "micrometer"))}</div>`;
   }
@@ -685,19 +683,19 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
     const dis = r.can_edit ? "" : "disabled";
     const s = r.spec;
     const how = s.mode === "3d"
-      ? `Grown through the volume at ${escapeHtml(levelLabel(s.level ?? 0).toLowerCase())} from voxel ${s.seed.join(", ")}.`
-      : `Grown on its slice from voxel ${s.seed.join(", ")}.`;
-    const limit = s.mode === "3d" ? `<label class="ctl-select-row" title="Stop when the region would have more voxels than this; empty: no limit. Changing it grows the region again">
-        <span class="ctl-row-label">Limit</span>
-        <input type="number" class="ctl-select-input" data-field="max_voxels" min="1" step="1" placeholder="no limit" value="${s.max_voxels ?? ""}" ${dis}><span class="region-unit">voxels</span></label>` : "";
+      ? tr("Grown through the volume at {lowerLabel} from voxel {join}.", { lowerLabel: escapeHtml(lowerLabel(levelLabel(s.level ?? 0))), join: s.seed.join(", ") })
+      : tr("Grown on its slice from voxel {join}.", { join: s.seed.join(", ") });
+    const limit = s.mode === "3d" ? `<label class="ctl-select-row" title="${tr("Stop when the region would have more voxels than this; empty: no limit. Changing it grows the region again")}">
+        <span class="ctl-row-label">${tr("Limit")}</span>
+        <input type="number" class="ctl-select-input" data-field="max_voxels" min="1" step="1" placeholder="${tr("no limit")}" value="${s.max_voxels ?? ""}" ${dis}><span class="region-unit">${tr("voxels")}</span></label>` : "";
     return `<div class="filter-note">${how}</div>
-      <div class="region-xyz region-range" title="The values taken in (both included); changing them grows the region again">
-        <span class="ctl-row-label">Range</span>
-        <input type="number" class="ctl-select-input" data-field="lo" step="any" value="${sig(s.lo)}" aria-label="Lowest value" ${dis}>
-        <input type="number" class="ctl-select-input" data-field="hi" step="any" value="${sig(s.hi)}" aria-label="Highest value" ${dis}>
+      <div class="region-xyz region-range" title="${tr("The values taken in (both included); changing them grows the region again")}">
+        <span class="ctl-row-label">${tr("Range")}</span>
+        <input type="number" class="ctl-select-input" data-field="lo" step="any" value="${sig(s.lo)}" aria-label="${tr("Lowest value")}" ${dis}>
+        <input type="number" class="ctl-select-input" data-field="hi" step="any" value="${sig(s.hi)}" aria-label="${tr("Highest value")}" ${dis}>
       </div>
-      <label class="ctl-toggle-row" title="Off: voxels join through their sides only. On: through their corners too">
-        <span class="ctl-row-label ctl-toggle-label">Corners connect</span>
+      <label class="ctl-toggle-row" title="${tr("Off: voxels join through their sides only. On: through their corners too")}">
+        <span class="ctl-row-label ctl-toggle-label">${tr("Corners connect")}</span>
         <input type="checkbox" class="ctl-toggle-input" data-field="connectivity" ${s.connectivity === 8 ? "checked" : ""} ${dis}>
         <span class="ctl-toggle-track"></span></label>
       ${limit}
@@ -715,11 +713,11 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
   function sliceFields(r) {
     const dis = r.can_edit ? "" : "disabled";
     const k = PLANE_KEYS[r.spec.plane];
-    return `<div class="region-xyz" title="The slice it is drawn on (${k.n.toUpperCase()}, counted from 1) and how many slices it reaches through, centred on it">
-        <span class="ctl-row-label">${r.spec.plane.toUpperCase()} slice</span>
-        <input type="number" class="ctl-select-input" data-field="slice" step="1" min="1" max="${st.dims[k.n]}" value="${r.spec.index + 1}" aria-label="Slice" ${dis}>
-        <span class="ctl-row-label">Thickness</span>
-        <input type="number" class="ctl-select-input" data-field="thickness" step="1" min="1" max="${MAX_THICKNESS}" value="${r.spec.thickness}" aria-label="Thickness in slices" ${dis}>
+    return `<div class="region-xyz" title="${tr("The slice it is drawn on ({toUpperCase}, counted from 1) and how many slices it reaches through, centred on it", { toUpperCase: k.n.toUpperCase() })}">
+        <span class="ctl-row-label">${tr("{toUpperCase} slice", { toUpperCase: r.spec.plane.toUpperCase() })}</span>
+        <input type="number" class="ctl-select-input" data-field="slice" step="1" min="1" max="${st.dims[k.n]}" value="${r.spec.index + 1}" aria-label="${tr("Slice")}" ${dis}>
+        <span class="ctl-row-label">${tr("Thickness")}</span>
+        <input type="number" class="ctl-select-input" data-field="thickness" step="1" min="1" max="${MAX_THICKNESS}" value="${r.spec.thickness}" aria-label="${tr("Thickness in slices")}" ${dis}>
       </div>
       <div class="filter-note" data-role="size-text">${escapeHtml(sizeText(r.kind, r.spec, st.spacing, st.unit ?? "micrometer"))}</div>`;
   }
@@ -735,24 +733,24 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
     const s = r.stats;
     let body;
     if (r.stats_state === "ready" && s) {
-      const when = new Date(s.computed_at).toLocaleString();
+      const when = new Date(s.computed_at).toLocaleString(locale());
       body = statsTable(s, { unit: s.unit || "micrometer", className: "region-stats",
-        extra: [["Level", levelLabel(s.level), "The resolution level the statistics were computed at"], ["Computed", when]] });
+        extra: [[tr("Level"), levelLabel(s.level), tr("The resolution level the statistics were computed at")], [tr("Computed"), when]] });
     } else if (r.stats_state === "failed") {
-      body = `<div class="filter-note filter-unavailable">${escapeHtml(r.stats_error || "The statistics could not be computed")}</div>`;
+      body = `<div class="filter-note filter-unavailable">${escapeHtml(r.stats_error || tr("The statistics could not be computed"))}</div>`;
     } else if (STATE_TEXT[r.stats_state]) {
-      const what = is3d(r) && r.task_id && !r.stats ? (r.stats_state === "queued" ? "Waiting on the Queue page to grow through the volume\u2026" : "Growing through the volume\u2026") : STATE_TEXT[r.stats_state];
+      const what = is3d(r) && r.task_id && !r.stats ? (r.stats_state === "queued" ? tr("Waiting on the Queue page to grow through the volume…") : tr("Growing through the volume…")) : STATE_TEXT[r.stats_state];
       body = `<div class="filter-note">${what}${r.progress != null ? ` ${Math.round(r.progress * 100)} %` : ""}</div>`;
     } else {
-      body = `<div class="filter-note">Not computed${r.updated_at !== r.created_at ? " for this shape" : ""} yet.</div>`;
+      body = `<div class="filter-note">${r.updated_at !== r.created_at ? tr("Not computed for this shape yet.") : tr("Not computed yet.")}</div>`;
     }
     const busy = r.stats_state === "queued" || r.stats_state === "running";
     const levels = Math.max(0, Number(dataset.levels) || 0);
     const controls = canAdd && !(is3d(r) && !r.spec.bbox) ? `<div class="filter-row region-compute">
-        <select class="ctl-select-input" data-role="level" title="The resolution the statistics are computed at (coarser: faster)" ${busy ? "disabled" : ""}>
+        <select class="ctl-select-input" data-role="level" title="${tr("The resolution the statistics are computed at (coarser: faster)")}" ${busy ? "disabled" : ""}>
           ${Array.from({ length: levels + 1 }, (_, l) => `<option value="${l}" ${l === data.level ? "selected" : ""}>${escapeHtml(levelLabel(l))}</option>`).join("")}
         </select>
-        <button type="button" class="ctl-mini-btn" data-act="compute" ${busy ? "disabled" : ""} title="Compute the statistics of the voxels inside the region (a large region becomes a task on the Queue page)">${r.stats_state === "ready" ? "Compute again" : "Compute"}</button>
+        <button type="button" class="ctl-mini-btn" data-act="compute" ${busy ? "disabled" : ""} title="${tr("Compute the statistics of the voxels inside the region (a large region becomes a task on the Queue page)")}">${r.stats_state === "ready" ? tr("Compute again") : tr("Compute")}</button>
       </div>` : "";
     return body + controls;
   }
@@ -787,38 +785,38 @@ export function mountRegions(host, views, { dataset, readOnly = false, toolbar =
     const dis = r.can_edit ? "" : "disabled";
     box.innerHTML = `
       <div class="ctl-eyebrow ctl-subhead">${escapeHtml(r.name)}</div>
-      <label class="ctl-select-row"><span class="ctl-row-label">Name</span>
+      <label class="ctl-select-row"><span class="ctl-row-label">${tr("Name")}</span>
         <input type="text" class="ctl-select-input" data-field="name" maxlength="120" value="${escapeHtml(r.name)}" ${dis}></label>
-      ${r.kind === "grown" || r.kind === "mask" ? `<div class="ctl-select-row"><span class="ctl-row-label">Shape</span>
-        <span class="region-grown-kind">${r.kind === "mask" ? "Imported from a file" : is3d(r) ? "Grown through the volume" : "Grown on one slice"}</span>
-        <input type="color" data-field="color" value="${escapeHtml(r.color)}" title="Colour" aria-label="Colour" ${dis}></div>` : `<div class="ctl-select-row"><span class="ctl-row-label">Shape</span>
+      ${r.kind === "grown" || r.kind === "mask" ? `<div class="ctl-select-row"><span class="ctl-row-label">${tr("Shape")}</span>
+        <span class="region-grown-kind">${r.kind === "mask" ? tr("Imported from a file") : is3d(r) ? tr("Grown through the volume") : tr("Grown on one slice")}</span>
+        <input type="color" data-field="color" value="${escapeHtml(r.color)}" title="${tr("Colour")}" aria-label="${tr("Colour")}" ${dis}></div>` : `<div class="ctl-select-row"><span class="ctl-row-label">${tr("Shape")}</span>
         <select class="ctl-select-input" data-field="kind" ${dis}>${(isSlice(r.kind) ? SLICE_KINDS : REGION_KINDS).map((k) => `<option value="${k}" ${k === r.kind ? "selected" : ""}>${KIND_LABELS[k]}</option>`).join("")}</select>
-        ${r.kind === "cylinder" ? `<select class="ctl-select-input region-axis" data-field="axis" title="The cylinder's axis" ${dis}>${AXES.map((a) => `<option value="${a}" ${a === (r.spec.axis ?? "z") ? "selected" : ""}>along ${a.toUpperCase()}</option>`).join("")}</select>` : ""}
-        <input type="color" data-field="color" value="${escapeHtml(r.color)}" title="Colour" aria-label="Colour" ${dis}>
+        ${r.kind === "cylinder" ? `<select class="ctl-select-input region-axis" data-field="axis" title="${tr("The cylinder's axis")}" ${dis}>${AXES.map((a) => `<option value="${a}" ${a === (r.spec.axis ?? "z") ? "selected" : ""}>${tr("along {toUpperCase}", { toUpperCase: a.toUpperCase() })}</option>`).join("")}</select>` : ""}
+        <input type="color" data-field="color" value="${escapeHtml(r.color)}" title="${tr("Colour")}" aria-label="${tr("Colour")}" ${dis}>
       </div>`}
       <div data-role="shape">${fieldsOf(r)}</div>
-      <label class="region-desc"><span class="ctl-row-label">Description</span>
+      <label class="region-desc"><span class="ctl-row-label">${tr("Description")}</span>
         <textarea class="ctl-select-input" data-field="description" rows="3" maxlength="4000" ${dis}>${escapeHtml(r.description)}</textarea></label>
-      ${r.can_edit ? `<label class="ctl-toggle-row" title="Whether the region is shown when somebody opens the volume (each viewer can still hide it)">
-        <span class="ctl-row-label ctl-toggle-label">Shown when the volume opens</span>
+      ${r.can_edit ? `<label class="ctl-toggle-row" title="${tr("Whether the region is shown when somebody opens the volume (each viewer can still hide it)")}">
+        <span class="ctl-row-label ctl-toggle-label">${tr("Shown when the volume opens")}</span>
         <input type="checkbox" class="ctl-toggle-input" data-field="visible" ${r.visible ? "checked" : ""}>
         <span class="ctl-toggle-track"></span></label>` : ""}
-      <div class="ctl-eyebrow ctl-subhead">Statistics</div>
+      <div class="ctl-eyebrow ctl-subhead">${tr("Statistics")}</div>
       <div data-role="stats">${statsHtml(r)}</div>
       <div class="filter-row region-actions">
-        <button type="button" class="ctl-mini-btn" data-act="goto" title="Move the slice cursor to the region's centre">Go to</button>
-        <button type="button" class="ctl-mini-btn" data-act="mesh" title="Create mesh: the surface of a threshold inside this region${r.kind === "grown" ? " (its range is the threshold)" : ""}">Create mesh\u2026</button>
-        ${r.can_edit ? `<button type="button" class="ctl-mini-btn danger" data-act="delete">Delete</button>` : ""}
-        <span class="filter-note region-author">${r.created_by_name ? `by ${escapeHtml(r.created_by_name)}` : ""}</span>
+        <button type="button" class="ctl-mini-btn" data-act="goto" title="${tr("Move the slice cursor to the region's centre")}">${tr("Go to")}</button>
+        <button type="button" class="ctl-mini-btn" data-act="mesh" title="${r.kind === "grown" ? tr("Create mesh: the surface of a threshold inside this region (its range is the threshold)") : tr("Create mesh: the surface of a threshold inside this region")}">${tr("Create mesh…")}</button>
+        ${r.can_edit ? `<button type="button" class="ctl-mini-btn danger" data-act="delete">${tr("Delete")}</button>` : ""}
+        <span class="filter-note region-author">${r.created_by_name ? tr("by {created_by_name}", { created_by_name: escapeHtml(r.created_by_name) }) : ""}</span>
       </div>
       <div class="filter-row region-actions">
-        <select class="ctl-select-input" data-role="export-format" title="NRRD: the region's box, with its place in the volume and the voxel size (gzip; opens in 3D Slicer, Fiji, napari). TIFF slices: a ZIP of one TIFF per slice of the whole volume, 255 inside and 0 outside (laid out as the volume's TIFF stack export). VG object: the shape itself, by its position and size, to import into any dataset as an editable shape">
+        <select class="ctl-select-input" data-role="export-format" title="${tr("NRRD: the region's box, with its place in the volume and the voxel size (gzip; opens in 3D Slicer, Fiji, napari). TIFF slices: a ZIP of one TIFF per slice of the whole volume, 255 inside and 0 outside (laid out as the volume's TIFF stack export). VG object: the shape itself, by its position and size, to import into any dataset as an editable shape")}">
           <option value="nrrd" ${formatFor(r) === "nrrd" ? "selected" : ""}>NRRD</option>
-          <option value="tiff" ${formatFor(r) === "tiff" ? "selected" : ""}>TIFF slices (ZIP)</option>
-          <option value="object" ${formatFor(r) === "object" ? "selected" : ""} ${hasShape(r) ? "" : "disabled"}>VG object${hasShape(r) ? "" : " (shapes only)"}</option>
+          <option value="tiff" ${formatFor(r) === "tiff" ? "selected" : ""}>${tr("TIFF slices (ZIP)")}</option>
+          <option value="object" ${formatFor(r) === "object" ? "selected" : ""} ${hasShape(r) ? "" : "disabled"}>${tr("VG object{x}", { x: hasShape(r) ? "" : tr(" (shapes only)") })}</option>
         </select>
-        <span data-role="export-level-box" ${formatFor(r) === "object" ? "hidden" : ""}>${levelSelect("export-level", data.exportLevel ?? 0, "The resolution of the file (coarser: smaller)")}</span>
-        <button type="button" class="ctl-mini-btn" data-act="export" title="Download the region: its voxels as a mask (NRRD, TIFF: 1 or 255 inside, 0 outside) or its shape (VG object)">Export</button>
+        <span data-role="export-level-box" ${formatFor(r) === "object" ? "hidden" : ""}>${levelSelect("export-level", data.exportLevel ?? 0, tr("The resolution of the file (coarser: smaller)"))}</span>
+        <button type="button" class="ctl-mini-btn" data-act="export" title="${tr("Download the region: its voxels as a mask (NRRD, TIFF: 1 or 255 inside, 0 outside) or its shape (VG object)")}">${tr("Export")}</button>
       </div>`;
   }
 

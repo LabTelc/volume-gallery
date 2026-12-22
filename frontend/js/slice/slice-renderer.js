@@ -3,6 +3,7 @@
 // zoomed out. Values are read with textureLoad, so no sampler and no special
 // GPU feature are needed: r8/r16 uint/sint and r32float all work everywhere.
 
+import { tr } from "../i18n.js";
 import { textureFormatFor, minifyTaps } from "./geometry.js";
 import { TF_SIZE, buildLutTable, presetStops } from "./transfer-function.js";
 import { EQUALISE_SIZE } from "./filter-kernels.js";
@@ -343,10 +344,10 @@ export class SliceRenderer {
   /** Uploads a plane ({width, height, dtype, data}) into the pane's texture. */
   upload(pane, plane) {
     const fmt = textureFormatFor(plane.dtype);
-    if (!fmt) throw new Error(`Unsupported plane data type ${plane.dtype}`);
+    if (!fmt) throw new Error(tr("Unsupported plane data type {dtype}", { dtype: plane.dtype }));
     const max = this.device.limits.maxTextureDimension2D;
     if (plane.width > max || plane.height > max) {
-      throw new Error(`Plane ${plane.width}x${plane.height} exceeds the GPU texture limit (${max})`);
+      throw new Error(tr("Plane {width}x{height} exceeds the GPU texture limit ({max})", { width: plane.width, height: plane.height, max }));
     }
     if (!pane.texture || pane.width !== plane.width || pane.height !== plane.height || pane.format !== fmt.format) {
       pane.texture?.destroy();

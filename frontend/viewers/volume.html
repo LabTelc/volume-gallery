@@ -33,7 +33,7 @@
     flex-shrink: 0;
     background: var(--panel);
   }
-  .viewer-topbar .viewer-titles { min-width: 0; }
+  .viewer-topbar .viewer-titles { min-width: min(6em, 100%); }
   .viewer-topbar h1 {
     font-size: 1.1em;
     margin: 0;
@@ -50,9 +50,13 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .viewer-topbar-actions { display: flex; gap: 0.6em; flex-shrink: 0; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .viewer-topbar-actions { display: flex; gap: 0.6em; align-items: center; flex-wrap: wrap; justify-content: flex-end; } /* (wraps: German labels are long) */
   /* Buttons of one kind (tools / save and share / related pages / window and help) sit together, with a thin rule between groups. */
   .topbar-group { display: flex; gap: 0.4em; align-items: center; padding-left: 0.6em; border-left: 1px solid var(--line); }
+
+  /* Where the bar gets tight, the buttons whose icons say enough give up their words first (they keep their tooltips). */
+  .viewer-topbar { container-type: inline-size; }
+  @container (max-width: 1700px) { .topbar-group.compact .icon-btn-label { display: none; } }
 
   .icon-btn {
     display: inline-flex;

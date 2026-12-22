@@ -1,4 +1,5 @@
 // The page script of login.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
+import { tr } from "../js/i18n.js";
 import { api, loadSession, postLoginUrl, getBranding, getCachedBranding, brandLogoHtml, contactItems, linkItems, escapeHtml } from "../js/api.js";
 
 // Already signed in (the session cookie is good in every tab): nothing to do here.
@@ -30,7 +31,7 @@ function paintBranding(b) {
   const sig = JSON.stringify([b.app_name, b.tagline, html]);
   if (sig !== paintedSig) {
     paintedSig = sig;
-    document.title = `Sign in \u2014 ${b.app_name}`;
+    document.title = tr("Sign in — {app_name}", { app_name: b.app_name });
     document.getElementById("app-name").textContent = b.app_name;
     document.querySelectorAll(".desktop-app-name").forEach((el) => { el.textContent = b.app_name; });
     document.getElementById("tagline").textContent = b.tagline;

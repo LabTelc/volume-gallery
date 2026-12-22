@@ -58,6 +58,7 @@ Detailed documentation has been split into the following guides:
 *   **[Deployment Guide](docs/deployment_guide.md)**: TrueNAS SCALE deployment, HTTPS/TLS requirements, Docker Hub publishing, and backups.
 *   **[Architecture & Internals](docs/architecture_internals.md)**: Backend/frontend design, job queues (Redis), background processing, and permissions.
 *   **[Desktop Edition](docs/desktop.md)**: The portable Windows build (double-click from an external disk), building the frontend without Docker, and its release workflow.
+*   **[Languages](docs/translations.md)**: The interface in English, Czech and German: how the language is chosen, and how to add another one.
 *   **[Kiln Volume Format](docs/kiln_volume_format.md)**: Deep dive into the sharded volume format specification.
 ## License
 

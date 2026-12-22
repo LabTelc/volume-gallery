@@ -9,6 +9,8 @@
 // definition stays plain text. Inline notes, ^[like this], are supported too.
 // (Same dialect as markdown-it-footnote, written out here so the report needs no further dependency.)
 
+import { tr } from "./i18n.js";
+
 function footnoteDef(state, startLine, endLine, silent) {
   const src = state.src;
   const start = state.bMarks[startLine] + state.tShift[startLine];
@@ -205,6 +207,6 @@ export function footnotePlugin(md) {
   r.footnote_close = () => "</li>\n";
   r.footnote_anchor = (tokens, i, options, env) => {
     const { id, subId } = tokens[i].meta;
-    return ` <a href="#${anchorId(env, "fnref", id, subId)}" class="footnote-backref" aria-label="Back to the text">↩︎</a>`;
+    return ` <a href="#${anchorId(env, "fnref", id, subId)}" class="footnote-backref" aria-label="${tr("Back to the text")}">↩︎</a>`;
   };
 }

@@ -9,6 +9,7 @@
 // The Pane class is passed in (defineFilteredPane(Pane)) rather than imported: slice-views.js imports the Filter
 // layout's controller, so an import back would be a cycle in which this class could be defined before Pane is.
 
+import { tn, tr } from "../i18n.js";
 import { effectUniforms } from "./filter-chain.js";
 import { absView, textureFormatFor } from "./geometry.js";
 import { needsLut } from "./transfer-function.js";
@@ -33,10 +34,10 @@ export function defineFilteredPane(Pane) {
       this.view = { texture: null, plane: null, uniforms: this.gpu.uniforms, bindGroups: new Map() };
       el.classList.add("slice-pane-filtered");
       const title = el.querySelector(".slice-title");
-      title.textContent = "Filtered";
+      title.textContent = tr("Filtered");
       title.removeAttribute("style");
-      title.title = "The slice on the left, through the filter chain (display only: the data is not changed)";
-      title.insertAdjacentHTML("afterend", `<span class="filter-badge" title="Only the picture is filtered: values under the pointer, exports and measurements use the original data">Display only</span><span class="filter-count"></span>`);
+      title.title = tr("The slice on the left, through the filter chain (display only: the data is not changed)");
+      title.insertAdjacentHTML("afterend", `<span class="filter-badge" title="${tr("Only the picture is filtered: values under the pointer, exports and measurements use the original data")}">${tr("Display only")}</span><span class="filter-count"></span>`);
       this.countEl = el.querySelector(".filter-count");
       this.visible = true;
       el.dataset.visible = "1";
@@ -103,7 +104,7 @@ export function defineFilteredPane(Pane) {
       this.drawOverlay(ppv);
       this.updateHeader();
       const n = this.ctl.activeCount();
-      const text = this.ctl.bypass ? "bypassed" : n ? `${n} filter${n === 1 ? "" : "s"}` : "no filters";
+      const text = this.ctl.bypass ? tr("bypassed") : n ? tn(n, "{n} filter", "{n} filters") : tr("no filters");
       if (this.countEl.textContent !== text) this.countEl.textContent = text;
     }
 

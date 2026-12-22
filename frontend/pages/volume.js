@@ -1,4 +1,6 @@
 // The page script of viewers/volume.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
+import { tr } from "../js/i18n.js";
+
     import { blockedLayoutsFor, provenanceText } from "../js/slice/filter-dataset.js";
     import { api, requireLogin, getRole, getUsername, renderShell, wireLogout, safeUrl, isDesktop } from "../js/api.js";
     import { backToFolderButton } from "../js/back-link.js";
@@ -74,22 +76,14 @@
         return {
           ok: false,
           message:
-            `WebGPU is blocked because this page isn't loaded from a secure origin ` +
-            `(currently ${here}). Browsers only expose WebGPU on https:// or ` +
-            `http://localhost — a plain http://<ip> address doesn't qualify, even ` +
-            `with a supported browser and GPU. Put this app behind HTTPS (see the ` +
-            `README's "HTTPS" section), or for quick LAN testing in Chrome/Edge, ` +
-            `visit chrome://flags/#unsafely-treat-insecure-origin-as-secure, add ` +
-            `${here}, and relaunch the browser.`,
+            tr("WebGPU is blocked because this page isn't loaded from a secure origin (currently {here}). Browsers only expose WebGPU on https:// or http://localhost \u2014 a plain http://<ip> address doesn't qualify, even with a supported browser and GPU. Put this app behind HTTPS (see the README's \"HTTPS\" section), or for quick LAN testing in Chrome/Edge, visit chrome://flags/#unsafely-treat-insecure-origin-as-secure, add {here}, and relaunch the browser.", { here }),
         };
       }
       if (!("gpu" in navigator)) {
         return {
           ok: false,
           message:
-            "This browser doesn't implement WebGPU. Use Chrome/Edge 113+, Safari 26+, " +
-            "or Firefox 141+, and make sure hardware acceleration is enabled in the " +
-            "browser's settings.",
+            tr("This browser doesn't implement WebGPU. Use Chrome/Edge 113+, Safari 26+, or Firefox 141+, and make sure hardware acceleration is enabled in the browser's settings."),
         };
       }
       return { ok: true };
@@ -268,14 +262,14 @@
 
     async function init() {
       if (!volumeId) {
-        content.innerHTML = `<div class="error-box" style="margin:1.4em">No volume specified.</div>`;
+        content.innerHTML = `<div class="error-box" style="margin:1.4em">${tr("No volume specified.")}</div>`;
         return;
       }
       let volume;
       try {
         volume = await api.getVolume(volumeId);
       } catch (err) {
-        const safeMessage = escapeHtml(String(err?.message ?? "Failed to load volume."));
+        const safeMessage = escapeHtml(String(err?.message ?? tr("Failed to load volume.")));
         content.innerHTML = `<div class="error-box" style="margin:1.4em">${safeMessage}</div>`;
         return;
       }
@@ -283,54 +277,52 @@
       // Tools: Compare (another volume of the project), the Filter layout and Create mesh, as one menu of the top bar.
       const canFilter = !blockedLayoutsFor(role).includes("filter");
       const toolItems = [
-        volume.project_id && role !== "guest" ? `<button type="button" role="menuitem" data-tool="compare" title="Compare this volume with another volume of its project: side by side, aligned">${COMPARE_ICON}<span>Compare</span></button>` : "",
-        canFilter ? `<button type="button" role="menuitemcheckbox" aria-checked="false" data-tool="filter" data-gpu title="The Filter layout: original and filtered slice side by side, and new filtered datasets">${FILTER_ICON}<span>Filter</span></button>` : "",
-        canFilter ? `<button type="button" role="menuitem" data-tool="mesh" data-gpu title="Make a mesh of the volume from a range of intensities, previewed in the slice views">${CUBE_ICON}<span>Create mesh</span></button>` : "",
-        `<button type="button" role="menuitem" data-tool="measure" data-gpu title="Measure & regions (also the Measure button, M): distances, angles, paths; regions saved with the volume, with their statistics, on a slice (rectangles, ellipses, polygons, grown, with a thickness) and in 3D (boxes, ellipsoids, cylinders, grown and imported ones); notes">${REGIONS_ICON}<span>Measure &amp; regions</span></button>`,
+        volume.project_id && role !== "guest" ? `<button type="button" role="menuitem" data-tool="compare" title="${tr("Compare this volume with another volume of its project: side by side, aligned")}">${COMPARE_ICON}<span>${tr("Compare")}</span></button>` : "",
+        canFilter ? `<button type="button" role="menuitemcheckbox" aria-checked="false" data-tool="filter" data-gpu title="${tr("The Filter layout: original and filtered slice side by side, and new filtered datasets")}">${FILTER_ICON}<span>${tr("Filter")}</span></button>` : "",
+        canFilter ? `<button type="button" role="menuitem" data-tool="mesh" data-gpu title="${tr("Make a mesh of the volume from a range of intensities, previewed in the slice views")}">${CUBE_ICON}<span>${tr("Create mesh")}</span></button>` : "",
+        `<button type="button" role="menuitem" data-tool="measure" data-gpu title="${tr("Measure & regions (also the Measure button, M): distances, angles, paths; regions saved with the volume, with their statistics, on a slice (rectangles, ellipses, polygons, grown, with a thickness) and in 3D (boxes, ellipsoids, cylinders, grown and imported ones); notes")}">${REGIONS_ICON}<span>${tr("Measure &amp; regions")}</span></button>`,
       ].filter(Boolean);
       const toolsMenu = toolItems.length ? `<div class="row-menu tools-menu">
-        <button id="tools-btn" class="icon-btn" aria-haspopup="menu" aria-expanded="false" title="Compare with another volume, filter the slices, make a mesh or mark regions">${TOOLS_ICON}<span class="icon-btn-label">Tools</span></button>
-        <div class="row-menu-list tools-menu-list" id="tools-list" role="menu" aria-label="Tools" hidden>${toolItems.join("")}</div>
+        <button id="tools-btn" class="icon-btn" aria-haspopup="menu" aria-expanded="false" title="${tr("Compare with another volume, filter the slices, make a mesh or mark regions")}">${TOOLS_ICON}<span class="icon-btn-label">${tr("Tools")}</span></button>
+        <div class="row-menu-list tools-menu-list" id="tools-list" role="menu" aria-label="${tr("Tools")}" hidden>${toolItems.join("")}</div>
       </div>` : "";
       content.innerHTML = `
         <div class="viewer-topbar">
           ${backToFolderButton(volume)}
           <div class="viewer-titles">
             <h1>${escapeHtml(volume.title)}</h1>
-            ${volume.derived_from_id ? `<div class="viewer-desc" data-role="provenance">Filtered copy${volume.derived_from_title
-              ? ` of <a href="/viewers/volume.html?id=${volume.derived_from_id}">\u201c${escapeHtml(volume.derived_from_title)}\u201d</a>` : " of a volume you cannot see (or that was deleted)"}
+            ${volume.derived_from_id ? `<div class="viewer-desc" data-role="provenance">${tr("Filtered copy")}${volume.derived_from_title
+              ? ` ${tr("of {volume}", { volume: `<a href="/viewers/volume.html?id=${volume.derived_from_id}">\u201c${escapeHtml(volume.derived_from_title)}\u201d</a>` })}` : ` ${tr("of a volume you cannot see (or that was deleted)")}`}
               \u00b7 ${escapeHtml(provenanceText(volume))}</div>` : ""}
             ${volume.description ? `<div class="viewer-desc">${escapeHtml(volume.description)}</div>` : ""}
           </div>
           <div class="viewer-topbar-actions">
-            <div class="layout-seg" id="layout-seg" role="group" aria-label="View layout">
-              <button type="button" data-layout="3d" title="3D view only">3D</button>
-              <button type="button" data-layout="quad" title="3D view and the three slice views">Quad</button>
-              <button type="button" data-layout="xy" title="XY pane: slices along Z (drag a crosshair line to tilt the planes)">XY</button>
-              <button type="button" data-layout="xz" title="XZ plane: slices along Y">XZ</button>
-              <button type="button" data-layout="yz" title="YZ plane: slices along X">YZ</button>
+            <div class="layout-seg" id="layout-seg" role="group" aria-label="${tr("View layout")}">
+              <button type="button" data-layout="3d" title="${tr("3D view only")}">3D</button>
+              <button type="button" data-layout="quad" title="${tr("3D view and the three slice views")}">${tr("Quad")}</button>
+              <button type="button" data-layout="xy" title="${tr("XY pane: slices along Z (drag a crosshair line to tilt the planes)")}">${tr("XY")}</button>
+              <button type="button" data-layout="xz" title="${tr("XZ plane: slices along Y")}">${tr("XZ")}</button>
+              <button type="button" data-layout="yz" title="${tr("YZ plane: slices along X")}">${tr("YZ")}</button>
             </div>
-            <div class="topbar-group" role="group" aria-label="Tools">
-              <button id="measure-btn" class="icon-btn" aria-pressed="false" title="Measure &amp; regions (M): distances, angles, paths, regions on a slice and in 3D with their statistics, and notes">${RULER_ICON}<span class="icon-btn-label">Measure</span></button>
-              <button id="animate-btn" class="icon-btn" title="Animation timeline: a camera path with clipping and transfer function changes, a 3D turntable or a slice sweep; play it or render a video">${ANIMATE_ICON}<span class="icon-btn-label">Animate</span></button>
+            <div class="topbar-group" role="group" aria-label="${tr("Tools")}">
+              <button id="measure-btn" class="icon-btn" aria-pressed="false" title="${tr("Measure &amp; regions (M): distances, angles, paths, regions on a slice and in 3D with their statistics, and notes")}">${RULER_ICON}<span class="icon-btn-label">${tr("Measure")}</span></button>
+              <button id="animate-btn" class="icon-btn" title="${tr("Animation timeline: a camera path with clipping and transfer function changes, a 3D turntable or a slice sweep; play it or render a video")}">${ANIMATE_ICON}<span class="icon-btn-label">${tr("Animate")}</span></button>
             </div>
-            <div class="topbar-group" role="group" aria-label="Save and share">
-              <button id="bookmarks-btn" class="icon-btn" title="Save this view (camera, render settings, slice position) and come back to it later">${BOOKMARK_ICON}<span class="icon-btn-label">Saved views</span></button>
-              <button id="export-btn" class="icon-btn" title="Save the 3D view or a slice as an image file at full resolution">${DOWNLOAD_ICON}<span class="icon-btn-label">Save image</span></button>
-              ${isDesktop() ? "" : `<button id="share-btn" class="icon-btn" title="Copy a link to this exact view">${LINK_ICON}<span class="icon-btn-label">Copy link</span></button>`}
+            <div class="topbar-group" role="group" aria-label="${tr("Save and share")}">
+              <button id="bookmarks-btn" class="icon-btn" title="${tr("Save this view (camera, render settings, slice position) and come back to it later")}">${BOOKMARK_ICON}<span class="icon-btn-label">${tr("Saved views")}</span></button>
+              <button id="export-btn" class="icon-btn" title="${tr("Save the 3D view or a slice as an image file at full resolution")}">${DOWNLOAD_ICON}<span class="icon-btn-label">${tr("Save image")}</span></button>
+              ${isDesktop() ? "" : `<button id="share-btn" class="icon-btn" title="${tr("Copy a link to this exact view")}">${LINK_ICON}<span class="icon-btn-label">${tr("Copy link")}</span></button>`}
             </div>
-            ${volume.project_id || volume.mesh_status === "ready" || toolsMenu ? `<div class="topbar-group" role="group" aria-label="Related">
-              ${volume.project_id ? `<button id="report-btn" class="icon-btn" title="Open the project of this volume (report, attachments, other datasets) in a new tab">${REPORT_ICON}<span class="icon-btn-label">Open project</span></button>` : ""}
+            ${volume.project_id || volume.mesh_status === "ready" || toolsMenu ? `<div class="topbar-group" role="group" aria-label="${tr("Related")}">
+              ${volume.project_id ? `<button id="report-btn" class="icon-btn" title="${tr("Open the project of this volume (report, attachments, other datasets) in a new tab")}">${REPORT_ICON}<span class="icon-btn-label">${tr("Open project")}</span></button>` : ""}
               ${toolsMenu}
-              ${
-              volume.mesh_status === "ready"
-                ? `<button id="view-mesh" class="icon-btn" title="Open the attached mesh in the 3D mesh viewer">${CUBE_ICON}<span class="icon-btn-label">Open mesh</span></button>`
-                : ""
-            }
+              ${volume.mesh_status === "ready"
+                ? `<button id="view-mesh" class="icon-btn" title="${tr("Open the attached mesh in the 3D mesh viewer")}">${CUBE_ICON}<span class="icon-btn-label">${tr("Open mesh")}</span></button>`
+                : ""}
             </div>` : ""}
-            <div class="topbar-group" role="group" aria-label="Window and help">
-              <button id="fullscreen-btn" class="icon-btn">${EXPAND_ICON}<span class="icon-btn-label">Fullscreen</span></button>
-              <button id="help-btn" class="icon-btn" aria-pressed="false" title="Show help for this viewer next to the view">${HELP_ICON}<span class="icon-btn-label">Help</span></button>
+            <div class="topbar-group compact" role="group" aria-label="${tr("Window and help")}">
+              <button id="fullscreen-btn" class="icon-btn" title="${tr("Fullscreen")}" aria-label="${tr("Fullscreen")}">${EXPAND_ICON}<span class="icon-btn-label">${tr("Fullscreen")}</span></button>
+              <button id="help-btn" class="icon-btn" aria-label="${tr("Help")}" aria-pressed="false" title="${tr("Show help for this viewer next to the view")}">${HELP_ICON}<span class="icon-btn-label">${tr("Help")}</span></button>
             </div>
           </div>
         </div>
@@ -341,9 +333,9 @@
               <div data-axis="xy"></div><div data-axis="xz"></div><div data-axis="yz"></div>
             </div>
             <div class="viewer-progress" id="load-progress"><div class="viewer-progress-bar" id="load-progress-bar"></div></div>
-            <div class="viewer-load-chip" id="load-chip"><div class="spinner"></div><span id="load-text">Loading\u2026</span></div>
+            <div class="viewer-load-chip" id="load-chip"><div class="spinner"></div><span id="load-text">${tr("Loading…")}</span></div>
             <div class="viewer-status" id="status"></div>
-            <button type="button" class="ctl-chip" id="panel-open" style="right:12px; top:12px" hidden>Controls</button>
+            <button type="button" class="ctl-chip" id="panel-open" style="right:12px; top:12px" hidden>${tr("Controls")}</button>
           </div>
         </div>
         <div id="anim-dock"></div>
@@ -378,8 +370,8 @@
       });
       // Create mesh and Regions: floating panels drawn by the slice views' code (opening one again closes it)
       const toolPanels = {
-        mesh: { title: "Create mesh", cls: "segment-tool-panel", width: 360, open: (host) => slicesForTools.openMeshTool(host), close: null },
-        measure: { title: "Measure & regions", cls: "segment-tool-panel regions-tool-panel", width: 400, open: (host, opts) => slicesForTools.openMeasurePanel(host, opts), close: null },
+        mesh: { title: tr("Create mesh"), cls: "segment-tool-panel", width: 360, open: (host) => slicesForTools.openMeshTool(host), close: null },
+        measure: { title: tr("Measure & regions"), cls: "segment-tool-panel regions-tool-panel", width: 400, open: (host, opts) => slicesForTools.openMeasurePanel(host, opts), close: null },
       };
       const closeToolPanel = (name) => toolPanels[name].close?.();
       const toolPanelListeners = [];
@@ -403,7 +395,7 @@
           const off = await t.open(host, opts);
           if (closed) off(); else unmount = off;
         } catch (err) {
-          host.innerHTML = `<div class="filter-note filter-unavailable">This tool needs the slice views, which are unavailable: ${escapeHtml(err.message)}</div>`;
+          host.innerHTML = `<div class="filter-note filter-unavailable">${tr("This tool needs the slice views, which are unavailable: {message}", { message: escapeHtml(err.message) })}</div>`;
         }
       }
       // a tool opened from another one (the Regions panel's "Create mesh…"): opened afresh
@@ -431,14 +423,16 @@
         if (document.fullscreenElement) {
           document.exitFullscreen();
         } else {
-          canvasWrap.requestFullscreen().catch((err) => alert(`Couldn't enter fullscreen: ${err.message}`));
+          canvasWrap.requestFullscreen().catch((err) => alert(tr("Couldn't enter fullscreen: {message}", { message: err.message })));
         }
       });
       document.addEventListener("fullscreenchange", () => {
         const isFull = document.fullscreenElement === canvasWrap;
         fullscreenBtn.innerHTML = isFull
-          ? `${COLLAPSE_ICON}<span class="icon-btn-label">Exit fullscreen</span>`
-          : `${EXPAND_ICON}<span class="icon-btn-label">Fullscreen</span>`;
+          ? `${COLLAPSE_ICON}<span class="icon-btn-label">${tr("Exit fullscreen")}</span>`
+          : `${EXPAND_ICON}<span class="icon-btn-label">${tr("Fullscreen")}</span>`;
+        fullscreenBtn.title = isFull ? tr("Exit fullscreen") : tr("Fullscreen");
+        fullscreenBtn.setAttribute("aria-label", fullscreenBtn.title);
       });
 
       const gpu = webgpuStatus();
@@ -514,8 +508,8 @@
           nextOptions = stateToOptions(currentViewer.getState());
         }
         if (overrideOptions) nextOptions = { ...nextOptions, ...overrideOptions }; // e.g. a bookmark's render settings
-        showStatus(currentViewer ? "Reloading volume\u2026" : "Requesting WebGPU device\u2026");
-        setLoadUi("indeterminate", 0, "Loading\u2026");
+        showStatus(currentViewer ? tr("Reloading volume…") : tr("Requesting WebGPU device…"));
+        setLoadUi("indeterminate", 0, tr("Loading…"));
         if (stopStats) {
           stopStats();
           stopStats = null;
@@ -616,7 +610,7 @@
           if (token !== loadToken) return;
           console.error(err);
           setLoadUi("off");
-          showStatus(`Could not load volume: ${err.message}`, { busy: false });
+          showStatus(tr("Could not load volume: {message}", { message: err.message }), { busy: false });
         }
       }
 
@@ -647,7 +641,7 @@
 
       async function captureBookmark() {
         const viewer = currentViewer;
-        if (!viewer) throw new Error("The 3D view is not ready yet");
+        if (!viewer) throw new Error(tr("The 3D view is not ready yet"));
         const options = stateToOptions(viewer.getState());
         delete options.renderScale; // a performance setting of this screen, not part of a view
         let pose = null;
@@ -738,7 +732,7 @@
           await restoreBookmark(await bookmarkStore.get(id));
         } catch (err) {
           console.error("[bookmark link]", err);
-          showStatus(`Could not open the bookmark: ${err.message}`, { busy: false });
+          showStatus(tr("Could not open the bookmark: {message}", { message: err.message }), { busy: false });
         }
       }
       async function startAutoplay() {
@@ -751,14 +745,14 @@
           if (id) spec = (await pathStore.get(id)).spec;
           else {
             spec = await decodeSpec(animText);
-            if (!spec) throw new Error("The animation in this link is damaged, too long or from a newer version");
+            if (!spec) throw new Error(tr("The animation in this link is damaged, too long or from a newer version"));
           }
           if (spec.kind === "slices") await slices.requestLayout(spec.axis);
           getTimeline().load(spec); // the timeline shows what plays (it stays hidden until Animate is pressed)
           await player.play(spec);
         } catch (err) {
           console.error("[autoplay]", err);
-          showStatus(`Could not start the saved path: ${err.message}`, { busy: false });
+          showStatus(tr("Could not start the saved path: {message}", { message: err.message }), { busy: false });
         }
       }
 
@@ -767,7 +761,7 @@
       // from the browser's brick cache or the server. Resolves with the new viewer.
       async function refreshDataAccess() {
         await loadVolume(activeMinLevel);
-        if (!currentViewer) throw new Error("Access to the volume\u2019s data could not be renewed");
+        if (!currentViewer) throw new Error(tr("Access to the volume’s data could not be renewed"));
         return currentViewer;
       }
 
@@ -784,19 +778,19 @@
       const capture3d = async (onProgress) => {
         for (let attempt = 0; ; attempt++) {
           let viewer = currentViewer;
-          if (!viewer) throw new Error("The 3D view is not ready yet");
+          if (!viewer) throw new Error(tr("The 3D view is not ready yet"));
           let expired = false;
           const unsubscribe = onDataAccessExpired(() => { expired = true; });
           try {
             if (dataAccessExpiresAt() != null && dataAccessExpiresAt() - Date.now() < Math.min(60000, dataAccessTtlMs() / 10)) {
-              onProgress("Renewing access to the data\u2026");
+              onProgress(tr("Renewing access to the data…"));
               viewer = await refreshDataAccess();
             }
             const current = viewer;
             return await captureStill(current, { isCurrent: () => current === currentViewer, onProgress, expired: () => expired });
           } catch (err) {
             if (!err.expired || attempt >= 2) throw err;
-            onProgress("Renewing access to the data\u2026");
+            onProgress(tr("Renewing access to the data…"));
             await refreshDataAccess(); // then draw it again
           } finally {
             unsubscribe();
@@ -813,7 +807,7 @@
           onClose: () => exportBtn.setAttribute("aria-pressed", "false"),
           targets: () => {
             const list = [];
-            if (currentViewer && $("pane-3d").dataset.visible === "1") list.push({ id: "3d", kind: "3d", label: "3D render", name: "3d" });
+            if (currentViewer && $("pane-3d").dataset.visible === "1") list.push({ id: "3d", kind: "3d", label: tr("3D render"), name: "3d" });
             const filter = slices.views?.filter; // (the Filter layout: its slice can be saved filtered, see "Include filters")
             for (const s of slices.views?.visibleSlices() ?? []) {
               list.push({ id: s.axis, kind: "slice", label: s.label, name: s.name, ...(filter ? { filters: true, filtersActive: filter.isActive(), filtersSkipped: filter.exportSkipped() } : {}) });
@@ -826,11 +820,11 @@
           },
           capture: (id, opts, onProgress) => {
             if (id === "3d") return capture3d(onProgress);
-            onProgress("Loading the slice\u2026");
+            onProgress(tr("Loading the slice…"));
             return slices.views.exportSlice(id, { ...opts, onProgress });
           },
           note3d: () => (activeMinLevel > 0
-            ? `It uses the data up to Max detail level ${activeMinLevel}; set that to 0 under Advanced for the finest detail.`
+            ? tr("It uses the data up to Max detail level {level}; set that to 0 under Advanced for the finest detail.", { level: activeMinLevel })
             : ""),
         });
         exportBtn.setAttribute("aria-pressed", String(!!open));
@@ -914,7 +908,7 @@
         if (role !== "editor" && role !== "admin") {
           try {
             await navigator.clipboard.writeText(window.location.href);
-            btn.textContent = "Copied!";
+            btn.textContent = tr("Copied!");
             setTimeout(() => { btn.innerHTML = origHtml; }, 1200);
           } catch (_) {}
           return;
@@ -935,15 +929,15 @@
         }
 
         const DESC_DIRECT =
-          "Copies a direct link to this camera angle and transfer function. The recipient must sign in with an account that has access.";
+          tr("Copies a direct link to this camera angle and transfer function. The recipient must sign in with an account that has access.");
         const DESC_TIMED =
-          "Generates a short, time-limited public link (/s/code) that opens this exact view directly without signing in.";
+          tr("Generates a short, time-limited public link (/s/code) that opens this exact view directly without signing in.");
 
         modalRoot.innerHTML = `
           <div class="modal-backdrop" id="share-modal-backdrop">
             <div class="modal share-modal" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
               <div class="share-modal-head">
-                <h2 id="share-modal-title">Share current view</h2>
+                <h2 id="share-modal-title">${tr("Share current view")}</h2>
               </div>
 
               <div class="share-mode-switch" id="share-mode-switch" data-mode="direct" role="tablist">
@@ -953,7 +947,7 @@
                     <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
                     <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                   </svg>
-                  <span>Members only</span>
+                  <span>${tr("Members only")}</span>
                 </button>
                 <button type="button" class="share-mode-btn" data-set-mode="timed" role="tab" aria-selected="false">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -961,7 +955,7 @@
                     <line x1="2" y1="12" x2="22" y2="12"/>
                     <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
                   </svg>
-                  <span>Public token link</span>
+                  <span>${tr("Public token link")}</span>
                 </button>
               </div>
 
@@ -972,11 +966,11 @@
                 <div class="share-drawer-inner">
                   <div class="share-drawer-card">
                     <div class="field" style="margin:0">
-                      <label for="m-code">Short link name (${cfg.min_length}–${cfg.max_length} chars)</label>
+                      <label for="m-code">${tr("Short link name ({min_length}–{max_length} chars)", { min_length: cfg.min_length, max_length: cfg.max_length })}</label>
                       <div class="share-code-row">
                         <span class="share-code-prefix">/s/</span>
                         <input id="m-code" class="mono" value="${escapeHtml(cfg.suggested_code)}" minlength="${cfg.min_length}" maxlength="${cfg.max_length}" />
-                        <button type="button" class="share-regen-btn" id="m-regen" title="Generate new random code" aria-label="Generate new random code">
+                        <button type="button" class="share-regen-btn" id="m-regen" title="${tr("Generate new random code")}" aria-label="${tr("Generate new random code")}">
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M21 2v6h-6"/>
                             <path d="M3 12a9 9 0 0 1 15-6.7L21 8"/>
@@ -988,15 +982,15 @@
                     </div>
 
                     <div class="field" style="margin:0">
-                      <label for="m-exp">Expires after</label>
+                      <label for="m-exp">${tr("Expires after")}</label>
                       <select id="m-exp">
-                        <option value="60">1 hour</option>
-                        <option value="1440" selected>24 hours</option>
-                        <option value="10080">7 days</option>
-                        <option value="43200">30 days</option>
-                        <option value="262800">6 months</option>
-                        <option value="525600">1 year</option>
-                        <option value="0">Never</option>
+                        <option value="60">${tr("1 hour")}</option>
+                        <option value="1440" selected>${tr("24 hours")}</option>
+                        <option value="10080">${tr("7 days")}</option>
+                        <option value="43200">${tr("30 days")}</option>
+                        <option value="262800">${tr("6 months")}</option>
+                        <option value="525600">${tr("1 year")}</option>
+                        <option value="0">${tr("Never")}</option>
                       </select>
                     </div>
                   </div>
@@ -1004,13 +998,13 @@
               </div>
 
               <div class="modal-actions">
-                <button type="button" id="m-cancel">Cancel</button>
+                <button type="button" id="m-cancel">${tr("Cancel")}</button>
                 <button type="button" class="primary" id="m-submit" style="display:inline-flex;align-items:center;gap:0.45em">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
                     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
                   </svg>
-                  <span id="m-submit-label">Copy direct link</span>
+                  <span id="m-submit-label">${tr("Copy direct link")}</span>
                 </button>
               </div>
             </div>
@@ -1041,7 +1035,7 @@
             });
             descEl.textContent = mode === "timed" ? DESC_TIMED : DESC_DIRECT;
             drawerEl.classList.toggle("open", mode === "timed");
-            submitLabel.textContent = mode === "timed" ? "Create & copy link" : "Copy direct link";
+            submitLabel.textContent = mode === "timed" ? tr("Create & copy link") : tr("Copy direct link");
             errBox.style.display = "none";
           });
         });
@@ -1068,7 +1062,7 @@
               linkToCopy = res.url;
             }
             if (navigator.clipboard) await navigator.clipboard.writeText(linkToCopy);
-            btn.textContent = "Copied!";
+            btn.textContent = tr("Copied!");
             setTimeout(() => { btn.innerHTML = origHtml; }, 1200);
             close();
           } catch (err) {
@@ -1090,7 +1084,7 @@
           try {
             const access = await api.meshAccessUrl(volumeId);
             const target = safeUrl(access.url);
-            if (!target) throw new Error("The server returned an invalid download link.");
+            if (!target) throw new Error(tr("The server returned an invalid download link."));
             window.location.href = target;
           } catch (err) {
             alert(err.message);
@@ -1168,10 +1162,10 @@
       const canCrop = typeof renderer.setCropShapes === "function";
       const slices = lodOptions.slices;
       const CROP_UI = {
-        plane: { label: "Plane", sides: ["\u2212 side", "+ side"], sizes: [] },
-        box: { label: "Cube", sizes: [["Size X", 0, 1 / 200, 150], ["Size Y", 1, 1 / 200, 150], ["Size Z", 2, 1 / 200, 150]] },
-        cylinder: { label: "Cylinder", sizes: [["Radius", 0, 1 / 100, 75], ["Length", 1, 1 / 200, 150]] },
-        sphere: { label: "Sphere", sizes: [["Radius", 0, 1 / 100, 75]] },
+        plane: { label: tr("Plane"), sides: ["\u2212 side", "+ side"], sizes: [] },
+        box: { label: tr("Cube"), sizes: [[tr("Size X"), 0, 1 / 200, 150], [tr("Size Y"), 1, 1 / 200, 150], [tr("Size Z"), 2, 1 / 200, 150]] },
+        cylinder: { label: tr("Cylinder"), sizes: [[tr("Radius"), 0, 1 / 100, 75], [tr("Length"), 1, 1 / 200, 150]] },
+        sphere: { label: tr("Sphere"), sizes: [[tr("Radius"), 0, 1 / 100, 75]] },
       };
       const CROP_DIMS = [dimX, dimY, dimZ]; // a shape's position is shown in voxels (it is stored as a fraction of the volume box)
       const CROP_DEFAULT_SIZE = { plane: [0, 0, 0], box: [0.25, 0.25, 0.25], cylinder: [0.25, 0.25, 0], sphere: [0.25, 0, 0] };
@@ -1193,10 +1187,10 @@
         </div>`;
       function cropShapeHtml(shape) {
         const ui = CROP_UI[shape.type];
-        const sides = ui.sides || ["Remove inside", "Remove outside"];
+        const sides = ui.sides || [tr("Remove inside"), tr("Remove outside")];
         const sideTitles = shape.type === "plane"
-          ? ["Removes the part behind the plane (the side its normal points away from); the \u2212 side is the lower end of the axis", "Removes the part in front of the plane (the side its normal points to)"]
-          : ["Cuts the shape out of the volume", "Keeps only what is inside the shape"];
+          ? [tr("Removes the part behind the plane (the side its normal points away from); the − side is the lower end of the axis"), tr("Removes the part in front of the plane (the side its normal points to)")]
+          : [tr("Cuts the shape out of the volume"), tr("Keeps only what is inside the shape")];
         return `
           <div class="ctl-crop" data-crop="${shape.type}">
             <label class="ctl-toggle-row">
@@ -1208,12 +1202,12 @@
               <div class="ctl-segmented" data-role="crop-mode-${shape.type}">
                 ${["inside", "outside"].map((m, i) => `<button type="button" class="ctl-segment${shape.mode === m ? " active" : ""}" data-mode="${m}" title="${sideTitles[i]}">${sides[i]}</button>`).join("")}
               </div>
-              ${shape.type === "plane" ? `<div class="ctl-segmented" data-role="crop-axis-plane" title="Turn the plane so that it is perpendicular to an axis">
-                ${["X", "Y", "Z"].map((a) => `<button type="button" class="ctl-segment" data-axis="${a}">Normal ${a}</button>`).join("")}
+              ${shape.type === "plane" ? `<div class="ctl-segmented" data-role="crop-axis-plane" title="${tr("Turn the plane so that it is perpendicular to an axis")}">
+                ${["X", "Y", "Z"].map((a) => `<button type="button" class="ctl-segment" data-axis="${a}">${tr("Normal {a}", { a })}</button>`).join("")}
               </div>` : ""}
-              ${["X", "Y", "Z"].map((a, i) => cropSliderHtml(`crop-${shape.type}-p${i}`, `Position ${a}`, 0, CROP_DIMS[i], shape.center[i] * CROP_DIMS[i])).join("")}
+              ${["X", "Y", "Z"].map((a, i) => cropSliderHtml(`crop-${shape.type}-p${i}`, tr("Position {a}", { a }), 0, CROP_DIMS[i], shape.center[i] * CROP_DIMS[i])).join("")}
               ${ui.sizes.map(([label, i, scale, max]) => cropSliderHtml(`crop-${shape.type}-s${i}`, label, 1, max, shape.size[i] / scale)).join("")}
-              ${["X", "Y", "Z"].map((a, i) => cropSliderHtml(`crop-${shape.type}-r${i}`, `Rotate ${a}`, -180, 180, shape.rotation[i])).join("")}
+              ${["X", "Y", "Z"].map((a, i) => cropSliderHtml(`crop-${shape.type}-r${i}`, tr("Rotate {a}", { a }), -180, 180, shape.rotation[i])).join("")}
             </div>
           </div>`;
       }
@@ -1226,8 +1220,8 @@
       panel.hidden = !uiState.panelOpen;
       panel.innerHTML = `
         <div class="ctl-panel-header">
-          <span>Volume controls</span>
-          <button type="button" class="ctl-close" data-role="panel-close" aria-label="Close controls" title="Close">\u00d7</button>
+          <span>${tr("Volume controls")}</span>
+          <button type="button" class="ctl-close" data-role="panel-close" aria-label="${tr("Close controls")}" title="${tr("Close")}">×</button>
         </div>
         <div class="ctl-panel-body">
           <div data-role="tf-host"></div>
@@ -1235,11 +1229,11 @@
           <div class="ctl-collapsible${uiState.sceneOpen ? " open" : ""}" data-key="sceneOpen">
             <button type="button" class="ctl-collapsible-header">
               ${collapsibleArrow}
-              <span class="ctl-eyebrow">View</span>
+              <span class="ctl-eyebrow">${tr("View")}</span>
             </button>
             <div class="ctl-collapsible-body">
               <label class="ctl-select-row">
-                <span class="ctl-row-label ctl-select-label">Up axis</span>
+                <span class="ctl-row-label ctl-select-label">${tr("Up axis")}</span>
                 <select class="ctl-select-input" data-role="up-axis">
                   ${UP_AXES.map((a) =>
                     `<option value="${a}"${state.upAxis === a ? " selected" : ""}>${a.toUpperCase()}</option>`
@@ -1247,22 +1241,22 @@
                 </select>
               </label>
               <label class="ctl-toggle-row">
-                <span class="ctl-row-label ctl-toggle-label">Wireframe</span>
+                <span class="ctl-row-label ctl-toggle-label">${tr("Wireframe")}</span>
                 <input type="checkbox" class="ctl-toggle-input" data-role="wireframe" ${renderer.showWireframe ? "checked" : ""}>
                 <span class="ctl-toggle-track"></span>
               </label>
               <label class="ctl-toggle-row">
-                <span class="ctl-row-label ctl-toggle-label">Axes</span>
+                <span class="ctl-row-label ctl-toggle-label">${tr("Axes")}</span>
                 <input type="checkbox" class="ctl-toggle-input" data-role="axes" ${renderer.showAxis ? "checked" : ""}>
                 <span class="ctl-toggle-track"></span>
               </label>
-              ${typeof camera.setFreeRotation === "function" ? `<label class="ctl-toggle-row" title="On: drag turns the volume freely about the screen's axes, over the poles, and Shift + drag rolls it. Off: turntable, the chosen up axis stays up.">
-                <span class="ctl-row-label ctl-toggle-label">Free rotation</span>
+              ${typeof camera.setFreeRotation === "function" ? `<label class="ctl-toggle-row" title="${tr("On: drag turns the volume freely about the screen's axes, over the poles, and Shift + drag rolls it. Off: turntable, the chosen up axis stays up.")}">
+                <span class="ctl-row-label ctl-toggle-label">${tr("Free rotation")}</span>
                 <input type="checkbox" class="ctl-toggle-input" data-role="freerot" ${camera.isFreeRotation() ? "checked" : ""}>
                 <span class="ctl-toggle-track"></span>
               </label>` : ""}
-              <label class="ctl-toggle-row" title="Length reference at the orbit target, assuming the voxel spacing in volume.json is in micrometres">
-                <span class="ctl-row-label ctl-toggle-label">Scale bar (3D view)</span>
+              <label class="ctl-toggle-row" title="${tr("Length reference at the orbit target, assuming the voxel spacing in volume.json is in micrometres")}">
+                <span class="ctl-row-label ctl-toggle-label">${tr("Scale bar (3D view)")}</span>
                 <input type="checkbox" class="ctl-toggle-input" data-role="scalebar" ${uiState.scaleBar ? "checked" : ""}>
                 <span class="ctl-toggle-track"></span>
               </label>
@@ -1270,40 +1264,40 @@
           </div>
 
           <div class="ctl-collapsible${uiState.cropOpen ? " open" : ""}" data-key="cropOpen">
-            <button type="button" class="ctl-collapsible-header" title="Remove parts of the volume from the view: an axis-aligned box${canCrop ? ", or a plane, a cube, a cylinder or a sphere (the inside of the shape or everything outside it)" : ""}">
+            <button type="button" class="ctl-collapsible-header" title="${canCrop ? tr("Remove parts of the volume from the view: an axis-aligned box, or a plane, a cube, a cylinder or a sphere (the inside of the shape or everything outside it)") : tr("Remove parts of the volume from the view: an axis-aligned box")}">
               ${collapsibleArrow}
-              <span class="ctl-eyebrow">Crop</span>
+              <span class="ctl-eyebrow">${tr("Crop")}</span>
               ${canCrop ? `<span class="ctl-crop-count" data-role="crop-count"></span>` : ""}
             </button>
             <div class="ctl-collapsible-body">
-              <span class="ctl-row-label ctl-subhead" title="Keep only the part of the volume between the sliders on each axis">Box clip (axis-aligned)</span>
+              <span class="ctl-row-label ctl-subhead" title="${tr("Keep only the part of the volume between the sliders on each axis")}">${tr("Box clip (axis-aligned)")}</span>
               <div data-role="clip-rows">
                 ${["X", "Y", "Z"].map((axis) => `
                   <div class="ctl-slider-row">
-                    <span class="ctl-row-label ctl-slider-label">Clip ${axis}</span>
+                    <span class="ctl-row-label ctl-slider-label">${tr("Clip {axis}", { axis })}</span>
                     <div class="ctl-range-track" data-role="clip-track-${axis}">
                       <div class="ctl-range-fill" data-role="clip-fill-${axis}"></div>
                       <input type="range" class="ctl-range-input" data-role="clip-min-${axis}" min="0" max="${dims[axis]}" step="1" value="${state["clipMin" + axis]}">
                       <input type="range" class="ctl-range-input" data-role="clip-max-${axis}" min="0" max="${dims[axis]}" step="1" value="${state["clipMax" + axis]}">
                     </div>
-                    <span class="ctl-row-value ctl-mono" data-role="clip-value-${axis}">${state["clipMin" + axis]}\u2013${state["clipMax" + axis]}</span>
+                    <span class="ctl-row-value ctl-mono" data-role="clip-value-${axis}">${state["clipMin" + axis]}–${state["clipMax" + axis]}</span>
                   </div>
                 `).join("")}
               </div>
               ${canCrop ? `
               <div class="ctl-crop-edit">
-                <span class="ctl-row-label">Mouse in the 3D view</span>
+                <span class="ctl-row-label">${tr("Mouse in the 3D view")}</span>
                 <div class="ctl-segmented" data-role="crop-mouse">
-                  <button type="button" class="ctl-segment active" data-mode="view" title="The mouse moves the camera">Move the view</button>
-                  <button type="button" class="ctl-segment" data-mode="edit" title="The mouse edits the selected crop shape (Esc: back to the view). The right button and the wheel still move the camera">Edit crop shape</button>
+                  <button type="button" class="ctl-segment active" data-mode="view" title="${tr("The mouse moves the camera")}">${tr("Move the view")}</button>
+                  <button type="button" class="ctl-segment" data-mode="edit" title="${tr("The mouse edits the selected crop shape (Esc: back to the view). The right button and the wheel still move the camera")}">${tr("Edit crop shape")}</button>
                 </div>
                 <div class="ctl-crop-edit-body" data-role="crop-edit-body" hidden>
                   <div class="ctl-segmented" data-role="crop-tool">
-                    <button type="button" class="ctl-segment active" data-tool="move" title="Drag an arrow to move along an axis, or anywhere else to move in the screen plane">Move</button>
-                    <button type="button" class="ctl-segment" data-tool="rotate" title="Drag a ring to turn about that axis of the shape, or anywhere else to turn it like a trackball">Rotate</button>
-                    <button type="button" class="ctl-segment" data-tool="scale" title="Drag a square to resize along that axis, or anywhere else to scale all sizes together">Scale</button>
+                    <button type="button" class="ctl-segment active" data-tool="move" title="${tr("Drag an arrow to move along an axis, or anywhere else to move in the screen plane")}">${tr("Move")}</button>
+                    <button type="button" class="ctl-segment" data-tool="rotate" title="${tr("Drag a ring to turn about that axis of the shape, or anywhere else to turn it like a trackball")}">${tr("Rotate")}</button>
+                    <button type="button" class="ctl-segment" data-tool="scale" title="${tr("Drag a square to resize along that axis, or anywhere else to scale all sizes together")}">${tr("Scale")}</button>
                   </div>
-                  <div class="ctl-segmented" data-role="crop-pick" title="The shape the mouse edits (you can also click a shape's outline)">
+                  <div class="ctl-segmented" data-role="crop-pick" title="${tr("The shape the mouse edits (you can also click a shape's outline)")}">
                     ${cropList.map((s) => `<button type="button" class="ctl-segment" data-pick="${s.type}">${CROP_UI[s.type].label}</button>`).join("")}
                   </div>
                   <div class="ctl-crop-hint" data-role="crop-hint"></div>
@@ -1317,68 +1311,66 @@
           <div class="ctl-collapsible${uiState.infoOpen ? " open" : ""}" data-key="infoOpen">
             <button type="button" class="ctl-collapsible-header">
               ${collapsibleArrow}
-              <span class="ctl-eyebrow">Info</span>
+              <span class="ctl-eyebrow">${tr("Info")}</span>
             </button>
             <div class="ctl-collapsible-body">
-              <div class="viewer-stats-text" id="stats-text">\u2014</div>
+              <div class="viewer-stats-text" id="stats-text">—</div>
             </div>
           </div>
           <div class="ctl-collapsible${uiState.advancedOpen ? " open" : ""}" data-key="advancedOpen">
             <button type="button" class="ctl-collapsible-header">
               ${collapsibleArrow}
-              <span class="ctl-eyebrow">Advanced</span>
+              <span class="ctl-eyebrow">${tr("Advanced")}</span>
             </button>
             <div class="ctl-collapsible-body">
               <div class="ctl-slider-row">
-                <span class="ctl-row-label ctl-slider-label">Render scale</span>
+                <span class="ctl-row-label ctl-slider-label">${tr("Render scale")}</span>
                 <div class="ctl-slider-track">
                   <div class="ctl-slider-fill" data-role="fill-renderScale"></div>
                   <input type="range" class="ctl-slider-input" data-role="slider-renderScale" min="0.25" max="1" step="0.25" value="${viewer.renderScale}">
                 </div>
                 <span class="ctl-row-value ctl-mono" data-role="value-renderScale">${viewer.renderScale.toFixed(2)}</span>
               </div>
-              ${
-                lodOptions.numLodLevels && lodOptions.numLodLevels > 1
+              ${lodOptions.numLodLevels && lodOptions.numLodLevels > 1
                   ? `
-              <label class="ctl-select-row" title="Level 0 = full resolution; higher levels are coarser downsamples. Levels finer than this are never streamed, regardless of how close the camera gets. Changing it reloads the volume; the view and transfer function are kept.">
-                <span class="ctl-row-label ctl-select-label">Max detail level</span>
+              <label class="ctl-select-row" title="${tr("Level 0 = full resolution; higher levels are coarser downsamples. Levels finer than this are never streamed, regardless of how close the camera gets. Changing it reloads the volume; the view and transfer function are kept.")}">
+                <span class="ctl-row-label ctl-select-label">${tr("Max detail level")}</span>
                 <select class="ctl-select-input" data-role="min-level">
                   ${Array.from({ length: lodOptions.numLodLevels }, (_, i) => i)
                     .map((i) => {
-                      const label = i === 0 ? "0 (full res)" : i === lodOptions.numLodLevels - 1 ? `${i} (coarsest)` : String(i);
+                      const label = i === 0 ? tr("0 (full res)") : i === lodOptions.numLodLevels - 1 ? tr("{i} (coarsest)", { i }) : String(i);
                       const selected = i === (lodOptions.minLevel ?? 0) ? " selected" : "";
                       return `<option value="${i}"${selected}>${label}</option>`;
                     })
                     .join("")}
                 </select>
               </label>`
-                  : ""
-              }
-              <label class="ctl-select-row" title="Upper limit for the GPU memory used to cache volume bricks. A larger allocation keeps more of the volume resident, so less is evicted and downloaded again; it is never larger than the volume needs, and the engine lowers it if the GPU cannot allocate it. Changing it reloads the volume; the view and transfer function are kept.">
-                <span class="ctl-row-label ctl-select-label">VRAM allocation</span>
+                  : ""}
+              <label class="ctl-select-row" title="${tr("Upper limit for the GPU memory used to cache volume bricks. A larger allocation keeps more of the volume resident, so less is evicted and downloaded again; it is never larger than the volume needs, and the engine lowers it if the GPU cannot allocate it. Changing it reloads the volume; the view and transfer function are kept.")}">
+                <span class="ctl-row-label ctl-select-label">${tr("VRAM allocation")}</span>
                 <select class="ctl-select-input" data-role="atlas-vram">
                   ${ATLAS_VRAM_OPTIONS_MB.map(
                     (mb) => `<option value="${mb}"${mb === lodOptions.atlasVramMB ? " selected" : ""}>${formatVram(mb)}</option>`
                   ).join("")}
                 </select>
               </label>
-              <label class="ctl-toggle-row${state.mode !== "dvr" ? " disabled" : ""}" title="Level of detail: coarser data is used where it cannot be told apart from full resolution. Only available for DVR mode">
-                <span class="ctl-row-label ctl-toggle-label">Adaptive detail (LOD)</span>
+              <label class="ctl-toggle-row${state.mode !== "dvr" ? " disabled" : ""}" title="${tr("Level of detail: coarser data is used where it cannot be told apart from full resolution. Only available for DVR mode")}">
+                <span class="ctl-row-label ctl-toggle-label">${tr("Adaptive detail (LOD)")}</span>
                 <input type="checkbox" class="ctl-toggle-input" data-role="lod" ${state.lod ? "checked" : ""} ${state.mode !== "dvr" ? "disabled" : ""}>
                 <span class="ctl-toggle-track"></span>
               </label>
-              <label class="ctl-toggle-row" title="Jitters the ray start positions to hide wood-grain banding; the noise this adds is averaged out by temporal smoothing">
-                <span class="ctl-row-label ctl-toggle-label">Reduce banding (jitter)</span>
+              <label class="ctl-toggle-row" title="${tr("Jitters the ray start positions to hide wood-grain banding; the noise this adds is averaged out by temporal smoothing")}">
+                <span class="ctl-row-label ctl-toggle-label">${tr("Reduce banding (jitter)")}</span>
                 <input type="checkbox" class="ctl-toggle-input" data-role="jitter" ${renderer.enableJitter ? "checked" : ""}>
                 <span class="ctl-toggle-track"></span>
               </label>
-              <label class="ctl-toggle-row" title="Temporal anti-aliasing: blends successive frames to smooth edges and noise">
-                <span class="ctl-row-label ctl-toggle-label">Temporal smoothing (TAA)</span>
+              <label class="ctl-toggle-row" title="${tr("Temporal anti-aliasing: blends successive frames to smooth edges and noise")}">
+                <span class="ctl-row-label ctl-toggle-label">${tr("Temporal smoothing (TAA)")}</span>
                 <input type="checkbox" class="ctl-toggle-input" data-role="taa" ${renderer.enableTAA ? "checked" : ""}>
                 <span class="ctl-toggle-track"></span>
               </label>
-              <label class="ctl-toggle-row" title="Engine option: look bricks up through an indirection table. Leave as it is unless you are debugging the renderer">
-                <span class="ctl-row-label ctl-toggle-label">Brick indirection</span>
+              <label class="ctl-toggle-row" title="${tr("Engine option: look bricks up through an indirection table. Leave as it is unless you are debugging the renderer")}">
+                <span class="ctl-row-label ctl-toggle-label">${tr("Brick indirection")}</span>
                 <input type="checkbox" class="ctl-toggle-input" data-role="indirection" ${renderer.useIndirection ? "checked" : ""}>
                 <span class="ctl-toggle-track"></span>
               </label>
@@ -1474,7 +1466,7 @@
           renderer.setCropShapes(cropList.map((s) => ({ ...s, center: [...s.center], size: [...s.size], rotation: [...s.rotation] })));
           dirty();
           const on = cropList.filter((s) => s.enabled).length;
-          countEl.textContent = on ? `${on} on` : "";
+          countEl.textContent = on ? tr("{on} on", { on }) : "";
           editor?.refresh();
           syncEditUi();
         };
@@ -1492,9 +1484,9 @@
         const mouseRoot = panel.querySelector(".ctl-crop-edit");
         const editBody = mouseRoot.querySelector('[data-role="crop-edit-body"]');
         const HINTS = {
-          move: "Drag an arrow to move along that axis, anywhere else to move in the screen plane.",
-          rotate: "Drag a ring to turn about that axis of the shape, anywhere else to turn it like a trackball.",
-          scale: "Drag a square to resize along that axis, anywhere else to scale all sizes together.",
+          move: tr("Drag an arrow to move along that axis, anywhere else to move in the screen plane."),
+          rotate: tr("Drag a ring to turn about that axis of the shape, anywhere else to turn it like a trackball."),
+          scale: tr("Drag a square to resize along that axis, anywhere else to scale all sizes together."),
         };
         function syncEditUi() {
           if (!editor) return;
@@ -1508,8 +1500,8 @@
           });
           const hint = mouseRoot.querySelector('[data-role="crop-hint"]');
           const sel = cropList.find((s) => s.type === editor.selected && s.enabled);
-          hint.textContent = !sel ? "Switch a shape on to edit it."
-            : sel.type === "plane" && editor.tool === "scale" ? "A plane has no size. Use Move or Rotate."
+          hint.textContent = !sel ? tr("Switch a shape on to edit it.")
+            : sel.type === "plane" && editor.tool === "scale" ? tr("A plane has no size. Use Move or Rotate.")
             : HINTS[editor.tool];
         }
         editor = new CropEditor({
@@ -1565,7 +1557,7 @@
             }));
           }
         }
-        countEl.textContent = cropList.some((s) => s.enabled) ? `${cropList.filter((s) => s.enabled).length} on` : "";
+        countEl.textContent = cropList.some((s) => s.enabled) ? tr("{length} on", { length: cropList.filter((s) => s.enabled).length }) : "";
         syncEditUi();
 
         // An animation changes the crop shapes (the renderer already has them): the list, the switches, the sides
@@ -1594,7 +1586,7 @@
               syncSliders(shape);
             }
             const on = cropList.filter((s) => s.enabled).length;
-            countEl.textContent = on ? `${on} on` : "";
+            countEl.textContent = on ? tr("{on} on", { on }) : "";
             editor?.refresh();
             syncEditUi();
           });
@@ -1773,10 +1765,10 @@
         if (busy) {
           idleSince = null;
           if (!started) {
-            setLoadUi("indeterminate", 0, "Preparing\u2026");
+            setLoadUi("indeterminate", 0, tr("Preparing…"));
           } else {
             const frac = s.desiredCount > 0 ? Math.min(1, s.loadedCount / s.desiredCount) : 0;
-            setLoadUi("determinate", frac, `Loading ${Math.round(frac * 100)}%  (${s.loadedCount}/${s.desiredCount} bricks)`);
+            setLoadUi("determinate", frac, tr("Loading {x}%  ({loadedCount}/{desiredCount} bricks)", { x: Math.round(frac * 100), loadedCount: s.loadedCount, desiredCount: s.desiredCount }));
           }
         } else {
           idleSince ??= now;

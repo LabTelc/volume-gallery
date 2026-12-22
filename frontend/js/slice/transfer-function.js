@@ -4,6 +4,8 @@
 //
 // Pure module (no DOM, no GPU), unit-tested in frontend/tests/.
 
+import { tr } from "../i18n.js";
+
 export const TF_SIZE = 256;
 
 const evenly = (colors) => colors.map((color, i) => ({ pos: i / (colors.length - 1), color }));
@@ -22,8 +24,8 @@ const PRESETS = {
 
 export const TF_PRESET_NAMES = Object.keys(PRESETS);
 export const TF_LABELS = {
-  gray: "Grayscale", hot: "Hot", viridis: "Viridis", plasma: "Plasma", turbo: "Turbo",
-  coolwarm: "Cool-warm", rainbow: "Rainbow", custom: "Custom",
+  gray: tr("Grayscale"), hot: tr("Hot"), viridis: tr("Viridis"), plasma: tr("Plasma"), turbo: tr("Turbo"),
+  coolwarm: "Cool-warm", rainbow: tr("Rainbow"), custom: tr("Custom"),
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;

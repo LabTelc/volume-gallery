@@ -17,16 +17,18 @@
 // TODO(filter-view): the chain and the lock live for the page session only. Saving them in the URL or in
 // bookmarks needs a compact encoding of serializeChain() and a place in SliceState.toParams(); not done yet.
 
+import { tr } from "../i18n.js";
+
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 /** Groups of the "Add filter" menu, in menu order ("Source" and "Analysis" have cards of their own). */
-export const CATEGORIES = Object.freeze(["Source", "Denoise", "Sharpen", "Deconvolution", "Contrast", "Background", "CT artefacts", "Analysis"]);
+export const CATEGORIES = Object.freeze([tr("Source"), tr("Denoise"), tr("Sharpen"), tr("Deconvolution"), tr("Contrast"), tr("Background"), tr("CT artefacts"), tr("Analysis")]);
 
 /**
  * Cost classes. T0/T1 run live on every change; T2 runs once per slice or parameter change and is cached;
  * T3 runs only after Apply. Patch 1 has T1 filters only.
  */
-export const TIERS = Object.freeze({ T0: "Live", T1: "Live", T2: "Cached", T3: "Apply" });
+export const TIERS = Object.freeze({ T0: tr("Live"), T1: tr("Live"), T2: tr("Cached"), T3: tr("Apply") });
 
 // A parameter: { key, label, min, max, step, default, unit, scale, options?, neutral?, type?, advanced?, when?, hidden? }
 //   scale "voxels": a size in finest voxels (converted to texels); "window": percent of the window width
@@ -47,61 +49,61 @@ export const TIERS = Object.freeze({ T0: "Live", T1: "Live", T2: "Cached", T3: "
 
 const HEAVY_FILTERS = [
   {
-    id: "nlm", label: "Non-local means", category: "Denoise", tier: "T3", kind: "image", heavy: true,
-    hint: "Averages pixels whose surroundings look alike, from all over a search window",
-    warning: "Can smooth faint real texture.",
+    id: "nlm", label: tr("Non-local means"), category: tr("Denoise"), tier: "T3", kind: "image", heavy: true,
+    hint: tr("Averages pixels whose surroundings look alike, from all over a search window"),
+    warning: tr("Can smooth faint real texture."),
     params: [
-      { key: "strength", label: "Strength h", min: 0.5, max: 3, step: 0.05, default: 1, unit: "\u00d7 noise", scale: "none" },
-      { key: "patch", label: "Patch", min: 3, max: 5, step: 2, default: 5, unit: "texels", scale: "none",
+      { key: "strength", label: tr("Strength h"), min: 0.5, max: 3, step: 0.05, default: 1, unit: "\u00d7 noise", scale: "none" },
+      { key: "patch", label: tr("Patch"), min: 3, max: 5, step: 2, default: 5, unit: "texels", scale: "none",
         options: [{ value: 3, label: "3 \u00d7 3" }, { value: 5, label: "5 \u00d7 5" }] },
-      { key: "search", label: "Search window", min: 7, max: 15, step: 4, default: 11, unit: "texels", scale: "none",
+      { key: "search", label: tr("Search window"), min: 7, max: 15, step: 4, default: 11, unit: "texels", scale: "none",
         options: [{ value: 7, label: "7 \u00d7 7" }, { value: 11, label: "11 \u00d7 11" }, { value: 15, label: "15 \u00d7 15" }] },
     ],
   },
   {
-    id: "diffusion", label: "Anisotropic diffusion", category: "Denoise", tier: "T3", kind: "image", heavy: true,
-    hint: "Perona-Malik: smooths within regions, stops at edges stronger than the threshold",
-    warning: "Can wash out low-contrast detail into flat patches.",
+    id: "diffusion", label: tr("Anisotropic diffusion"), category: tr("Denoise"), tier: "T3", kind: "image", heavy: true,
+    hint: tr("Perona-Malik: smooths within regions, stops at edges stronger than the threshold"),
+    warning: tr("Can wash out low-contrast detail into flat patches."),
     params: [
-      { key: "iterations", label: "Iterations", min: 1, max: 50, step: 1, default: 10, unit: "", scale: "none" },
-      { key: "threshold", label: "Edge threshold", min: 0.5, max: 10, step: 0.1, default: 3, unit: "\u00d7 noise", scale: "none" },
+      { key: "iterations", label: tr("Iterations"), min: 1, max: 50, step: 1, default: 10, unit: "", scale: "none" },
+      { key: "threshold", label: tr("Edge threshold"), min: 0.5, max: 10, step: 0.1, default: 3, unit: "\u00d7 noise", scale: "none" },
     ],
   },
   {
-    id: "tv", label: "Total-variation denoise", category: "Denoise", tier: "T3", kind: "image", heavy: true,
-    hint: "Chambolle's projection: removes noise, keeps sharp edges",
-    warning: "Turns gentle gradients into flat plateaus.",
+    id: "tv", label: tr("Total-variation denoise"), category: tr("Denoise"), tier: "T3", kind: "image", heavy: true,
+    hint: tr("Chambolle's projection: removes noise, keeps sharp edges"),
+    warning: tr("Turns gentle gradients into flat plateaus."),
     params: [
-      { key: "strength", label: "Strength", min: 0.1, max: 5, step: 0.05, default: 1, unit: "\u00d7 noise", scale: "none" },
-      { key: "iterations", label: "Iterations", min: 20, max: 200, step: 1, default: 80, unit: "", scale: "none" },
+      { key: "strength", label: tr("Strength"), min: 0.1, max: 5, step: 0.05, default: 1, unit: "\u00d7 noise", scale: "none" },
+      { key: "iterations", label: tr("Iterations"), min: 20, max: 200, step: 1, default: 80, unit: "", scale: "none" },
     ],
   },
   {
-    id: "vancittert", label: "Iterative sharpen (Van Cittert)", category: "Sharpen", tier: "T2", kind: "image",
-    hint: "Adds back what a blur of the given width took away, a few times over",
-    warning: "Amplifies noise with every iteration.",
+    id: "vancittert", label: tr("Iterative sharpen (Van Cittert)"), category: tr("Sharpen"), tier: "T2", kind: "image",
+    hint: tr("Adds back what a blur of the given width took away, a few times over"),
+    warning: tr("Amplifies noise with every iteration."),
     params: [
-      { key: "sigma", label: "Blur width σ", min: 0.5, max: 3, step: 0.1, default: 1, unit: "voxels", scale: "voxels" },
-      { key: "iterations", label: "Iterations", min: 1, max: 10, step: 1, default: 3, unit: "", scale: "none" },
+      { key: "sigma", label: tr("Blur width σ"), min: 0.5, max: 3, step: 0.1, default: 1, unit: "voxels", scale: "voxels" },
+      { key: "iterations", label: tr("Iterations"), min: 1, max: 10, step: 1, default: 3, unit: "", scale: "none" },
     ],
   },
   {
-    id: "rl", label: "Deconvolution (Richardson-Lucy)", category: "Deconvolution", tier: "T3", kind: "image", heavy: true, edgeHelper: true,
-    hint: "Undoes a Gaussian blur of the given width (the scanner's resolution) step by step",
-    warning: "Deconvolution can create ringing, amplify noise and invent fine detail. Keep iterations low and compare with the original.",
+    id: "rl", label: tr("Deconvolution (Richardson-Lucy)"), category: tr("Deconvolution"), tier: "T3", kind: "image", heavy: true, edgeHelper: true,
+    hint: tr("Undoes a Gaussian blur of the given width (the scanner's resolution) step by step"),
+    warning: tr("Deconvolution can create ringing, amplify noise and invent fine detail. Keep iterations low and compare with the original."),
     params: [
-      { key: "sigma", label: "Blur width σ", min: 0.5, max: 4, step: 0.05, default: 1, unit: "voxels", scale: "voxels" },
-      { key: "iterations", label: "Iterations", min: 1, max: 50, step: 1, default: 10, unit: "", scale: "none" },
+      { key: "sigma", label: tr("Blur width σ"), min: 0.5, max: 4, step: 0.05, default: 1, unit: "voxels", scale: "voxels" },
+      { key: "iterations", label: tr("Iterations"), min: 1, max: 50, step: 1, default: 10, unit: "", scale: "none" },
     ],
   },
   {
-    id: "rltv", label: "Deconvolution, regularised (RL-TV)", category: "Deconvolution", tier: "T3", kind: "image", heavy: true, edgeHelper: true,
-    hint: "Richardson-Lucy with a total-variation term that holds noise back",
-    warning: "Deconvolution can create ringing, amplify noise and invent fine detail. Keep iterations low and compare with the original.",
+    id: "rltv", label: tr("Deconvolution, regularised (RL-TV)"), category: tr("Deconvolution"), tier: "T3", kind: "image", heavy: true, edgeHelper: true,
+    hint: tr("Richardson-Lucy with a total-variation term that holds noise back"),
+    warning: tr("Deconvolution can create ringing, amplify noise and invent fine detail. Keep iterations low and compare with the original."),
     params: [
-      { key: "sigma", label: "Blur width σ", min: 0.5, max: 4, step: 0.05, default: 1, unit: "voxels", scale: "voxels" },
-      { key: "iterations", label: "Iterations", min: 1, max: 50, step: 1, default: 10, unit: "", scale: "none" },
-      { key: "lambda", label: "Regularisation \u03bb", min: 0, max: 0.05, step: 0.0005, default: 0.002, unit: "", scale: "none" },
+      { key: "sigma", label: tr("Blur width σ"), min: 0.5, max: 4, step: 0.05, default: 1, unit: "voxels", scale: "voxels" },
+      { key: "iterations", label: tr("Iterations"), min: 1, max: 50, step: 1, default: 10, unit: "", scale: "none" },
+      { key: "lambda", label: tr("Regularisation λ"), min: 0, max: 0.05, step: 0.0005, default: 0.002, unit: "", scale: "none" },
     ],
   },
 ];
@@ -109,121 +111,121 @@ const HEAVY_FILTERS = [
 /** @type {ReadonlyArray<object>} */
 export const FILTERS = Object.freeze([
   {
-    id: "median", label: "Median", category: "Denoise", tier: "T1", kind: "image",
-    hint: "Removes speckle and hot pixels; keeps edges",
+    id: "median", label: tr("Median"), category: tr("Denoise"), tier: "T1", kind: "image",
+    hint: tr("Removes speckle and hot pixels; keeps edges"),
     params: [
-      { key: "size", label: "Size", min: 3, max: 7, step: 2, default: 3, unit: "voxels", scale: "none",
+      { key: "size", label: tr("Size"), min: 3, max: 7, step: 2, default: 3, unit: "voxels", scale: "none",
         options: [{ value: 3, label: "3 × 3" }, { value: 5, label: "5 × 5" }, { value: 7, label: "7 × 7" }] },
     ],
   },
   {
-    id: "gaussian", label: "Gaussian blur", category: "Denoise", tier: "T1", kind: "image",
-    hint: "Smooths noise and detail alike",
+    id: "gaussian", label: tr("Gaussian blur"), category: tr("Denoise"), tier: "T1", kind: "image",
+    hint: tr("Smooths noise and detail alike"),
     params: [
-      { key: "sigma", label: "Radius σ", min: 0.5, max: 5, step: 0.1, default: 1, unit: "voxels", scale: "voxels", neutral: 0 },
+      { key: "sigma", label: tr("Radius σ"), min: 0.5, max: 5, step: 0.1, default: 1, unit: "voxels", scale: "voxels", neutral: 0 },
     ],
   },
   {
-    id: "sharpen", label: "Sharpen 3×3", category: "Sharpen", tier: "T1", kind: "image",
-    hint: "Boosts the finest detail (and the noise)",
+    id: "sharpen", label: tr("Sharpen 3×3"), category: tr("Sharpen"), tier: "T1", kind: "image",
+    hint: tr("Boosts the finest detail (and the noise)"),
     params: [
-      { key: "strength", label: "Strength", min: 0, max: 2, step: 0.05, default: 0.5, unit: "", scale: "none", neutral: 0 },
+      { key: "strength", label: tr("Strength"), min: 0, max: 2, step: 0.05, default: 0.5, unit: "", scale: "none", neutral: 0 },
     ],
   },
   {
-    id: "unsharp", label: "Unsharp mask", category: "Sharpen", tier: "T1", kind: "image",
-    hint: "Boosts detail of about the given radius; the threshold spares small differences (noise)",
+    id: "unsharp", label: tr("Unsharp mask"), category: tr("Sharpen"), tier: "T1", kind: "image",
+    hint: tr("Boosts detail of about the given radius; the threshold spares small differences (noise)"),
     params: [
-      { key: "amount", label: "Amount", min: 0, max: 5, step: 0.05, default: 1, unit: "", scale: "none", neutral: 0 },
-      { key: "sigma", label: "Radius σ", min: 0.5, max: 5, step: 0.1, default: 1.5, unit: "voxels", scale: "voxels" },
-      { key: "threshold", label: "Threshold", min: 0, max: 10, step: 0.1, default: 0, unit: "% of window", scale: "window" },
+      { key: "amount", label: tr("Amount"), min: 0, max: 5, step: 0.05, default: 1, unit: "", scale: "none", neutral: 0 },
+      { key: "sigma", label: tr("Radius σ"), min: 0.5, max: 5, step: 0.1, default: 1.5, unit: "voxels", scale: "voxels" },
+      { key: "threshold", label: tr("Threshold"), min: 0, max: 10, step: 0.1, default: 0, unit: "% of window", scale: "window" },
     ],
   },
   {
-    id: "flatten", label: "Flatten background", category: "Background", tier: "T1", kind: "image",
-    hint: "Removes slow brightness changes (uneven illumination, cupping) and keeps the mean level",
+    id: "flatten", label: tr("Flatten background"), category: tr("Background"), tier: "T1", kind: "image",
+    hint: tr("Removes slow brightness changes (uneven illumination, cupping) and keeps the mean level"),
     params: [
-      { key: "method", label: "Method", default: "gaussian", unit: "", scale: "none",
-        options: [{ value: "gaussian", label: "Gaussian" }, { value: "ball", label: "Rolling ball" }] },
-      { key: "radius", label: "Radius σ", min: 20, max: 400, step: 1, default: 100, unit: "voxels", scale: "voxels", when: { method: "gaussian" } },
-      { key: "ball", label: "Ball radius", min: 3, max: 100, step: 1, default: 30, unit: "voxels", scale: "voxels", when: { method: "ball" } },
-      { key: "mode", label: "Mode", default: "subtract", unit: "", scale: "none",
-        options: [{ value: "subtract", label: "Subtract" }, { value: "divide", label: "Divide" }] },
+      { key: "method", label: tr("Method"), default: "gaussian", unit: "", scale: "none",
+        options: [{ value: "gaussian", label: tr("Gaussian") }, { value: "ball", label: tr("Rolling ball") }] },
+      { key: "radius", label: tr("Radius σ"), min: 20, max: 400, step: 1, default: 100, unit: "voxels", scale: "voxels", when: { method: "gaussian" } },
+      { key: "ball", label: tr("Ball radius"), min: 3, max: 100, step: 1, default: 30, unit: "voxels", scale: "voxels", when: { method: "ball" } },
+      { key: "mode", label: tr("Mode"), default: "subtract", unit: "", scale: "none",
+        options: [{ value: "subtract", label: tr("Subtract") }, { value: "divide", label: tr("Divide") }] },
     ],
   },
   {
-    id: "bilateral", label: "Edge-preserving smooth", category: "Denoise", tier: "T2", kind: "image",
-    hint: "Bilateral filter: averages neighbours of similar value only, so noise goes and edges stay",
+    id: "bilateral", label: tr("Edge-preserving smooth"), category: tr("Denoise"), tier: "T2", kind: "image",
+    hint: tr("Bilateral filter: averages neighbours of similar value only, so noise goes and edges stay"),
     params: [
-      { key: "strength", label: "Strength", min: 0, max: 100, step: 1, default: 30, unit: "", scale: "none", neutral: 0 },
-      { key: "advanced", label: "Override", type: "bool", default: false, unit: "", scale: "none", advanced: true },
-      { key: "radius", label: "Radius", min: 1, max: 6, step: 1, default: 3, unit: "texels", scale: "none", advanced: true, when: { advanced: true } },
-      { key: "range", label: "Range sensitivity", min: 1, max: 50, step: 0.5, default: 10, unit: "% of window", scale: "window", advanced: true, when: { advanced: true } },
+      { key: "strength", label: tr("Strength"), min: 0, max: 100, step: 1, default: 30, unit: "", scale: "none", neutral: 0 },
+      { key: "advanced", label: tr("Override"), type: "bool", default: false, unit: "", scale: "none", advanced: true },
+      { key: "radius", label: tr("Radius"), min: 1, max: 6, step: 1, default: 3, unit: "texels", scale: "none", advanced: true, when: { advanced: true } },
+      { key: "range", label: tr("Range sensitivity"), min: 1, max: 50, step: 0.5, default: 10, unit: "% of window", scale: "window", advanced: true, when: { advanced: true } },
     ],
   },
   {
-    id: "guided", label: "Guided filter", category: "Denoise", tier: "T2", kind: "image", noIdentity: true,
-    hint: "Self-guided filter (He et al.): smooths flat areas, keeps edges stronger than the threshold; it changes every image a little",
+    id: "guided", label: tr("Guided filter"), category: tr("Denoise"), tier: "T2", kind: "image", noIdentity: true,
+    hint: tr("Self-guided filter (He et al.): smooths flat areas, keeps edges stronger than the threshold; it changes every image a little"),
     params: [
-      { key: "radius", label: "Radius", min: 1, max: 16, step: 1, default: 4, unit: "voxels", scale: "voxels" },
-      { key: "eps", label: "Edge threshold", min: 0.1, max: 20, step: 0.1, default: 2, unit: "% of window", scale: "window" },
+      { key: "radius", label: tr("Radius"), min: 1, max: 16, step: 1, default: 4, unit: "voxels", scale: "voxels" },
+      { key: "eps", label: tr("Edge threshold"), min: 0.1, max: 20, step: 0.1, default: 2, unit: "% of window", scale: "window" },
     ],
   },
   {
-    id: "clahe", label: "Local contrast (CLAHE)", category: "Contrast", tier: "T2", kind: "image",
-    hint: "Contrast-limited adaptive histogram equalisation over the slice's 0.5 to 99.5 percentile range (independent of the window)",
+    id: "clahe", label: tr("Local contrast (CLAHE)"), category: tr("Contrast"), tier: "T2", kind: "image",
+    hint: tr("Contrast-limited adaptive histogram equalisation over the slice's 0.5 to 99.5 percentile range (independent of the window)"),
     params: [
-      { key: "clip", label: "Strength (clip limit)", min: 1, max: 8, step: 0.1, default: 2, unit: "", scale: "none" },
-      { key: "tiles", label: "Tiles", default: "medium", unit: "", scale: "none",
-        options: [{ value: "fine", label: "Fine (16)" }, { value: "medium", label: "Medium (8)" }, { value: "coarse", label: "Coarse (4)" }] },
+      { key: "clip", label: tr("Strength (clip limit)"), min: 1, max: 8, step: 0.1, default: 2, unit: "", scale: "none" },
+      { key: "tiles", label: tr("Tiles"), default: "medium", unit: "", scale: "none",
+        options: [{ value: "fine", label: tr("Fine (16)") }, { value: "medium", label: tr("Medium (8)") }, { value: "coarse", label: tr("Coarse (4)") }] },
     ],
   },
   {
-    id: "multiscale", label: "Multi-scale detail", category: "Sharpen", tier: "T1", kind: "image",
-    hint: "Boosts or calms detail at three scales (about 1, 3 and 8 voxels); all gains 1 leave the slice as it is",
+    id: "multiscale", label: tr("Multi-scale detail"), category: tr("Sharpen"), tier: "T1", kind: "image",
+    hint: tr("Boosts or calms detail at three scales (about 1, 3 and 8 voxels); all gains 1 leave the slice as it is"),
     params: [
-      { key: "fine", label: "Fine", min: 0, max: 3, step: 0.05, default: 1, unit: "", scale: "none", neutral: 1 },
-      { key: "medium", label: "Medium", min: 0, max: 3, step: 0.05, default: 1, unit: "", scale: "none", neutral: 1 },
-      { key: "coarse", label: "Coarse", min: 0, max: 3, step: 0.05, default: 1, unit: "", scale: "none", neutral: 1 },
+      { key: "fine", label: tr("Fine"), min: 0, max: 3, step: 0.05, default: 1, unit: "", scale: "none", neutral: 1 },
+      { key: "medium", label: tr("Medium"), min: 0, max: 3, step: 0.05, default: 1, unit: "", scale: "none", neutral: 1 },
+      { key: "coarse", label: tr("Coarse"), min: 0, max: 3, step: 0.05, default: 1, unit: "", scale: "none", neutral: 1 },
     ],
   },
   {
-    id: "ring", label: "Ring suppression", category: "CT artefacts", tier: "T1", kind: "image",
-    hint: "Removes concentric ring artefacts around the rotation axis (axial XY slices only)",
+    id: "ring", label: tr("Ring suppression"), category: tr("CT artefacts"), tier: "T1", kind: "image",
+    hint: tr("Removes concentric ring artefacts around the rotation axis (axial XY slices only)"),
     params: [
-      { key: "strength", label: "Strength", min: 0, max: 1, step: 0.01, default: 1, unit: "", scale: "none", neutral: 0 },
-      { key: "smooth", label: "Smoothness", min: 5, max: 101, step: 2, odd: true, default: 31, unit: "radial samples", scale: "none" },
-      { key: "cx", label: "Centre x", min: 0, max: 1, step: 0.0001, default: 0.5, unit: "", scale: "none", hidden: true },
-      { key: "cy", label: "Centre y", min: 0, max: 1, step: 0.0001, default: 0.5, unit: "", scale: "none", hidden: true },
+      { key: "strength", label: tr("Strength"), min: 0, max: 1, step: 0.01, default: 1, unit: "", scale: "none", neutral: 0 },
+      { key: "smooth", label: tr("Smoothness"), min: 5, max: 101, step: 2, odd: true, default: 31, unit: "radial samples", scale: "none" },
+      { key: "cx", label: tr("Centre x"), min: 0, max: 1, step: 0.0001, default: 0.5, unit: "", scale: "none", hidden: true },
+      { key: "cy", label: tr("Centre y"), min: 0, max: 1, step: 0.0001, default: 0.5, unit: "", scale: "none", hidden: true },
     ],
   },
   {
-    id: "destripe", label: "Destripe", category: "CT artefacts", tier: "T1", kind: "image",
-    hint: "Removes straight stripes (rings seen from the side in XZ / YZ slices)",
+    id: "destripe", label: tr("Destripe"), category: tr("CT artefacts"), tier: "T1", kind: "image",
+    hint: tr("Removes straight stripes (rings seen from the side in XZ / YZ slices)"),
     params: [
-      { key: "direction", label: "Stripes along", default: "columns", unit: "", scale: "none",
-        options: [{ value: "columns", label: "Columns (vertical)" }, { value: "rows", label: "Rows (horizontal)" }] },
-      { key: "width", label: "Width", min: 5, max: 201, step: 2, odd: true, default: 51, unit: "texels", scale: "none" },
-      { key: "strength", label: "Strength", min: 0, max: 1, step: 0.01, default: 1, unit: "", scale: "none", neutral: 0 },
+      { key: "direction", label: tr("Stripes along"), default: "columns", unit: "", scale: "none",
+        options: [{ value: "columns", label: tr("Columns (vertical)") }, { value: "rows", label: tr("Rows (horizontal)") }] },
+      { key: "width", label: tr("Width"), min: 5, max: 201, step: 2, odd: true, default: 51, unit: "texels", scale: "none" },
+      { key: "strength", label: tr("Strength"), min: 0, max: 1, step: 0.01, default: 1, unit: "", scale: "none", neutral: 0 },
     ],
   },
   ...HEAVY_FILTERS,
 ]);
 
 /** Ring suppression works only where rings are circles: the axial (XY) plane, axis-aligned. */
-export const RING_UNAVAILABLE = "Rings are circular only in the axial (XY) plane; use Destripe in XZ or YZ";
+export const RING_UNAVAILABLE = tr("Rings are circular only in the axial (XY) plane; use Destripe in XZ or YZ");
 
 /** Median keeps every plane of the slab on the GPU at once: at most this many. */
 export const SLAB_MEDIAN_MAX = 9;
 
 /** The source stage (always first, not reorderable): a thick slab of planes around the slice. */
 export const SOURCE = Object.freeze({
-  id: "slab", label: "Slab", category: "Source", tier: "T2", kind: "source",
-  hint: "Combines several parallel slices around this one (loaded like any slice); the left pane stays a single slice",
+  id: "slab", label: tr("Slab"), category: tr("Source"), tier: "T2", kind: "source",
+  hint: tr("Combines several parallel slices around this one (loaded like any slice); the left pane stays a single slice"),
   params: [
-    { key: "thickness", label: "Thickness", min: 1, max: 31, step: 2, odd: true, default: 1, unit: "slices", scale: "none", neutral: 1 },
-    { key: "mode", label: "Mode", default: "average", unit: "", scale: "none",
-      options: [{ value: "average", label: "Average" }, { value: "max", label: "Maximum" }, { value: "min", label: "Minimum" }, { value: "median", label: "Median (up to 9)" }] },
+    { key: "thickness", label: tr("Thickness"), min: 1, max: 31, step: 2, odd: true, default: 1, unit: "slices", scale: "none", neutral: 1 },
+    { key: "mode", label: tr("Mode"), default: "average", unit: "", scale: "none",
+      options: [{ value: "average", label: tr("Average") }, { value: "max", label: tr("Maximum") }, { value: "min", label: tr("Minimum") }, { value: "median", label: tr("Median (up to 9)") }] },
   ],
   constrain(params) {
     if (params.mode === "median" && params.thickness > SLAB_MEDIAN_MAX) return { ...params, thickness: SLAB_MEDIAN_MAX };
@@ -234,36 +236,36 @@ export const SOURCE = Object.freeze({
 /** The analysis views: one at a time, the last pass, blended with the chain's output. */
 export const ANALYSES = Object.freeze([
   {
-    id: "edges", label: "Edge map", category: "Analysis", tier: "T1", kind: "analysis",
-    hint: "Gradient magnitude (Scharr) of the smoothed image",
+    id: "edges", label: tr("Edge map"), category: tr("Analysis"), tier: "T1", kind: "analysis",
+    hint: tr("Gradient magnitude (Scharr) of the smoothed image"),
     params: [
-      { key: "sigma", label: "Smoothing σ", min: 0, max: 3, step: 0.1, default: 1, unit: "voxels", scale: "voxels" },
-      { key: "gain", label: "Gain", min: 0.1, max: 10, step: 0.1, default: 1, unit: "", scale: "none" },
+      { key: "sigma", label: tr("Smoothing σ"), min: 0, max: 3, step: 0.1, default: 1, unit: "voxels", scale: "voxels" },
+      { key: "gain", label: tr("Gain"), min: 0.1, max: 10, step: 0.1, default: 1, unit: "", scale: "none" },
     ],
   },
   {
-    id: "log", label: "Outlines (LoG)", category: "Analysis", tier: "T1", kind: "analysis",
-    hint: "Laplacian of Gaussian: outlines of blobs of about this size; zero is mid-grey",
+    id: "log", label: tr("Outlines (LoG)"), category: tr("Analysis"), tier: "T1", kind: "analysis",
+    hint: tr("Laplacian of Gaussian: outlines of blobs of about this size; zero is mid-grey"),
     params: [
-      { key: "sigma", label: "Size σ", min: 0.5, max: 6, step: 0.1, default: 1.5, unit: "voxels", scale: "voxels" },
-      { key: "gain", label: "Gain", min: 0.1, max: 10, step: 0.1, default: 1, unit: "", scale: "none" },
+      { key: "sigma", label: tr("Size σ"), min: 0.5, max: 6, step: 0.1, default: 1.5, unit: "voxels", scale: "voxels" },
+      { key: "gain", label: tr("Gain"), min: 0.1, max: 10, step: 0.1, default: 1, unit: "", scale: "none" },
     ],
   },
   {
-    id: "variance", label: "Local variance", category: "Analysis", tier: "T1", kind: "analysis",
-    hint: "Standard deviation in a square window: texture and noise",
+    id: "variance", label: tr("Local variance"), category: tr("Analysis"), tier: "T1", kind: "analysis",
+    hint: tr("Standard deviation in a square window: texture and noise"),
     params: [
-      { key: "size", label: "Window", min: 3, max: 31, step: 2, odd: true, default: 7, unit: "texels", scale: "none" },
-      { key: "gain", label: "Gain", min: 0.1, max: 10, step: 0.1, default: 1, unit: "", scale: "none" },
+      { key: "size", label: tr("Window"), min: 3, max: 31, step: 2, odd: true, default: 7, unit: "texels", scale: "none" },
+      { key: "gain", label: tr("Gain"), min: 0.1, max: 10, step: 0.1, default: 1, unit: "", scale: "none" },
     ],
   },
   {
-    id: "dog", label: "Band-pass (DoG)", category: "Analysis", tier: "T1", kind: "analysis",
-    hint: "Difference of Gaussians: keeps structures between the two sizes; zero is mid-grey",
+    id: "dog", label: tr("Band-pass (DoG)"), category: tr("Analysis"), tier: "T1", kind: "analysis",
+    hint: tr("Difference of Gaussians: keeps structures between the two sizes; zero is mid-grey"),
     params: [
-      { key: "small", label: "Smallest size", min: 0.5, max: 10, step: 0.1, default: 1, unit: "voxels", scale: "voxels" },
-      { key: "large", label: "Largest size", min: 1, max: 50, step: 0.1, default: 4, unit: "voxels", scale: "voxels" },
-      { key: "gain", label: "Gain", min: 0.1, max: 10, step: 0.1, default: 1, unit: "", scale: "none" },
+      { key: "small", label: tr("Smallest size"), min: 0.5, max: 10, step: 0.1, default: 1, unit: "voxels", scale: "voxels" },
+      { key: "large", label: tr("Largest size"), min: 1, max: 50, step: 0.1, default: 4, unit: "voxels", scale: "voxels" },
+      { key: "gain", label: tr("Gain"), min: 0.1, max: 10, step: 0.1, default: 1, unit: "", scale: "none" },
     ],
     // the largest size stays larger than the smallest: the one that was not just moved gives way
     constrain(params, changed) {
@@ -277,12 +279,12 @@ export const ANALYSES = Object.freeze([
     },
   },
   {
-    id: "canny", label: "Canny edges", category: "Analysis", tier: "T2", kind: "analysis",
-    hint: "Thin edge lines: smoothing, gradient, thinning and hysteresis; thresholds in percent of the slice's strong gradients",
+    id: "canny", label: tr("Canny edges"), category: tr("Analysis"), tier: "T2", kind: "analysis",
+    hint: tr("Thin edge lines: smoothing, gradient, thinning and hysteresis; thresholds in percent of the slice's strong gradients"),
     params: [
-      { key: "sigma", label: "Smoothing σ", min: 0.5, max: 3, step: 0.1, default: 1.2, unit: "voxels", scale: "voxels" },
-      { key: "low", label: "Low threshold", min: 0, max: 100, step: 1, default: 10, unit: "% of p99", scale: "none" },
-      { key: "high", label: "High threshold", min: 0, max: 100, step: 1, default: 30, unit: "% of p99", scale: "none" },
+      { key: "sigma", label: tr("Smoothing σ"), min: 0.5, max: 3, step: 0.1, default: 1.2, unit: "voxels", scale: "voxels" },
+      { key: "low", label: tr("Low threshold"), min: 0, max: 100, step: 1, default: 10, unit: "% of p99", scale: "none" },
+      { key: "high", label: tr("High threshold"), min: 0, max: 100, step: 1, default: 30, unit: "% of p99", scale: "none" },
     ],
     // the high threshold stays at or above the low one: the one not just moved gives way
     constrain(params, changed) {
@@ -291,14 +293,14 @@ export const ANALYSES = Object.freeze([
     },
   },
   {
-    id: "ridge", label: "Ridge enhancement (Frangi)", category: "Analysis", tier: "T3", kind: "analysis", heavy: true,
-    hint: "Lines and thin tubes of the given widths stand out; blobs and flat areas do not",
-    warning: "Answers to any elongated structure of that width, noise streaks included.",
+    id: "ridge", label: tr("Ridge enhancement (Frangi)"), category: tr("Analysis"), tier: "T3", kind: "analysis", heavy: true,
+    hint: tr("Lines and thin tubes of the given widths stand out; blobs and flat areas do not"),
+    warning: tr("Answers to any elongated structure of that width, noise streaks included."),
     params: [
-      { key: "smallest", label: "Smallest σ", min: 1, max: 6, step: 0.1, default: 1, unit: "voxels", scale: "voxels" },
-      { key: "largest", label: "Largest σ", min: 1, max: 12, step: 0.1, default: 4, unit: "voxels", scale: "voxels" },
-      { key: "structures", label: "Structures", default: "bright", unit: "", scale: "none",
-        options: [{ value: "bright", label: "Bright" }, { value: "dark", label: "Dark" }] },
+      { key: "smallest", label: tr("Smallest σ"), min: 1, max: 6, step: 0.1, default: 1, unit: "voxels", scale: "voxels" },
+      { key: "largest", label: tr("Largest σ"), min: 1, max: 12, step: 0.1, default: 4, unit: "voxels", scale: "voxels" },
+      { key: "structures", label: tr("Structures"), default: "bright", unit: "", scale: "none",
+        options: [{ value: "bright", label: tr("Bright") }, { value: "dark", label: tr("Dark##structures in a slice") }] },
     ],
     constrain(params, changed) {
       if (params.largest >= params.smallest) return params;
@@ -306,16 +308,16 @@ export const ANALYSES = Object.freeze([
     },
   },
   {
-    id: "orientation", label: "Orientation colouring", category: "Analysis", tier: "T2", kind: "analysis",
-    hint: "Colour = local direction of the structures (0 to 180 degrees), saturation = how clearly they have one, brightness = the slice",
+    id: "orientation", label: tr("Orientation colouring"), category: tr("Analysis"), tier: "T2", kind: "analysis",
+    hint: tr("Colour = local direction of the structures (0 to 180 degrees), saturation = how clearly they have one, brightness = the slice"),
     params: [
-      { key: "sigma", label: "Smoothing σ", min: 2, max: 10, step: 0.1, default: 4, unit: "voxels", scale: "voxels" },
+      { key: "sigma", label: tr("Smoothing σ"), min: 2, max: 10, step: 0.1, default: 4, unit: "voxels", scale: "voxels" },
     ],
   },
 ]);
 
 /** The analysis card's blend between the chain's output (0) and the analysis image (100). */
-export const ANALYSIS_BLEND = Object.freeze({ key: "blend", label: "Blend", min: 0, max: 100, step: 1, default: 100, unit: "%", scale: "none" });
+export const ANALYSIS_BLEND = Object.freeze({ key: "blend", label: tr("Blend"), min: 0, max: 100, step: 1, default: 100, unit: "%", scale: "none" });
 
 /**
  * Display effects: applied while the picture is drawn, after window and gamma (stage 2). A fixed block with an
@@ -324,48 +326,48 @@ export const ANALYSIS_BLEND = Object.freeze({ key: "blend", label: "Blend", min:
  */
 export const DISPLAY_EFFECTS = Object.freeze([
   {
-    id: "interpolation", label: "Zoom interpolation", kind: "display", tier: "T0", panes: "both",
-    hint: "How a magnified slice is drawn between voxel centres",
+    id: "interpolation", label: tr("Zoom interpolation"), kind: "display", tier: "T0", panes: "both",
+    hint: tr("How a magnified slice is drawn between voxel centres"),
     params: [
-      { key: "mode", label: "Mode", default: "smooth", unit: "", scale: "none",
-        options: [{ value: "pixel", label: "Pixel (nearest)" }, { value: "smooth", label: "Smooth (bilinear)" }, { value: "sharp", label: "Sharp (bicubic)" }] },
+      { key: "mode", label: tr("Mode"), default: "smooth", unit: "", scale: "none",
+        options: [{ value: "pixel", label: tr("Pixel (nearest)") }, { value: "smooth", label: tr("Smooth (bilinear)") }, { value: "sharp", label: tr("Sharp (bicubic)") }] },
     ],
   },
   {
-    id: "clipping", label: "Clipping indicator", kind: "display", tier: "T0", panes: "both",
-    hint: "Tints values below the window blue and above it red",
+    id: "clipping", label: tr("Clipping indicator"), kind: "display", tier: "T0", panes: "both",
+    hint: tr("Tints values below the window blue and above it red"),
     params: [],
   },
   {
-    id: "contours", label: "Iso-contour lines", kind: "display", tier: "T0", panes: "filtered",
-    hint: "Lines where the windowed value crosses equal steps",
+    id: "contours", label: tr("Iso-contour lines"), kind: "display", tier: "T0", panes: "filtered",
+    hint: tr("Lines where the windowed value crosses equal steps"),
     params: [
-      { key: "levels", label: "Levels", min: 2, max: 32, step: 1, default: 8, unit: "", scale: "none" },
+      { key: "levels", label: tr("Levels"), min: 2, max: 32, step: 1, default: 8, unit: "", scale: "none" },
     ],
   },
   {
-    id: "tone", label: "Tone curve", kind: "display", tier: "T0", panes: "filtered",
-    hint: "Reshapes the windowed values before gamma: S-curve, logarithm or square root",
+    id: "tone", label: tr("Tone curve"), kind: "display", tier: "T0", panes: "filtered",
+    hint: tr("Reshapes the windowed values before gamma: S-curve, logarithm or square root"),
     params: [
-      { key: "mode", label: "Curve", default: "sigmoid", unit: "", scale: "none",
-        options: [{ value: "sigmoid", label: "Sigmoid" }, { value: "log", label: "Log" }, { value: "sqrt", label: "Square root" }] },
-      { key: "contrast", label: "Contrast", min: -1, max: 1, step: 0.01, default: 0, unit: "", scale: "none", neutral: 0, when: { mode: "sigmoid" } },
-      { key: "midpoint", label: "Midpoint", min: 0, max: 1, step: 0.01, default: 0.5, unit: "", scale: "none", when: { mode: "sigmoid" } },
+      { key: "mode", label: tr("Curve"), default: "sigmoid", unit: "", scale: "none",
+        options: [{ value: "sigmoid", label: tr("Sigmoid") }, { value: "log", label: tr("Log") }, { value: "sqrt", label: tr("Square root") }] },
+      { key: "contrast", label: tr("Contrast"), min: -1, max: 1, step: 0.01, default: 0, unit: "", scale: "none", neutral: 0, when: { mode: "sigmoid" } },
+      { key: "midpoint", label: tr("Midpoint"), min: 0, max: 1, step: 0.01, default: 0.5, unit: "", scale: "none", when: { mode: "sigmoid" } },
     ],
   },
   {
-    id: "equalise", label: "Equalise histogram", kind: "display", tier: "T0", panes: "filtered",
-    hint: "Spreads the values inside the window evenly (from the slice's histogram), blended by the strength",
+    id: "equalise", label: tr("Equalise histogram"), kind: "display", tier: "T0", panes: "filtered",
+    hint: tr("Spreads the values inside the window evenly (from the slice's histogram), blended by the strength"),
     params: [
-      { key: "strength", label: "Strength", min: 0, max: 1, step: 0.01, default: 0, unit: "", scale: "none", neutral: 0 },
+      { key: "strength", label: tr("Strength"), min: 0, max: 1, step: 0.01, default: 0, unit: "", scale: "none", neutral: 0 },
     ],
   },
   {
-    id: "relief", label: "Relief shading", kind: "display", tier: "T0", panes: "filtered",
-    hint: "Lights the slice from one side, like a relief map",
+    id: "relief", label: tr("Relief shading"), kind: "display", tier: "T0", panes: "filtered",
+    hint: tr("Lights the slice from one side, like a relief map"),
     params: [
-      { key: "angle", label: "Light from", min: 0, max: 360, step: 1, default: 315, unit: "°", scale: "none" },
-      { key: "strength", label: "Strength", min: 0, max: 5, step: 0.05, default: 1, unit: "", scale: "none", neutral: 0 },
+      { key: "angle", label: tr("Light from"), min: 0, max: 360, step: 1, default: 315, unit: "°", scale: "none" },
+      { key: "strength", label: tr("Strength"), min: 0, max: 5, step: 0.05, default: 1, unit: "", scale: "none", neutral: 0 },
     ],
   },
 ]);

@@ -258,6 +258,15 @@ label { display: block; font-size: 0.85em; color: var(--text-dim); margin-bottom
 .theme-switch svg { width: 14px; height: 14px; }
 @media (prefers-reduced-motion: reduce) { .theme-switch::before { transition: none; } }
 
+/* --- language switch: a globe and the list of languages (js/i18n.js) --- */
+.lang-switch { display: flex; align-items: center; gap: 0.5em; margin-bottom: 0.8em; color: var(--text-dim); }
+.lang-switch svg { width: 16px; height: 16px; flex: none; }
+.lang-switch select { flex: 1; min-width: 0; padding: 0.25em 0.4em; font-size: 0.85em; }
+.login-col > .lang-switch-slot { display: flex; justify-content: center; margin-top: 1em; }
+/* English texts of the page itself, until the translation is there (js/theme-init.js); shown anyway after 3 s */
+.i18n-pending [data-i18n] { visibility: hidden; animation: i18n-show 0s 3s forwards; }
+@keyframes i18n-show { to { visibility: visible; } }
+
 main { flex: 1; min-width: 0; padding: 2.2em 2.6em; }
 
 h1 { font-size: 1.5em; margin: 0 0 0.2em; }
@@ -510,6 +519,7 @@ th { color: var(--text-dim); font-weight: 500; font-size: 0.82em; }
   .rail nav a { padding: 0.75em 0.6em; }
   .rail .spacer { display: none; }
   .theme-switch { margin: 0; align-self: flex-start; }
+  .lang-switch { margin: 0; align-self: flex-start; }
   .rail .signed-in-as { margin: 0; }
   .rail #logout-btn { align-self: flex-start; }
 
@@ -881,6 +891,11 @@ th { color: var(--text-dim); font-weight: 500; font-size: 0.82em; }
   .rail.collapsed .theme-switch button:hover { color: var(--text); border: none; }
   .rail.collapsed .theme-switch button[aria-checked="true"] { color: var(--accent); }
   .rail.collapsed .theme-switch svg { width: 14px; height: 14px; }
+
+  /* Only the globe: the list lies over it, unseen */
+  .rail.collapsed .lang-switch { position: relative; justify-content: center; width: 30px; height: 30px; }
+  .rail.collapsed .lang-switch:hover, .rail.collapsed .lang-switch:focus-within { color: var(--accent); }
+  .rail.collapsed .lang-switch select { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; opacity: 0; cursor: pointer; }
 
   /* Icon-only Sign Out button */
   .rail.collapsed #logout-btn {
@@ -1591,7 +1606,7 @@ a.child-row:hover { background: var(--row-hover); }
 .mr-group[data-group="measure"] { grid-area: measure; } .mr-group[data-group="note"] { grid-area: note; }
 .mr-group[data-group="slice"] { grid-area: slice; } .mr-group[data-group="shape"] { grid-area: shape; }
 .mr-group-label { font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); padding-left: 3px; }
-.mr-seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); align-self: flex-start; }
+.mr-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); align-self: flex-start; }
 .mr-seg button {
   height: 24px; padding: 0 10px; font: inherit; font-size: 12px; line-height: 1; white-space: nowrap;
   color: var(--text-dim); background: transparent; border: 1px solid transparent; border-radius: 5px; cursor: pointer;

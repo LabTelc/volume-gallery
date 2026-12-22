@@ -1,4 +1,5 @@
 // The page script of set-password.html (it was an inline <script type="module"> there). Bundled by webpack.config.js.
+import { tr } from "../js/i18n.js";
 import { api, postLoginUrl, getBranding, getCachedBranding, brandLogoHtml, contactItems, linkItems, escapeHtml } from "../js/api.js";
 
 // The link an administrator gave you: /set-password.html#token=... (the token stays in the fragment, which the
@@ -19,7 +20,7 @@ function paintBranding(b) {
   const sig = JSON.stringify([b.app_name, b.tagline, html]);
   if (sig !== paintedSig) {
     paintedSig = sig;
-    document.title = `Set password \u2014 ${b.app_name}`;
+    document.title = tr("Set password — {app_name}", { app_name: b.app_name });
     document.getElementById("app-name").textContent = b.app_name;
     document.getElementById("tagline").textContent = b.tagline;
     document.getElementById("brand-logos").innerHTML = html.logos;
@@ -37,12 +38,12 @@ const subtitle = document.getElementById("subtitle");
 const fail = (message) => { errorBox.textContent = message; errorBox.style.display = "block"; };
 
 (async () => {
-  if (!token) { subtitle.textContent = ""; fail("This page needs the link an administrator gave you."); return; }
+  if (!token) { subtitle.textContent = ""; fail(tr("This page needs the link an administrator gave you.")); return; }
   try {
     const info = await api.checkPasswordLink(token);
     subtitle.textContent = info.purpose === "setup"
-      ? `Welcome, ${info.username}. Choose a password to finish creating your account.`
-      : `Hello, ${info.username}. Choose a new password.`;
+      ? tr("Welcome, {username}. Choose a password to finish creating your account.", { username: info.username })
+      : tr("Hello, {username}. Choose a new password.", { username: info.username });
     document.getElementById("username").value = info.username;
     form.hidden = false;
     document.getElementById("new-password").focus();
@@ -56,7 +57,7 @@ form.addEventListener("submit", async (e) => {
   e.preventDefault();
   errorBox.style.display = "none";
   const password = document.getElementById("new-password").value;
-  if (password !== document.getElementById("confirm-password").value) { fail("The passwords do not match."); return; }
+  if (password !== document.getElementById("confirm-password").value) { fail(tr("The passwords do not match.")); return; }
   document.getElementById("save").disabled = true;
   try {
     await api.setPasswordWithLink(token, password); // the server signs the user in: session cookie

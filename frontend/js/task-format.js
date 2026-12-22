@@ -1,11 +1,13 @@
 // How processing tasks and TIFF-stack levels are described to people (the TIFF dialog and the Processing page).
 // Pure functions, no DOM: tests/task-format.test.mjs.
 
+import { lowerLabel, tr } from "./i18n.js";
+
 const UNITS = { um: "\u00b5m", "\u03bcm": "\u00b5m", nm: "nm", mm: "mm", cm: "cm", m: "m" };
 
 /** "Full resolution", "1/2 resolution", "1/4 resolution" ... for a pyramid level (each level halves every side). */
 export function levelLabel(level) {
-  return level <= 0 ? "Full resolution" : `1/${2 ** level} resolution`;
+  return level <= 0 ? tr("Full resolution") : tr("1/{x} resolution", { x: 2 ** level });
 }
 
 /** "10 \u00d7 10 \u00d7 20 \u00b5m" from [x, y, z] and the volume's unit ("" when there is no unit). */
@@ -21,7 +23,7 @@ export function formatVoxelSize(size, unit) {
 export function describeVoxelSize(size, unit) {
   const text = formatVoxelSize(size, unit);
   if (!text) return "";
-  return `${size[0] === size[1] && size[1] === size[2] ? "isotropic voxel size" : "voxel size"} ${text}`;
+  return `${size[0] === size[1] && size[1] === size[2] ? tr("isotropic voxel size") : tr("voxel size")} ${text}`;
 }
 
 /** The level a person most likely wants: the finest whose stack is at most `limit` bytes and may be requested;
@@ -39,12 +41,12 @@ export function timeLeft(iso, now = Date.now()) {
   const ms = Date.parse(iso) - now;
   if (!(ms > 0)) return "expired";
   const minutes = Math.floor(ms / 60000);
-  if (minutes < 1) return "less than a minute left";
+  if (minutes < 1) return tr("less than a minute left");
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor((minutes % 1440) / 60);
-  if (days >= 1) return `${days} d ${hours} h left`;
-  if (hours >= 1) return `${hours} h ${minutes % 60} min left`;
-  return `${minutes} min left`;
+  if (days >= 1) return tr("{days} d {hours} h left", { days, hours });
+  if (hours >= 1) return tr("{hours} h {x} min left", { hours, x: minutes % 60 });
+  return tr("{minutes} min left", { minutes });
 }
 
 /** 0..100 for a task that reports progress (done / total slices), or null when it does not (yet). */
@@ -53,23 +55,23 @@ export function taskPercent(task) {
   return Math.max(0, Math.min(100, Math.floor((100 * task.progress_done) / task.progress_total)));
 }
 
-const KINDS = { tiff_export: "TIFF stack", filter_volume: "Filtered dataset", register_volumes: "Registration", volume_mesh: "Mesh from volume", region_stats: "Region statistics", region_grow: "Region growing", region_import: "Region import" };
+const KINDS = { tiff_export: tr("TIFF stack"), filter_volume: tr("Filtered dataset"), register_volumes: tr("Registration"), volume_mesh: tr("Mesh from volume"), region_stats: tr("Region statistics"), region_grow: tr("Region growing"), region_import: tr("Region import") };
 
 /** What a task is, for a list: "TIFF stack \u00b7 full resolution". */
 export function taskTitle(task) {
   const kind = KINDS[task.kind] || task.kind;
-  if (task.kind === "tiff_export") return `${kind} \u00b7 ${levelLabel(Number(task.params && task.params.level) || 0).toLowerCase()}`;
+  if (task.kind === "tiff_export") return `${kind} \u00b7 ${lowerLabel(levelLabel(Number(task.params && task.params.level) || 0))}`;
   if (task.kind === "filter_volume") {
     const filters = (task.params && task.params.filters) || [];
-    return `${kind} \u00b7 ${filters.join(", ") || "copy"} \u00b7 ${levelLabel(Number(task.params && task.params.level) || 0).toLowerCase()}`;
+    return `${kind} \u00b7 ${filters.join(", ") || tr("copy")} \u00b7 ${lowerLabel(levelLabel(Number(task.params && task.params.level) || 0))}`;
   }
   if (task.kind === "volume_mesh") {
-    return `${kind} \u00b7 ${(task.params && task.params.mesh_title) || "mesh"} \u00b7 ${levelLabel(Number(task.params && task.params.level) || 0).toLowerCase()}`;
+    return `${kind} \u00b7 ${(task.params && task.params.mesh_title) || tr("mesh")} \u00b7 ${lowerLabel(levelLabel(Number(task.params && task.params.level) || 0))}`;
   }
-  if (task.kind === "register_volumes") return `${kind} \u00b7 ${(task.params && task.params.comparison_title) || "comparison"}`;
-  if (task.kind === "region_import") return `${kind} \u00b7 ${(task.params && task.params.filename) || "labels"}`;
+  if (task.kind === "register_volumes") return `${kind} \u00b7 ${(task.params && task.params.comparison_title) || tr("comparison")}`;
+  if (task.kind === "region_import") return `${kind} \u00b7 ${(task.params && task.params.filename) || tr("labels")}`;
   if (task.kind === "region_stats" || task.kind === "region_grow") {
-    return `${kind} \u00b7 ${(task.params && task.params.region_name) || "region"} \u00b7 ${levelLabel(Number(task.params && task.params.level) || 0).toLowerCase()}`;
+    return `${kind} \u00b7 ${(task.params && task.params.region_name) || tr("region")} \u00b7 ${lowerLabel(levelLabel(Number(task.params && task.params.level) || 0))}`;
   }
   return kind;
 }
@@ -93,11 +95,11 @@ const fmtUm = (um) => (Math.abs(um) >= 1e4 ? `${+(um / 1000).toPrecision(3)} mm`
  */
 export function registrationSummary(result) {
   if (!result) return "";
-  const name = result.metric === "mi" ? "mutual information" : "correlation";
+  const name = result.metric === "mi" ? tr("mutual information") : tr("correlation");
   const sim = (v) => (Number.isFinite(v) ? v.toFixed(3) : "\u2013");
-  if (!result.improved) return `The alignment could not be improved (similarity ${sim(result.before)}, ${name}): it may be too far off for the search, or already as good as the data allows.`;
+  if (!result.improved) return tr("The alignment could not be improved (similarity {sim}, {name}): it may be too far off for the search, or already as good as the data allows.", { sim: sim(result.before), name });
   const scale = result.scale_change != null && Math.abs(result.scale_change - 1) > 1e-4 ? `, scaled \u00d7${+result.scale_change.toFixed(4)}` : "";
-  return `Similarity ${sim(result.before)} \u2192 ${sim(result.after)} (${name}): B turned ${+(result.turn_deg ?? 0).toFixed(2)}\u00b0 and moved ${fmtUm(result.shift_um ?? 0)}${scale}.`;
+  return tr("Similarity {sim} → {sim2} ({name}): B turned {x}° and moved {fmtUm}{scale}.", { sim: sim(result.before), sim2: sim(result.after), name, x: +(result.turn_deg ?? 0).toFixed(2), fmtUm: fmtUm(result.shift_um ?? 0), scale });
 }
 
 /** Tasks whose result is a new dataset, not a file to download. */

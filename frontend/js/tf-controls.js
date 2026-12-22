@@ -3,22 +3,23 @@
 // (DVR) or the iso value (ISO). Used by the volume viewer's control panel (pages/volume.js) and, once per volume, by
 // the dual dataset view (pages/compare.js). It reads and writes the kiln-render viewer it is given; everything it
 // shows comes from that viewer, so mounting it again (after a reload) shows the state as it is.
+import { tr } from "./i18n.js";
 import { syncHistogram, transferAxis } from "./histogram.js";
 import { insertStop, sampleStops, rgbToHex } from "./slice/transfer-function.js";
 import { History, bindUndoKeys } from "./tf-history.js";
 
 export const TF_PRESETS = [
-  ["coolwarm", "Cool-Warm"], ["grayscale", "Grayscale"],
-  ["grayscale-inverted", "Grayscale (inverted)"], ["hot", "Hot"],
-  ["cool", "Cool"], ["viridis", "Viridis"], ["plasma", "Plasma"],
-  ["seismic", "Seismic"],
+  ["coolwarm", "Cool-Warm"], ["grayscale", tr("Grayscale")],
+  ["grayscale-inverted", tr("Grayscale (inverted)")], ["hot", tr("Hot")],
+  ["cool", tr("Cool")], ["viridis", tr("Viridis")], ["plasma", tr("Plasma")],
+  ["seismic", tr("Seismic")],
 ];
 export const RENDER_MODES = ["dvr", "mip", "iso"];
 const MODE_LABELS = { dvr: "DVR", mip: "MIP", iso: "ISO" };
 const MODE_TITLES = {
-  dvr: "Direct volume rendering: semi-transparent view through the volume, coloured by the transfer function",
-  mip: "Maximum intensity projection: shows the brightest value along each ray",
-  iso: "Isosurface: a solid surface where the data crosses the iso value",
+  dvr: tr("Direct volume rendering: semi-transparent view through the volume, coloured by the transfer function"),
+  mip: tr("Maximum intensity projection: shows the brightest value along each ray"),
+  iso: tr("Isosurface: a solid surface where the data crosses the iso value"),
 };
 
 // --- generic slider row (single handle): wires an <input type=range> plus its fill bar and numeric readout. Wiring
@@ -55,7 +56,7 @@ export function mountTfControls(host, viewer, { getHistogram = () => null, setMo
   const tf = viewer.transferFunction;
   // "Custom" colour stops need kiln-render patch 0006; without it the preset list stays as it was.
   const canCustomColours = typeof tf.setColorStops === "function";
-  const tfPresetChoices = canCustomColours ? [...TF_PRESETS, ["custom", "Custom"]] : TF_PRESETS;
+  const tfPresetChoices = canCustomColours ? [...TF_PRESETS, ["custom", tr("Custom")]] : TF_PRESETS;
   const state = { mode: RENDER_MODES.includes(viewer.mode) ? viewer.mode : "dvr", tfPreset: tf.preset };
   const dirty = () => {
     renderer.markDirty();
@@ -404,7 +405,7 @@ export function mountTfControls(host, viewer, { getHistogram = () => null, setMo
       bar = null;
       if (!tf.getColorStops()) {
         host.innerHTML = canCustomColours
-          ? `<button type="button" class="ctl-mini-btn" data-role="cs-edit">Edit colours&hellip;</button>`
+          ? `<button type="button" class="ctl-mini-btn" data-role="cs-edit">${tr("Edit colours&hellip;")}</button>`
           : "";
         host.hidden = !canCustomColours;
         host.querySelector('[data-role="cs-edit"]')?.addEventListener("click", () => {
@@ -415,13 +416,13 @@ export function mountTfControls(host, viewer, { getHistogram = () => null, setMo
       }
       host.hidden = false;
       host.innerHTML = `
-        <div class="ctl-cs-bar" data-role="cs-bar" tabindex="0" title="Click to add a colour stop; drag a stop to move it; double-click or press Delete to remove it"></div>
+        <div class="ctl-cs-bar" data-role="cs-bar" tabindex="0" title="${tr("Click to add a colour stop; drag a stop to move it; double-click or press Delete to remove it")}"></div>
         <div class="ctl-cs-row">
-          <input type="color" data-role="cs-color" aria-label="Colour of the selected stop" title="Colour of the selected stop">
-          <label class="ctl-cs-pos">Pos <input type="number" data-role="cs-pos" min="0" max="1" step="0.01" aria-label="Position of the selected stop"></label>
+          <input type="color" data-role="cs-color" aria-label="${tr("Colour of the selected stop")}" title="${tr("Colour of the selected stop")}">
+          <label class="ctl-cs-pos">${tr("Pos")} <input type="number" data-role="cs-pos" min="0" max="1" step="0.01" aria-label="${tr("Position of the selected stop")}"></label>
           <span class="ctl-cs-spacer"></span>
-          <button type="button" class="ctl-mini-btn" data-role="cs-remove" title="Remove the selected stop">Remove</button>
-          <button type="button" class="ctl-mini-btn" data-role="cs-reverse" title="Flip the colour map">Reverse</button>
+          <button type="button" class="ctl-mini-btn" data-role="cs-remove" title="${tr("Remove the selected stop")}">${tr("Remove")}</button>
+          <button type="button" class="ctl-mini-btn" data-role="cs-reverse" title="${tr("Flip the colour map")}">${tr("Reverse")}</button>
         </div>`;
       bar = host.querySelector('[data-role="cs-bar"]');
       wire();
@@ -563,7 +564,7 @@ export function mountTfControls(host, viewer, { getHistogram = () => null, setMo
     const isoFrac = (v) => Math.min(1, Math.max(0, (v - isoLo) / isoSpan));
     swap.innerHTML = `
       <label class="ctl-select-row">
-        <span class="ctl-row-label ctl-select-label">Preset</span>
+        <span class="ctl-row-label ctl-select-label">${tr("Preset")}</span>
         <select class="ctl-select-input" data-role="tf-preset">
           ${tfPresetChoices.map(([v, label]) => `<option value="${v}"${state.tfPreset === v ? " selected" : ""}>${label}</option>`).join("")}
         </select>
@@ -575,13 +576,13 @@ export function mountTfControls(host, viewer, { getHistogram = () => null, setMo
         </div>
         <div class="ctl-tf-colors" data-role="tf-colors"></div>
       </div>
-      <div class="ctl-tf-help">Drag points or lines &#x00b7; double-click to add or remove</div>
+      <div class="ctl-tf-help">${tr("Drag points or lines &#x00b7; double-click to add or remove")}</div>
       <div class="ctl-select-row" style="justify-content:flex-end;gap:6px">
-        <button type="button" class="ctl-mini-btn" data-role="tf-undo" title="Undo the last change to the transfer function (Ctrl+Z)">Undo</button>
-        <button type="button" class="ctl-mini-btn" data-role="tf-redo" title="Redo (Ctrl+Shift+Z)">Redo</button></div>
+        <button type="button" class="ctl-mini-btn" data-role="tf-undo" title="${tr("Undo the last change to the transfer function (Ctrl+Z)")}">${tr("Undo")}</button>
+        <button type="button" class="ctl-mini-btn" data-role="tf-redo" title="${tr("Redo (Ctrl+Shift+Z)")}">${tr("Redo")}</button></div>
       ${showDensity ? `
       <div class="ctl-slider-row">
-        <span class="ctl-row-label ctl-slider-label">Density</span>
+        <span class="ctl-row-label ctl-slider-label">${tr("Density")}</span>
         <div class="ctl-slider-track">
           <div class="ctl-slider-fill" data-role="fill-density"></div>
           <input type="range" class="ctl-slider-input" data-role="slider-density" min="0.1" max="10" step="0.1" value="${renderer.densityScale}">
@@ -590,12 +591,12 @@ export function mountTfControls(host, viewer, { getHistogram = () => null, setMo
       </div>` : ""}
       ${showIso ? `
       <div class="ctl-slider-row">
-        <span class="ctl-row-label ctl-slider-label">Iso value</span>
+        <span class="ctl-row-label ctl-slider-label">${tr("Iso value")}</span>
         <div class="ctl-slider-track">
           <div class="ctl-slider-fill" data-role="fill-iso"></div>
           <input type="range" class="ctl-slider-input" data-role="slider-iso" min="${isoLo}" max="${isoHi}" step="${isoStep}" value="${isoShown(viewer.isoValue)}">
         </div>
-        <input type="number" class="ctl-num" data-role="num-iso" min="${isoLo}" max="${isoHi}" step="${isoStep}" value="${isoShown(viewer.isoValue)}" aria-label="Iso value (an intensity of the data; type an exact value)" title="Intensity of the surface, in the units of the data: type an exact value">
+        <input type="number" class="ctl-num" data-role="num-iso" min="${isoLo}" max="${isoHi}" step="${isoStep}" value="${isoShown(viewer.isoValue)}" aria-label="${tr("Iso value (an intensity of the data; type an exact value)")}" title="${tr("Intensity of the surface, in the units of the data: type an exact value")}">
       </div>` : ""}
     `;
 

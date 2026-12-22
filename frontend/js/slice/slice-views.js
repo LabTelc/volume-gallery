@@ -11,6 +11,7 @@
 // (a PaneGeometry), fetches the blocks that plan reads from (the ones most pixels need first) and shows the image
 // as it fills in.
 
+import { lowerLabel, tm, tn, tr } from "../i18n.js";
 import { createPlaneClient } from "./worker-plane-client.js";
 import { SliceRenderer, requestSliceDevice } from "./slice-renderer.js";
 import { SliceState } from "./cursor.js";
@@ -126,19 +127,19 @@ export class Pane {
       <canvas class="slice-canvas"></canvas>
       <svg class="slice-svg" xmlns="${NS}"></svg>
       <div class="slice-head">
-        <span class="slice-title" style="color:${AXIS_COLORS[info.normal]}" title="${info.label} plane (scroll to move it along ${info.normal.toUpperCase()}; drag a crosshair line to turn the planes)">${info.label}</span>
+        <span class="slice-title" style="color:${AXIS_COLORS[info.normal]}" title="${tr("{label} plane (scroll to move it along {toUpperCase}; drag a crosshair line to turn the planes)", { label: info.label, toUpperCase: info.normal.toUpperCase() })}">${info.label}</span>
         <span class="slice-sub"></span>
         <span class="slice-btns">
-          <button type="button" data-act="measure" title="Measure (M): the ruler, and the Measure &amp; regions panel (distances, angles, paths, regions and notes)" aria-pressed="false">\ud83d\udccf</button>
-          <button type="button" data-act="reset" title="Reset zoom and pan (R)">\u21ba</button>
-          <button type="button" data-act="max" title="Maximize / restore (double-click)">\u2922</button>
+          <button type="button" data-act="measure" title="${tr("Measure (M): the ruler, and the Measure &amp; regions panel (distances, angles, paths, regions and notes)")}" aria-pressed="false">📏</button>
+          <button type="button" data-act="reset" title="${tr("Reset zoom and pan (R)")}">↺</button>
+          <button type="button" data-act="max" title="${tr("Maximize / restore (double-click)")}">⤢</button>
         </span>
       </div>
-      <div class="slice-tools" role="group" aria-label="What one finger does">
-        <button type="button" data-tool="cursor" title="One finger: drag the crosshair (start on it)">\u2316</button>
-        <button type="button" data-tool="pan" title="One finger: pan">\u2725</button>
-        <button type="button" data-tool="scroll" title="One finger: scroll through the slices">\u2195</button>
-        <button type="button" data-tool="measure" title="One finger: measure (tap two points, drag a point to move it)">\ud83d\udccf</button>
+      <div class="slice-tools" role="group" aria-label="${tr("What one finger does")}">
+        <button type="button" data-tool="cursor" title="${tr("One finger: drag the crosshair (start on it)")}">⌖</button>
+        <button type="button" data-tool="pan" title="${tr("One finger: pan")}">✥</button>
+        <button type="button" data-tool="scroll" title="${tr("One finger: scroll through the slices")}">↕</button>
+        <button type="button" data-tool="measure" title="${tr("One finger: measure (tap two points, drag a point to move it)")}">📏</button>
       </div>
       <div class="slice-hud"></div>
       <div class="slice-busy" hidden></div>`;
@@ -282,7 +283,7 @@ export class Pane {
         this.load = null;
         clearTimeout(load.timer);
         this.setBusy(false);
-        this.error = err.message || String(err);
+        this.error = tm(err.message || String(err));
         this.updateHud();
         this.views.requestRender();
       });
@@ -316,7 +317,7 @@ export class Pane {
     } catch (err) {
       this.load = null;
       this.cancelPending();
-      this.error = err.message;
+      this.error = tm(err.message);
       this.updateHud();
       return;
     }
@@ -514,7 +515,7 @@ export class Pane {
       where = `${n} ${idx + 1} / ${st.dims[n]}${phys}`;
     } else {
       const e = st.euler();
-      where = `tilted ${e.rx}\u00b0 ${e.ry}\u00b0 ${e.rz}\u00b0`;
+      where = tr("tilted {rx}° {ry}° {rz}°", { rx: e.rx, ry: e.ry, rz: e.rz });
     }
     const stale = this.load ? " \u00b7 \u2026" : "";
     const text = `${where}${zoom !== 1 ? ` \u00b7 ${Math.round(zoom * 100)}%` : ""}${stale}`;
@@ -523,7 +524,7 @@ export class Pane {
 
   updateHud(text = "") {
     const slab = this.state.slab;
-    const thick = slabOn(slab) ? `${SLAB_LABELS[slab.mode]} of ${slab.count} slices` : ""; // (the picture is not one plane)
+    const thick = slabOn(slab) ? `${tm(SLAB_LABELS[slab.mode])} \u00b7 ${tn(slab.count, "{n} slice", "{n} slices")}` : ""; // (the picture is not one plane)
     this.hudEl.textContent = this.error ?? this.flash?.text ?? [text, thick].filter(Boolean).join("  \u00b7  ");
     this.hudEl.classList.toggle("error", !!this.error);
     this.hudEl.classList.toggle("flash", !this.error && !!this.flash);
@@ -690,7 +691,7 @@ export class Pane {
     }
     if (!edit.tool) return false;
     if (!this.alongOwnAxis) {
-      this.flashHud("Regions are drawn on the slices of the stack: reset the orientation first", 3000);
+      this.flashHud(tr("Regions are drawn on the slices of the stack: reset the orientation first"), 3000);
       return true;
     }
     if (edit.tool === "polygon") { this.polygonClick(x, y, tolerance); this.rdrag = { what: "none" }; return true; }
@@ -706,7 +707,7 @@ export class Pane {
     const p = this.measurePoint(x, y), n = PLANE_KEYS[this.axis].n;
     const d = this.polyDraft;
     if (d && (d.axis !== this.axis || Math.floor(p[n]) !== Math.floor(d.pts[0][n]))) {
-      this.flashHud("A polygon lies on one slice: finish it there (Enter) or press Esc", 3000);
+      this.flashHud(tr("A polygon lies on one slice: finish it there (Enter) or press Esc"), 3000);
       return;
     }
     if (d && d.pts.length >= 3) {
@@ -715,8 +716,8 @@ export class Pane {
     }
     if (!d) this.polyDraft = { axis: this.axis, pts: [p] };
     else if (d.pts.length < MAX_POLYGON_POINTS) d.pts.push(p);
-    else this.flashHud(`At most ${MAX_POLYGON_POINTS} corners: click the first one or press Enter`, 2500);
-    if (this.polyDraft.pts.length === 1) this.flashHud("Click the corners; click the first one again (or Enter) to close the polygon", 3500);
+    else this.flashHud(tr("At most {MAX_POLYGON_POINTS} corners: click the first one or press Enter", { MAX_POLYGON_POINTS }), 2500);
+    if (this.polyDraft.pts.length === 1) this.flashHud(tr("Click the corners; click the first one again (or Enter) to close the polygon"), 3500);
     this.views.requestRender();
   }
 
@@ -724,7 +725,7 @@ export class Pane {
     const d = this.polyDraft, edit = this.state.regionEdit;
     this.polyDraft = null;
     if (d && d.pts.length >= 3 && edit) edit.onCreate(...Object.values(polygonFrom(d.axis, d.pts)));
-    else if (d) this.flashHud("A polygon needs three corners at least", 2500);
+    else if (d) this.flashHud(tr("A polygon needs three corners at least"), 2500);
     this.views.requestRender();
   }
 
@@ -771,7 +772,7 @@ export class Pane {
       if (!cancelled) edit.onSeed?.(this.axis, d.start);
     } else if (d.what === "draw") {
       if (!cancelled && draft) edit.onCreate(draft.kind, draft.spec);
-      else if (!cancelled && !d.moved) this.flashHud("Drag to draw the region (Esc: stop drawing)", 2500);
+      else if (!cancelled && !d.moved) this.flashHud(tr("Drag to draw the region (Esc: stop drawing)"), 2500);
     } else if (d.what !== "none" && d.moved && d.spec) {
       edit.onChange(d.id, cancelled ? d.spec0 : d.spec, true);
     }
@@ -962,7 +963,7 @@ export class Pane {
   placeAt(pt) {
     const st = this.state;
     const r = st.placePoint(pt, 0, this.axis);
-    if (r.full) this.flashHud("Limit reached: delete or finish something first", 2500);
+    if (r.full) this.flashHud(tr("Limit reached: delete or finish something first"), 2500);
     if (r.done) this.rubber = null;
     return r;
   }
@@ -989,15 +990,15 @@ export class Pane {
     const st = this.state, kind = st.measureKind;
     const pt = this.measurePoint(x, y);
     if (kind === "note") {
-      if (st.addNote(pt) === null) this.flashHud("At most 20 notes: delete one first", 2500);
+      if (st.addNote(pt) === null) this.flashHud(tr("At most 20 notes: delete one first"), 2500);
       return null;
     }
     if (kind === "rect" || kind === "ellipse" || kind === "polygon") {
-      if (!this.alongOwnAxis) { this.flashHud("Regions are drawn on the slices of the stack: reset the orientation first", 3000); return null; }
+      if (!this.alongOwnAxis) { this.flashHud(tr("Regions are drawn on the slices of the stack: reset the orientation first"), 3000); return null; }
       if (kind === "polygon") {
         const n = PLANE_KEYS[this.axis].n;
         if (st.pendingPts.length && (st.pendingAxis !== this.axis || Math.floor(pt[n]) !== Math.floor(st.pendingPts[0][n]))) {
-          this.flashHud("A polygon lies on one slice: finish it there (Enter) or press Esc", 3000);
+          this.flashHud(tr("A polygon lies on one slice: finish it there (Enter) or press Esc"), 3000);
           return null;
         }
         this.placeAt(pt);
@@ -1034,7 +1035,7 @@ export class Pane {
     else if (d.kind === "roi-draw") {
       const draft = this.draft;
       this.draft = null;
-      if (d.moved && draft && st.addRoi(draft.shape, draft.axis, draft.pts) === null) this.flashHud("At most 12 slice regions: delete one first", 2500);
+      if (d.moved && draft && st.addRoi(draft.shape, draft.axis, draft.pts) === null) this.flashHud(tr("At most 12 slice regions: delete one first"), 2500);
     } else if (!d.moved && d.kind === "pending" && st.measureKind === "path" && d.end === st.pendingPts.length - 1 && st.pendingPts.length >= 2) st.finishPath(); // a click on the last point ends the path
     else if (!d.moved && d.kind === "poly-pending" && d.end === 0 && st.pendingPts.length >= 3) st.finishPolygon(); // a click on the first point closes the polygon
     if (!st.pending) this.rubber = null;
@@ -1223,9 +1224,9 @@ export class SliceViews {
     const client = await createPlaneClient({ baseUrl, refreshUrl: getAccessUrl, fetchFn, link }); // (workers sharing one cache where the page can have them)
     try {
       const info = await client.info();
-      if (!textureFormatFor(info.dtype)) throw new Error(`Slice views do not support ${info.dtype} data`);
+      if (!textureFormatFor(info.dtype)) throw new Error(tr("Slice views do not support {dtype} data", { dtype: info.dtype }));
       const device = await requestSliceDevice();
-      if (!device) throw new Error("WebGPU is not available for the slice views");
+      if (!device) throw new Error(tr("WebGPU is not available for the slice views"));
       const state = new SliceState({ dims: info.dims, spacing: info.spacing, dtype: info.dtype, channels: info.channels, unit: info.unit ?? null, blockedLayouts });
       state.applyParams(params);
       const views = new SliceViews({ grid, client, info, device, state });
@@ -1306,7 +1307,7 @@ export class SliceViews {
       if (this._disposed) return;
       this.filter?.dispose(); // (its textures went with the device)
       this.filter = null;
-      this.fail(`GPU device lost: ${l.message}`);
+      this.fail(tr("GPU device lost: {message}", { message: l.message }));
     });
     for (const r of state.rois) this.scheduleRoi(r.id, 0); // regions that came with the link
     this.applyLayout();
@@ -1462,8 +1463,8 @@ export class SliceViews {
       const { index, count, own } = this.sliceInfo(axis);
       return {
         axis, index, count, normal: info.normal,
-        label: (own ? `${info.label} slice (${info.normal.toUpperCase()} = ${index})` : `${info.label} slice (tilted, ${index + 1} of ${count})`)
-          + (thick ? `, ${SLAB_LABELS[slab.mode].toLowerCase()} of ${slab.count}` : ""),
+        label: (own ? tr("{label} slice ({axis} = {index})", { label: info.label, axis: info.normal.toUpperCase(), index }) : tr("{label} slice (tilted, {x} of {count})", { label: info.label, x: index + 1, count }))
+          + (thick ? `, ${lowerLabel(tm(SLAB_LABELS[slab.mode]))} \u00b7 ${slab.count}` : ""),
         name: `${info.label}-${own ? info.normal : "tilted"}${index}${thick ? `-${slab.mode}${slab.count}` : ""}`,
       };
     });
@@ -1504,7 +1505,7 @@ export class SliceViews {
     const st = this.state;
     const shownGeom = st.paneGeom(axis);
     const region = this.exportRegion(axis, area);
-    if (region.width < 1 || region.height < 1) throw new Error("The slice is not in view");
+    if (region.width < 1 || region.height < 1) throw new Error(tr("The slice is not in view"));
     // the full-resolution image (the pane may be showing a coarser one: the largest the GPU takes, at most what the server makes)
     const pos = index === undefined ? st.pos : this.slicePos(axis, index);
     const maxSide = Math.min(this.device.limits.maxTextureDimension2D, 16384);
@@ -1630,7 +1631,7 @@ export class SliceViews {
       if (!ac.signal.aborted) st.setRoiStats(id, { stats });
     } catch (err) {
       if (ac.signal.aborted || err?.cancelled || err?.name === "AbortError") return; // replaced by a newer measurement
-      st.setRoiStats(id, { error: String(err?.message ?? err) });
+      st.setRoiStats(id, { error: tm(String(err?.message ?? err)) });
     } finally {
       if (this._roiJobs.get(id) === ac) this._roiJobs.delete(id);
     }

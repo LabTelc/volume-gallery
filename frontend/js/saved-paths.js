@@ -13,6 +13,8 @@
 // An entry is {scope: "private" | "public", id, name, spec, author, isPublic, mine, canEdit, shortLinks, shortLink}.
 // Self-contained: the `api` object is handed in by the page.
 
+import { tr } from "./i18n.js";
+
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /**
@@ -56,8 +58,8 @@ function createDbStore({ api, volumeId, canSave, canShortLink, local = false, li
     /** Saves; one of your own with the same name is replaced (it keeps its visibility unless `isPublic` is given). */
     async save(name, spec, { isPublic } = {}) {
       name = name.trim();
-      if (!name) throw new Error(`Give the ${what} a name`);
-      if (!canSave) throw new Error(`Sign in to save ${what}s`);
+      if (!name) throw new Error(what === "path" ? tr("Give the path a name") : tr("Give the saved view a name"));
+      if (!canSave) throw new Error(what === "path" ? tr("Sign in to save paths") : tr("Sign in to save views"));
       const existing = (await calls.list(volumeId)).find((b) => b.mine && sameName(b.name, name));
       const saved = existing
         ? await calls.update(volumeId, existing.id, { name, spec, is_public: isPublic })
@@ -95,7 +97,7 @@ function createDbStore({ api, volumeId, canSave, canShortLink, local = false, li
 
     /** Deletes the short link of an entry (entry.shortLink); the entry itself stays. */
     async deleteShortLink(link) {
-      if (!canShortLink) throw new Error("Only editors can delete a short link");
+      if (!canShortLink) throw new Error(tr("Only editors can delete a short link"));
       await api.deleteShare(link.id);
     },
 
@@ -106,7 +108,7 @@ function createDbStore({ api, volumeId, canSave, canShortLink, local = false, li
 
     /** Makes the /s/<code> link to it (editors and administrators; one per entry). Resolves with the link's URL. */
     async shortLink(entry, { code = "", expiresInMinutes = 1440 } = {}) {
-      if (!canShortLink) throw new Error("Only editors can make a short link");
+      if (!canShortLink) throw new Error(tr("Only editors can make a short link"));
       const share = await api.createShare({
         code, asset_type: "volume", asset_id: Number(volumeId), expires_in_minutes: expiresInMinutes,
         view_query: `${linkParam}=${entry.id}`,
@@ -126,7 +128,7 @@ function createDbStore({ api, volumeId, canSave, canShortLink, local = false, li
       let moved = 0;
       for (const e of readLegacy()) {
         try {
-          await this.save(String(e.name ?? "").slice(0, 80) || (what === "path" ? "Path" : "Saved view"), e.spec, { isPublic: false });
+          await this.save(String(e.name ?? "").slice(0, 80) || (what === "path" ? tr("Path") : tr("Saved view")), e.spec, { isPublic: false });
           moved++;
         } catch (err) {
           console.warn(`[saved ${what}s] could not move`, e?.name, err);
@@ -159,7 +161,7 @@ export function createPathStore({ api, volumeId, canSave, canShortLink, local })
 /** The bookmarks of a volume. Opened by a link as ?bookmark=<id>. */
 export function createBookmarkStore({ api, volumeId, canSave, canShortLink, local }) {
   return createDbStore({
-    api, volumeId, canSave, canShortLink, local, linkParam: "bookmark", legacyKey: `vg_bookmarks_v1_${volumeId}`, what: "saved view",
+    api, volumeId, canSave, canShortLink, local, linkParam: "bookmark", legacyKey: `vg_bookmarks_v1_${volumeId}`, what: "bookmark",
     calls: {
       list: (v) => api.listVolumeBookmarks(v),
       get: (v, id) => api.getVolumeBookmark(v, id),

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { activeTool, toolGroups, toolHint } from "../js/slice/measure-panel.js";
 
 test("one tool bar: measuring, slice, 3D and note tools, grouped", () => {
-  const keys = (g) => g.map(([label, list]) => `${label}: ${list.map(([k]) => k).join(" ")}`);
+  const keys = (g) => g.map(([, label, list]) => `${label}: ${list.map(([k]) => k).join(" ")}`);
   assert.deepEqual(keys(toolGroups(true)), [
     "Measure: m:line m:angle m:path",
     "On a slice: r:rectangle r:ellipse r:polygon r:grow",

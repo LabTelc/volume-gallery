@@ -31,6 +31,9 @@ These cover the pure ES-module logic (animation links, scale bar, histogram,
 slice geometry, transfer functions). The webpack build is not run in CI because it needs
 `vendor/kiln-render`, which is produced by the Docker build.
 
+`tests/i18n.test.mjs` compares the texts used in the sources with the translations in `locales/` and lists those that are
+missing or no longer used (see [Languages](translations.md)).
+
 ## Known gaps recorded as tests
 
 Some tests document real defects instead of hiding them. They are marked `xfail`

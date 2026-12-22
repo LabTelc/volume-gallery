@@ -1,0 +1,5 @@
+{
+  "type": "module",
+  "private": true,
+  "description": "Everything under js/ is ES modules (the bundle and the tests import it as such). Declaring it here, not in ../package.json, keeps webpack.config.js a CommonJS file and silences Node's MODULE_TYPELESS_PACKAGE_JSON warning."
+}
